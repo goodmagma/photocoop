@@ -19,11 +19,22 @@ pub struct Settings {
     pub split_by_date: bool,
     /// The last choice of the WhatsApp box for a phone.
     pub whatsapp: bool,
+    /// Whether the map may be downloaded: `None` until the user is asked.
+    pub map: Option<bool>,
+    /// The address of the map tiles, with `{z}`, `{x}` and `{y}`; OpenStreetMap's when not set.
+    pub map_tiles: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { archive: None, language: "auto".into(), split_by_date: true, whatsapp: true }
+        Settings {
+            archive: None,
+            language: "auto".into(),
+            split_by_date: true,
+            whatsapp: true,
+            map: None,
+            map_tiles: None,
+        }
     }
 }
 

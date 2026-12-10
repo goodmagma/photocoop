@@ -11,6 +11,7 @@ mod session;
 mod settings;
 mod shell;
 mod thumbs;
+mod tiles;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -34,11 +35,13 @@ pub use photocoop_core::listing::PhoneOptions;
 pub use session::{Details, Place, SessionInfo};
 pub use settings::Settings;
 pub use thumbs::{Image, Respond};
+pub use tiles::{OSM_TILES, USER_AGENT};
 
 use copy::{BYTES_EVERY, Dest, Throttle};
 use phone::PhoneSlot;
 use session::{ArchiveRef, Handle, Session};
 use thumbs::{DiskCache, Thumbs};
+use tiles::{Download, Http, Tile, Tiles};
 
 /// Something the user interface wants to know as it happens.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -143,6 +146,7 @@ struct Inner {
     gallery: Mutex<Option<Arc<Session>>>,
     generation: AtomicU64,
     thumbs: Thumbs,
+    tiles: Tiles,
     copy: Mutex<Option<Cancel>>,
     write_lock: Arc<Mutex<()>>,
 }
@@ -155,6 +159,10 @@ impl Engine {
     /// `data_dir` holds the settings and the index; `cache_dir` what can be made again, such
     /// as thumbnails.
     pub fn new(data_dir: PathBuf, cache_dir: PathBuf, emit: Emit) -> Engine {
+        Engine::with_network(data_dir, cache_dir, emit, Arc::new(Http::new()))
+    }
+
+    fn with_network(data_dir: PathBuf, cache_dir: PathBuf, emit: Emit, network: Arc<dyn Download>) -> Engine {
         let settings = Settings::load(&data_dir);
         Engine {
             inner: Arc::new(Inner {
@@ -166,6 +174,7 @@ impl Engine {
                 gallery: Mutex::default(),
                 generation: AtomicU64::new(0),
                 thumbs: Thumbs::start(DiskCache::new(cache_dir.join("thumbs"))),
+                tiles: Tiles::start(cache_dir.join("tiles"), network),
                 copy: Mutex::default(),
                 write_lock: Arc::default(),
             }),
@@ -233,6 +242,22 @@ impl Engine {
             });
         }
         Ok(self.archive_status())
+    }
+
+    /// Turns the map on or off. Off, no tile is downloaded.
+    pub fn set_map(&self, on: bool) -> Result<Settings, UiError> {
+        self.update_settings(|s| s.map = Some(on))?;
+        Ok(self.settings())
+    }
+
+    /// Answers with a tile of the map, or `None`; always `None` while the map is off.
+    pub fn tile(&self, z: u32, x: u32, y: u32, respond: Respond) {
+        let settings = self.settings();
+        if settings.map != Some(true) {
+            return respond(None);
+        }
+        let template = settings.map_tiles.as_deref().unwrap_or(OSM_TILES);
+        self.inner.tiles.request(template, Tile { z, x, y }, respond);
     }
 
     pub fn phone_status(&self) -> PhoneState {

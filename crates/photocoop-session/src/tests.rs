@@ -7,6 +7,7 @@ use photocoop_core::Source;
 use photocoop_core::mock::{Fault, MockSource};
 
 use super::*;
+use crate::tiles::tests::{FakeNet, PNG};
 
 const CAMERA: &str = "DCIM/Camera";
 const WHATSAPP: &str = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images";
@@ -38,21 +39,24 @@ struct Setup {
     dir: tempfile::TempDir,
     engine: Engine,
     events: Arc<Events>,
+    net: Arc<FakeNet>,
 }
 
 fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let events = Arc::new(Events::default());
     let sink = events.clone();
-    let engine = Engine::new(
+    let net = Arc::new(FakeNet::default());
+    let engine = Engine::with_network(
         dir.path().join("data"),
         dir.path().join("cache"),
         Arc::new(move |event| {
             lock(&sink.list).push(event);
             sink.added.notify_all();
         }),
+        net.clone(),
     );
-    Setup { dir, engine, events }
+    Setup { dir, engine, events, net }
 }
 
 fn phone() -> Arc<MockSource> {
@@ -382,6 +386,26 @@ fn the_gallery_finds_files_changed_by_hand_and_their_places() {
     let details = s.engine.details(info.session, kept_id).unwrap();
     // Turned a quarter: shown upright.
     assert_eq!((details.width, details.height), (Some(3000), Some(4000)));
+}
+
+#[test]
+fn no_map_tile_until_the_map_is_on() {
+    let s = setup();
+    let tile = |z, x, y| {
+        let (tx, rx) = mpsc::channel();
+        s.engine.tile(z, x, y, Box::new(move |image| tx.send(image).unwrap()));
+        rx.recv_timeout(Duration::from_secs(5)).unwrap()
+    };
+    assert_eq!(s.engine.settings().map, None);
+    assert!(tile(3, 4, 2).is_none());
+    s.engine.set_map(false).unwrap();
+    assert!(tile(3, 4, 2).is_none());
+    assert!(lock(&s.net.asked).is_empty());
+
+    assert_eq!(s.engine.set_map(true).unwrap().map, Some(true));
+    assert_eq!(tile(3, 4, 2).unwrap().bytes.as_slice(), PNG);
+    assert_eq!(*lock(&s.net.asked), ["https://tile.openstreetmap.org/3/4/2.png"]);
+    assert!(s.dir.path().join("cache/tiles/osm/3/4/2.tile").is_file());
 }
 
 #[test]
