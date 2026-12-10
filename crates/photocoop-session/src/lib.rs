@@ -17,13 +17,16 @@ use std::thread;
 
 use photocoop_core::archive::Archive;
 use photocoop_core::import::{self, Cancel, ImportOptions};
+use photocoop_core::index::Index;
 use photocoop_core::local::LocalSource;
+use photocoop_core::platform;
 use serde::Serialize;
 
 pub use copy::{CopySummary, DestRequest, FailedFile, PlanInfo};
 pub use error::UiError;
 pub use items::Item;
 pub use phone::PhoneState;
+pub use photocoop_core::listing::PhoneOptions;
 pub use session::{Details, SessionInfo};
 pub use settings::Settings;
 pub use thumbs::{Image, Respond};
@@ -37,11 +40,13 @@ use thumbs::Thumbs;
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Event {
-    /// Listing: `found` photos and videos so far; inside a big phone folder, the details of
+    /// Listing: `found` photos and videos so far, `by_origin` of them from the camera,
+    /// screenshots, WhatsApp and elsewhere; inside a big phone folder, the details of
     /// `folder_done` files of `folder_total` were read.
     ListingProgress {
         session: u64,
         found: usize,
+        by_origin: [usize; 4],
         folder_done: usize,
         folder_total: usize,
     },
@@ -59,6 +64,10 @@ pub enum Event {
     ListingFailed {
         session: u64,
         error: UiError,
+    },
+    /// The marks "already in the archive" changed (another archive folder was chosen).
+    ItemsChanged {
+        session: u64,
     },
     /// Copying file `index` (from 0) of `total`.
     CopyFile {
@@ -95,6 +104,10 @@ pub struct ArchiveStatus {
     pub path: Option<String>,
     /// `unset` (never chosen), `ready`, or `missing` (its disk is not connected).
     pub state: &'static str,
+    /// Free space on its disk, when known.
+    pub free: Option<u64>,
+    /// Files the index knows in it.
+    pub files: Option<usize>,
 }
 
 pub struct Engine {
@@ -158,16 +171,41 @@ impl Engine {
             Some(p) if p.is_dir() => "ready",
             Some(_) => "missing",
         };
-        ArchiveStatus { path: path.map(|p| p.display().to_string()), state }
+        let ready = path.as_deref().filter(|_| state == "ready");
+        let free = ready.and_then(|p| platform::available_space(p).ok().flatten());
+        let files = ready.and_then(|p| {
+            let archive = Archive::open(p).ok()??;
+            let index = Index::open(&self.index_path()).ok()?;
+            index.count(index.archive_id(&archive).ok()?).ok()
+        });
+        ArchiveStatus { path: path.map(|p| p.display().to_string()), state, free, files }
     }
 
-    /// Makes `path` the archive folder: creates it and its marker file if needed.
+    /// Makes `path` the archive folder: creates it and its marker file if needed. The files of
+    /// the current source are then marked again, in the background, against this archive.
     pub fn set_archive(&self, path: &Path) -> Result<ArchiveStatus, UiError> {
         if path.parent().is_none() {
             return Err(UiError::new("driveRoot", path.display().to_string()));
         }
-        Archive::open_or_create(path)?;
+        let archive = Archive::open_or_create(path)?;
         self.update_settings(|s| s.archive = Some(path.to_path_buf()))?;
+        if let Ok(session) = self.session()
+            && session.is_listed()
+        {
+            let (inner, index_path) = (self.inner.clone(), self.index_path());
+            thread::spawn(move || {
+                let marked = {
+                    let _writing = lock(&inner.write_lock);
+                    Index::open(&index_path).map_err(UiError::from).and_then(|index| {
+                        index.rescan(&archive, &mut |_| {})?;
+                        session.mark_archived(&archive, &index)
+                    })
+                };
+                if marked.is_ok() && !session.is_closed() {
+                    (inner.emit)(Event::ItemsChanged { session: session.generation() });
+                }
+            });
+        }
         Ok(self.archive_status())
     }
 
@@ -176,19 +214,19 @@ impl Engine {
     }
 
     /// Opens the phone found by [`Engine::phone_status`] and starts listing its files.
-    pub fn open_phone(&self, whatsapp: bool) -> Result<SessionInfo, UiError> {
+    pub fn open_phone(&self, options: PhoneOptions) -> Result<SessionInfo, UiError> {
         let phone = lock(&self.inner.phone).source().ok_or_else(|| UiError::new("noPhone", "no phone"))?;
-        self.update_settings(|s| s.whatsapp = whatsapp)?;
-        Ok(self.open(Handle::Phone(phone), whatsapp))
+        self.update_settings(|s| s.whatsapp = options.whatsapp)?;
+        Ok(self.open(Handle::Phone(phone), options))
     }
 
     /// Opens a folder of the computer and starts listing its files.
     pub fn open_folder(&self, path: &Path) -> Result<SessionInfo, UiError> {
         let folder = LocalSource::open(path)?;
-        Ok(self.open(Handle::Folder(Arc::new(folder)), true))
+        Ok(self.open(Handle::Folder(Arc::new(folder)), PhoneOptions::default()))
     }
 
-    fn open(&self, handle: Handle, whatsapp: bool) -> SessionInfo {
+    fn open(&self, handle: Handle, options: PhoneOptions) -> SessionInfo {
         self.close_session();
         let generation = self.inner.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let session = Arc::new(Session::new(generation, handle));
@@ -211,7 +249,7 @@ impl Engine {
             }
             (inner.emit)(event);
         });
-        session.start_listing(whatsapp, archive, emit);
+        session.start_listing(options, archive, emit);
         let info = session.info();
         *lock(&self.inner.session) = Some(session);
         info
@@ -288,7 +326,8 @@ impl Engine {
         let cancel = Cancel::new();
         *running = Some(cancel.clone());
         drop(running);
-        self.inner.thumbs.set_paused(true);
+        // The grid is gone: its thumbnails would only slow the copy down.
+        self.inner.thumbs.clear();
         let inner = self.inner.clone();
         thread::Builder::new()
             .name("photocoop-copy".into())
@@ -297,7 +336,7 @@ impl Engine {
                     Ok(summary) => Event::CopyDone { summary },
                     Err(error) => Event::CopyFailed { error },
                 };
-                inner.thumbs.set_paused(false);
+
                 *lock(&inner.copy) = None;
                 (inner.emit)(event);
             })

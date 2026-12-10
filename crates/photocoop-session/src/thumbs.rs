@@ -59,8 +59,6 @@ impl Cache {
 struct Queue {
     jobs: VecDeque<Job>,
     cache: Cache,
-    /// No phone thumbnails while a copy uses the phone.
-    paused: bool,
 }
 
 #[derive(Default)]
@@ -101,8 +99,12 @@ impl Thumbs {
         }
     }
 
-    pub fn set_paused(&self, paused: bool) {
-        lock(&self.shared.queue).paused = paused;
+    /// Answers "no thumbnail" to every request waiting.
+    pub fn clear(&self) {
+        let dropped: Vec<Job> = lock(&self.shared.queue).jobs.drain(..).collect();
+        for job in dropped {
+            (job.respond)(None);
+        }
     }
 }
 
@@ -112,21 +114,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn work(shared: &Shared) {
     loop {
-        let (job, paused) = {
+        let job = {
             let mut queue = lock(&shared.queue);
             loop {
                 if let Some(job) = queue.jobs.pop_back() {
-                    break (job, queue.paused);
+                    break job;
                 }
                 queue = shared.wake.wait(queue).unwrap_or_else(|p| p.into_inner());
             }
         };
         let key = (job.session.generation(), job.id);
-        let image = if job.session.is_closed() || (paused && job.session.is_phone()) {
-            None
-        } else {
-            job.session.thumbnail(job.id)
-        };
+        let image = if job.session.is_closed() { None } else { job.session.thumbnail(job.id) };
         if let Some(image) = &image {
             lock(&shared.queue).cache.put(key, image.clone());
         }

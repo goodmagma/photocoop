@@ -65,7 +65,7 @@ fn phone() -> Arc<MockSource> {
 }
 
 fn open_mock(s: &Setup, source: Arc<MockSource>) -> u64 {
-    let info = s.engine.open(Handle::Other(source), true);
+    let info = s.engine.open(Handle::Other(source), PhoneOptions::default());
     let done = s.events.wait(|e| matches!(e, Event::ListingDone { .. } | Event::ListingFailed { .. }));
     assert!(matches!(done, Event::ListingDone { session, .. } if session == info.session), "{done:?}");
     info.session
@@ -237,7 +237,8 @@ fn archive_folder_rules() {
     assert_eq!(s.engine.set_archive(&root).unwrap_err().code, "driveRoot");
     let folder = s.dir.path().join("Foto");
     let status = s.engine.set_archive(&folder).unwrap();
-    assert_eq!(status.state, "ready");
+    assert_eq!((status.state, status.files), ("ready", Some(0)));
+    assert!(status.free.is_some());
     assert!(folder.join(photocoop_core::archive::MARKER).is_file());
     assert_eq!(Settings::load(&s.dir.path().join("data")).archive, Some(folder.clone()));
     fs::remove_dir_all(&folder).unwrap();
@@ -246,10 +247,16 @@ fn archive_folder_rules() {
 
 #[test]
 fn events_are_camel_case_json() {
-    let event = Event::ListingProgress { session: 1, found: 2, folder_done: 3, folder_total: 4 };
+    let event = Event::ListingProgress {
+        session: 1,
+        found: 2,
+        by_origin: [1, 0, 1, 0],
+        folder_done: 3,
+        folder_total: 4,
+    };
     assert_eq!(
         serde_json::to_string(&event).unwrap(),
-        r#"{"type":"listingProgress","session":1,"found":2,"folderDone":3,"folderTotal":4}"#
+        r#"{"type":"listingProgress","session":1,"found":2,"byOrigin":[1,0,1,0],"folderDone":3,"folderTotal":4}"#
     );
     let dest: DestRequest = serde_json::from_str(r#"{"kind":"archive","splitByDate":false}"#).unwrap();
     assert_eq!(dest, DestRequest::Archive { split_by_date: false });

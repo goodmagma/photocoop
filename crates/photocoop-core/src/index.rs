@@ -203,6 +203,16 @@ impl Index {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// How many files the archive has.
+    pub fn count(&self, archive_id: i64) -> Result<usize, IndexError> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM photo WHERE archive_id = ?1",
+            params![archive_id],
+            |r| r.get(0),
+        )?;
+        Ok(n as usize)
+    }
+
     /// Records a file of the archive and, if it came from a source, that source file. Both in
     /// one transaction. A file already recorded at the same path is updated.
     pub fn add_photo(
@@ -481,6 +491,7 @@ mod tests {
         // Same path again: updated, not duplicated.
         assert_eq!(index.add_photo(id, &new_photo("2026/11/IMG_1.jpg", b"uno"), None).unwrap(), photo_id);
         assert_eq!(index.photos(id).unwrap().len(), 1);
+        assert_eq!(index.count(id).unwrap(), 1);
     }
 
     #[test]

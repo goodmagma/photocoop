@@ -15,7 +15,7 @@ use photocoop_core::index::Index;
 use photocoop_core::listing::{self, Listed, PhoneOptions};
 use photocoop_core::local::LocalSource;
 use photocoop_core::metadata::{self, Metadata};
-use photocoop_core::scan::MediaKind;
+use photocoop_core::scan::{MediaKind, Origin};
 use photocoop_core::thumbnail::{self, HEAD_LEN};
 use photocoop_core::{ErrorKind, Source, SourceEntry, SourceError};
 use photocoop_mtp::MtpSource;
@@ -228,15 +228,20 @@ impl Session {
     }
 
     /// Lists the files in the background, then marks the ones already in the archive.
-    pub fn start_listing(self: &Arc<Session>, whatsapp: bool, archive: Option<ArchiveRef>, emit: Emit) {
+    pub fn start_listing(
+        self: &Arc<Session>,
+        options: PhoneOptions,
+        archive: Option<ArchiveRef>,
+        emit: Emit,
+    ) {
         let session = self.clone();
         thread::Builder::new()
             .name("photocoop-listing".into())
-            .spawn(move || session.list(whatsapp, archive, &emit))
+            .spawn(move || session.list(options, archive, &emit))
             .expect("cannot start the listing thread");
     }
 
-    fn list(&self, whatsapp: bool, archive: Option<ArchiveRef>, emit: &Emit) {
+    fn list(&self, options: PhoneOptions, archive: Option<ArchiveRef>, emit: &Emit) {
         let send = |event: Event| {
             if !self.is_closed() {
                 emit(event);
@@ -257,60 +262,42 @@ impl Session {
             })
         });
 
-        let found = Arc::new(AtomicUsize::new(0));
+        let counts = Arc::new(Counts::default());
         let last = Mutex::new(Instant::now() - PROGRESS_EVERY);
-        let progress = |done: usize, total: usize| {
+        let mut listed: Vec<Listed> = Vec::new();
+        let mut visit = |l: Listed| {
+            counts.add(l.origin);
+            listed.push(l);
             let mut last = lock(&last);
             if last.elapsed() >= PROGRESS_EVERY {
                 *last = Instant::now();
-                send(Event::ListingProgress {
-                    session,
-                    found: found.load(Ordering::Relaxed),
-                    folder_done: done,
-                    folder_total: total,
-                });
+                send(counts.event(session, 0, 0));
             }
-        };
-        let mut listed: Vec<Listed> = Vec::new();
-        let mut visit = |l: Listed| {
-            listed.push(l);
-            found.fetch_add(1, Ordering::Relaxed);
-            progress(0, 0);
         };
         let result = match &self.handle {
             Handle::Phone(phone) => {
                 // The phone tells how far it got inside a big folder.
-                let found = found.clone();
-                let tell = emit.clone();
+                let (counts, tell) = (counts.clone(), emit.clone());
                 let finished = Arc::new(AtomicBool::new(false));
                 let (stop, closed) = (finished.clone(), self.closed.clone());
                 phone.set_list_progress(Some(Arc::new(move |done, total| {
                     if !stop.load(Ordering::Relaxed) && !closed.load(Ordering::Relaxed) {
-                        tell(Event::ListingProgress {
-                            session,
-                            found: found.load(Ordering::Relaxed),
-                            folder_done: done,
-                            folder_total: total,
-                        });
+                        tell(counts.event(session, done, total));
                     }
                 })));
-                let options = PhoneOptions { whatsapp, ..PhoneOptions::default() };
                 let result = listing::list_phone(phone.as_ref(), &options, &mut visit);
                 finished.store(true, Ordering::Relaxed);
                 phone.set_list_progress(None);
                 result
             }
             Handle::Folder(folder) => listing::list_folder(folder.as_ref(), &mut visit),
-            Handle::Other(source) => {
-                let options = PhoneOptions { whatsapp, ..PhoneOptions::default() };
-                listing::list_phone(source.as_ref(), &options, &mut visit)
-            }
+            Handle::Other(source) => listing::list_phone(source.as_ref(), &options, &mut visit),
         };
         if let Err(err) = result {
             send(Event::ListingFailed { session, error: err.into() });
             return;
         }
-        send(Event::ListingProgress { session, found: listed.len(), folder_done: 0, folder_total: 0 });
+        send(counts.event(session, 0, 0));
 
         items::sort(&mut listed);
         let entries: Vec<SourceEntry> = listed.iter().map(|l| l.entry.clone()).collect();
@@ -431,6 +418,33 @@ impl Session {
             }
         };
         Ok(details(&entry, meta.as_ref(), self.source()))
+    }
+}
+
+/// Files found so far, by origin: camera, screenshot, WhatsApp, other.
+#[derive(Default)]
+struct Counts([AtomicUsize; 4]);
+
+impl Counts {
+    fn add(&self, origin: Origin) {
+        let i = match origin {
+            Origin::Camera => 0,
+            Origin::Screenshot => 1,
+            Origin::WhatsApp => 2,
+            Origin::Other => 3,
+        };
+        self.0[i].fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn event(&self, session: u64, folder_done: usize, folder_total: usize) -> Event {
+        let by_origin = [0, 1, 2, 3].map(|i| self.0[i].load(Ordering::Relaxed));
+        Event::ListingProgress {
+            session,
+            found: by_origin.iter().sum(),
+            by_origin,
+            folder_done,
+            folder_total,
+        }
     }
 }
 
