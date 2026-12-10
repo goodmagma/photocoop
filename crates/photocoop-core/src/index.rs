@@ -97,6 +97,17 @@ pub struct Photo {
     pub taken: Option<Taken>,
 }
 
+/// A file in the archive with all the index knows about it, for the gallery.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArchivedPhoto {
+    pub photo: Photo,
+    /// Size, place, camera and duration as read when the file was recorded. The capture
+    /// times are in [`Photo::taken`]: `exif_taken` and `video_created` stay empty.
+    pub meta: Metadata,
+    /// One of the source files with this content was in a WhatsApp `Sent` folder.
+    pub sent: bool,
+}
+
 /// A file to record in the index.
 #[derive(Clone, Debug)]
 pub struct NewPhoto<'a> {
@@ -200,6 +211,43 @@ impl Index {
             format!("SELECT {PHOTO_COLUMNS} FROM photo WHERE archive_id = ?1 ORDER BY taken_local, rel_path");
         let mut stmt = self.conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![archive_id], photo_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// All the files of an archive with what is known about them, newest first; files
+    /// without a date last.
+    pub fn gallery(&self, archive_id: i64) -> Result<Vec<ArchivedPhoto>, IndexError> {
+        let sent: HashSet<Vec<u8>> = {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT DISTINCT hash FROM source_file WHERE archive_id = ?1 AND path LIKE '%/Sent/%'",
+            )?;
+            let rows = stmt.query_map(params![archive_id], |r| r.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let sql = format!(
+            "SELECT {PHOTO_COLUMNS}, width, height, orientation, duration_ms, latitude, longitude, make, model
+             FROM photo WHERE archive_id = ?1 ORDER BY taken_local DESC, rel_path"
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![archive_id], |r| {
+            let photo = photo_row(r)?;
+            let location = match (r.get::<_, Option<f64>>(14)?, r.get::<_, Option<f64>>(15)?) {
+                (Some(lat), Some(lon)) => Some((lat, lon)),
+                _ => None,
+            };
+            let meta = Metadata {
+                width: r.get(10)?,
+                height: r.get(11)?,
+                orientation: r.get(12)?,
+                duration_ms: r.get::<_, Option<i64>>(13)?.map(|d| d as u64),
+                location,
+                make: r.get(16)?,
+                model: r.get(17)?,
+                ..Metadata::default()
+            };
+            let sent = sent.contains(photo.hash.as_bytes().as_slice());
+            Ok(ArchivedPhoto { photo, meta, sent })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -510,6 +558,36 @@ mod tests {
         let photo = index.find_by_hash(id, &blake3::hash(b"one")).unwrap().unwrap();
         index.remove_photo(photo.id).unwrap();
         assert_eq!(index.archived(id, "mtp:x", &[on_phone]).unwrap(), [None]);
+    }
+
+    #[test]
+    fn gallery_has_details_newest_first() {
+        let (_dir, _archive, index, id) = setup();
+        let meta = Metadata {
+            width: Some(4000),
+            height: Some(3000),
+            orientation: Some(6),
+            location: Some((43.77, 11.25)),
+            make: Some("Fab".into()),
+            model: Some("Phone 9".into()),
+            ..Metadata::default()
+        };
+        let old = NewPhoto { meta: Some(&meta), ..new_photo("2026/11/IMG_1.jpg", b"one") };
+        index.add_photo(id, &old, None).unwrap();
+        let mut newer = new_photo("2026/12/IMG-20261202-WA0002.jpg", b"two");
+        newer.taken.as_mut().unwrap().local = DateTime::new(2026, 12, 2, 0, 0, 0).unwrap();
+        let sent = entry("WhatsApp/Media/WhatsApp Images/Sent/IMG-20261202-WA0002.jpg", 3, None);
+        index.add_photo(id, &newer, Some(("mtp:x", &sent))).unwrap();
+        let undated = NewPhoto { taken: None, ..new_photo("misc/a.jpg", b"three") };
+        index.add_photo(id, &undated, None).unwrap();
+
+        let gallery = index.gallery(id).unwrap();
+        let paths: Vec<&str> = gallery.iter().map(|g| g.photo.rel_path.as_str()).collect();
+        assert_eq!(paths, ["2026/12/IMG-20261202-WA0002.jpg", "2026/11/IMG_1.jpg", "misc/a.jpg"]);
+        assert_eq!(gallery.iter().map(|g| g.sent).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(gallery[1].meta, meta);
+        assert_eq!(gallery[1].photo.taken, old.taken);
+        assert_eq!(gallery[0].meta, Metadata::default());
     }
 
     #[test]
