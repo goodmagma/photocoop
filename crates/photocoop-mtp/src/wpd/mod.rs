@@ -15,8 +15,8 @@ use windows::Win32::Devices::PortableDevices::*;
 use windows::Win32::Foundation::{PROPERTYKEY, S_FALSE};
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize, IStream, STGM_READ,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemAlloc,
+    CoTaskMemFree, CoUninitialize, IStream, STGM_READ,
 };
 use windows::Win32::System::Variant::{VT_DATE, VT_LPWSTR};
 use windows::core::{GUID, Interface, PCWSTR, PWSTR, w};
@@ -67,6 +67,25 @@ unsafe fn take_pwstr(p: PWSTR) -> String {
     let s = unsafe { p.to_string() }.unwrap_or_default();
     unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
     s
+}
+
+/// A `VT_LPWSTR` PROPVARIANT whose string is allocated with `CoTaskMemAlloc`, as
+/// `PropVariantClear` expects. The caller must clear it.
+fn string_propvariant(s: &str) -> Result<PROPVARIANT, SourceError> {
+    let units = wide(s);
+    let bytes = units.len() * size_of::<u16>();
+    let buf = unsafe { CoTaskMemAlloc(bytes) }.cast::<u16>();
+    if buf.is_null() {
+        return Err(SourceError::new(ErrorKind::Other, "out of memory"));
+    }
+    unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), buf, units.len()) };
+    let mut value = PROPVARIANT::default();
+    unsafe {
+        let inner = &mut *value.Anonymous.Anonymous;
+        inner.vt = VT_LPWSTR;
+        inner.Anonymous.pwszVal = PWSTR(buf);
+    }
+    Ok(value)
 }
 
 fn create<T: Interface>(clsid: &GUID, what: &str) -> Result<T, SourceError> {
@@ -346,15 +365,13 @@ impl Device {
         let collection: IPortableDevicePropVariantCollection =
             create(&PortableDevicePropVariantCollection, "creating an object list")?;
         for id in ids {
-            let mut id = wide(id);
-            let mut value = PROPVARIANT::default();
-            unsafe {
-                let inner = &mut *value.Anonymous.Anonymous;
-                inner.vt = VT_LPWSTR;
-                inner.Anonymous.pwszVal = PWSTR(id.as_mut_ptr());
-                // `Add` copies the value: `id` stays ours and `value` must not be cleared.
-                collection.Add(&value).map_err(err)?;
-            }
+            let mut value = string_propvariant(id)?;
+            // The string must come from the COM allocator: `Add` may take it over and clear
+            // `value` (a Rust-owned buffer here was freed twice). Clearing afterwards is right
+            // either way: it frees our copy, or does nothing if `Add` already cleared it.
+            let added = unsafe { collection.Add(&value) };
+            let _ = unsafe { PropVariantClear(&mut value) };
+            added.map_err(err)?;
         }
 
         let (callback, results, done) = bulk::Collector::create();
