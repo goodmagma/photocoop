@@ -10,7 +10,6 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use photocoop_core::archive::Archive;
 use photocoop_core::datetime::DateTime;
@@ -105,12 +104,6 @@ pub struct FreeReport {
     pub archive: String,
 }
 
-/// Now, as a wall-clock time like the dates of the files.
-fn wall_now() -> i64 {
-    let utc = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default();
-    utc + i64::from(platform::local_offset_at(utc))
-}
-
 fn month_of(date: Option<i64>) -> Option<String> {
     date.map(|d| DateTime::from_seconds(d).to_string()[..7].to_string())
 }
@@ -139,7 +132,8 @@ impl Engine {
         index: &Index,
         request: FreeRequest,
     ) -> Result<free::FreePlan, UiError> {
-        let rules = FreeRules { keep_days: request.keep_days, whatsapp: request.whatsapp, now: wall_now() };
+        let rules =
+            FreeRules { keep_days: request.keep_days, whatsapp: request.whatsapp, now: platform::wall_now() };
         Ok(free::plan(archive, index, session.source().id(), session.free_candidates(), &rules)?)
     }
 
@@ -327,7 +321,7 @@ fn done_info(summary: FreeSummary, total: usize, log: &Path, archive: &Path) -> 
 }
 
 fn local_time() -> String {
-    DateTime::from_seconds(wall_now()).to_string()
+    DateTime::from_seconds(platform::wall_now()).to_string()
 }
 
 /// Creates the log in `<data>/logs`, named after the time, and writes its title.

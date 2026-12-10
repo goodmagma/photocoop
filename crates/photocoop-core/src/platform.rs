@@ -13,6 +13,16 @@ pub fn local_offset_at(utc: i64) -> i32 {
     imp::local_offset_at(utc)
 }
 
+/// Now, as the local wall-clock time in seconds since 1970 as if it were UTC: the way the dates
+/// of photos are kept.
+pub fn wall_now() -> i64 {
+    let utc = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default();
+    utc + i64::from(local_offset_at(utc))
+}
+
 /// The bytes available to the user on the disk that holds `path`. `path` does not need to
 /// exist: its nearest existing ancestor is used.
 pub fn available_space(path: &Path) -> io::Result<Option<u64>> {

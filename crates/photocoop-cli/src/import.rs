@@ -70,7 +70,7 @@ pub struct RescanArgs {
     index: Option<PathBuf>,
 }
 
-fn open_index(path: Option<&Path>) -> Result<Index> {
+pub fn open_index(path: Option<&Path>) -> Result<Index> {
     let path = match path {
         Some(p) => p.to_path_buf(),
         None => platform::default_index_path().context("cannot find the user profile: use --index")?,
