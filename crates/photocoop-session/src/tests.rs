@@ -383,6 +383,7 @@ fn the_gallery_finds_files_changed_by_hand_and_their_places() {
     let items = s.engine.items_of(info.session).unwrap();
     assert_eq!(names(&items), ["Screenshot_20260101-101010.png", "IMG_20261127_201003.jpg"]);
 
+    assert_eq!(items.iter().map(|i| i.place).collect::<Vec<_>>(), [false, true]);
     let kept_id = items[1].id;
     let places = s.engine.places(info.session).unwrap();
     assert_eq!(places, [Place { id: kept_id, lat: 43.77, lon: 11.25 }]);

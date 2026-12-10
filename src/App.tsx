@@ -39,7 +39,14 @@ const NO_LISTING: Listing = {
   error: null,
 };
 
-const DEFAULT_VIEW: GridView = { view: "months", filter: "all", onlyNew: false, zoom: 140, scrollTo: null };
+const DEFAULT_VIEW: GridView = {
+  view: "months",
+  filter: "all",
+  place: "any",
+  onlyNew: false,
+  zoom: 140,
+  scrollTo: null,
+};
 const NOTHING: Set<number> = new Set();
 const ignore = () => {};
 

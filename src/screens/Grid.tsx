@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Check, Expand, Film, Image as ImageIcon, Images, LayoutGrid, MessageCircle, Play, Plus } from "lucide-react";
+import { Check, Expand, Film, Image as ImageIcon, Images, LayoutGrid, MapPin, MessageCircle, Play, Plus } from "lucide-react";
 import { thumbUrl, type Item, type SessionInfo } from "../api";
 import { bytes, dayTitle, eta, items as itemsLabel, monthTitle, wallClock } from "../format";
 import { num, t, tn, type Key } from "../i18n";
@@ -8,10 +8,13 @@ import { Preview } from "./Preview";
 import { Viewer } from "./Viewer";
 
 export type Filter = "all" | "camera" | "video" | "screenshot" | "whatsapp";
+/** In the archive: files with a known place, without one, or both. */
+export type PlaceFilter = "any" | "with" | "without";
 
 export interface GridView {
   view: "years" | "months" | "days";
   filter: Filter;
+  place: PlaceFilter;
   onlyNew: boolean;
   /** Smallest tile side, in pixels. */
   zoom: number;
@@ -108,9 +111,14 @@ function groupsOf(list: Item[], view: GridView["view"]): Group[] {
 
 export function GridScreen({ session, items, selected, setSelected, view, setView, onCopy, scrolled, gallery }: Props) {
   const onlyNew = view.onlyNew && !gallery;
+  const place = gallery ? view.place : "any";
   const list = useMemo(
-    () => items.filter((i) => matches(i, view.filter) && !(onlyNew && i.archived)),
-    [items, view.filter, onlyNew],
+    () =>
+      items.filter(
+        (i) =>
+          matches(i, view.filter) && !(onlyNew && i.archived) && (place === "any" || i.place === (place === "with")),
+      ),
+    [items, view.filter, onlyNew, place],
   );
   const [preview, setPreview] = useState<number | null>(null);
   const listRef = useRef(list);
@@ -180,13 +188,22 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
               {t(key)}
             </button>
           ))}
-          {!gallery && (
-            <>
-              <span className="chip-sep" />
-              <button className={`chip ${view.onlyNew ? "on" : ""}`} onClick={() => pick({ onlyNew: !view.onlyNew })}>
-                {t("filter.onlyNew")}
+          <span className="chip-sep" />
+          {gallery ? (
+            (["with", "without"] as const).map((p) => (
+              <button
+                key={p}
+                className={`chip ${view.place === p ? "on" : ""}`}
+                onClick={() => pick({ place: view.place === p ? "any" : p })}
+              >
+                {p === "with" && <MapPin size={14} className="ic" />}
+                {t(p === "with" ? "filter.withPlace" : "filter.withoutPlace")}
               </button>
-            </>
+            ))
+          ) : (
+            <button className={`chip ${view.onlyNew ? "on" : ""}`} onClick={() => pick({ onlyNew: !view.onlyNew })}>
+              {t("filter.onlyNew")}
+            </button>
           )}
         </div>
         <span className="spacer" />
@@ -364,7 +381,7 @@ function Tiles(props: TilesProps) {
     el.scrollTop = y;
     setTop(y);
     // Only when the content changes, not on every scroll or resize.
-  }, [view.view, view.filter, view.onlyNew, box.width > 0]);
+  }, [view.view, view.filter, view.place, view.onlyNew, box.width > 0]);
 
   // Zooming keeps the first visible photo in place: it is looked for in the layout on screen.
   const anchor = useRef<number | null>(null);

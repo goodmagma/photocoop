@@ -101,6 +101,8 @@ export const it = {
   "filter.screenshot": "Screenshot",
   "filter.whatsapp": "WhatsApp",
   "filter.onlyNew": "Solo da copiare",
+  "filter.withPlace": "Con luogo",
+  "filter.withoutPlace": "Senza luogo",
   "grid.zoom": "Dimensione delle anteprime",
   "grid.empty": "Niente da mostrare con questi filtri.",
   "grid.nothing": "Non ho trovato foto né video.",

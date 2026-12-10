@@ -27,6 +27,8 @@ pub struct Item {
     pub size: u64,
     /// Its path in the archive, when it is there already.
     pub archived: Option<String>,
+    /// In the archive: whether the index knows where it was taken. Elsewhere always false.
+    pub place: bool,
 }
 
 /// Sorts newest first; files without a date go last.
@@ -58,6 +60,7 @@ pub(crate) fn item(id: u32, listed: &Listed, archived: Option<String>) -> Item {
         date_source: listed.taken.as_ref().map(|t| t.source.as_str()),
         size: listed.entry.size,
         archived,
+        place: false,
     }
 }
 
@@ -78,5 +81,6 @@ pub(crate) fn archived(p: &ArchivedPhoto) -> Item {
         date_source: taken.map(|t| t.source.as_str()),
         size: p.photo.size,
         archived: Some(path.clone()),
+        place: p.meta.location.is_some(),
     }
 }

@@ -82,6 +82,8 @@ export interface Item {
   dateSource: "exif" | "filename" | "video" | "modified" | null;
   size: number;
   archived: string | null;
+  /** In the archive: whether it is known where it was taken. */
+  place: boolean;
 }
 
 export interface Details {

@@ -116,6 +116,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chip:hover { background: #f1ede5; }
 .chip.on, .chip.on:hover { background: var(--accent-soft); border-color: #e9c48f; color: #7a3f00; }
 .chip-sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+.chip .ic { vertical-align: -2px; margin: 0 4px 0 -3px; }
 .zoom { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .zoom input { accent-color: var(--accent); width: 110px; }
 .scroll { position: relative; flex: 1; overflow-y: auto; overflow-x: hidden; user-select: none; }

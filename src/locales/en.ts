@@ -93,6 +93,8 @@ export const en: Record<Key, string> = {
   "filter.screenshot": "Screenshots",
   "filter.whatsapp": "WhatsApp",
   "filter.onlyNew": "Not copied yet",
+  "filter.withPlace": "With a place",
+  "filter.withoutPlace": "Without a place",
   "grid.zoom": "Thumbnail size",
   "grid.empty": "Nothing to show with these filters.",
   "grid.nothing": "No photos or videos found.",
