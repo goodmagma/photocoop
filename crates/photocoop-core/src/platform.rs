@@ -1,5 +1,5 @@
 //! The few things the standard library does not offer: the local time zone, the free space of
-//! a disk, hidden files.
+//! a disk, hidden files, whether two paths name the same file.
 //!
 //! Only Windows is implemented for now. On other systems the time zone is taken as UTC, the
 //! free space is unknown and nothing is hidden (milestone M5).
@@ -64,16 +64,23 @@ pub fn hide(path: &Path) {
     imp::hide(path)
 }
 
+/// Whether `a` and `b` are two names of the same file (hard links), not two copies.
+pub fn same_file(a: &Path, b: &Path) -> io::Result<bool> {
+    Ok(imp::file_id(a)? == imp::file_id(b)?)
+}
+
 #[cfg(windows)]
 mod imp {
     use std::io;
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
 
-    use windows::Win32::Foundation::SYSTEMTIME;
+    use std::os::windows::io::AsRawHandle;
+
+    use windows::Win32::Foundation::{HANDLE, SYSTEMTIME};
     use windows::Win32::Storage::FileSystem::{
-        FILE_ATTRIBUTE_HIDDEN, FILE_FLAGS_AND_ATTRIBUTES, GetDiskFreeSpaceExW, GetFileAttributesW,
-        INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_HIDDEN, FILE_FLAGS_AND_ATTRIBUTES, GetDiskFreeSpaceExW,
+        GetFileAttributesW, GetFileInformationByHandle, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
     };
     use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
     use windows::core::PCWSTR;
@@ -124,6 +131,17 @@ mod imp {
         Ok(Some(free))
     }
 
+    /// The volume and the number of a file on it: the same for all its hard links.
+    pub fn file_id(path: &Path) -> io::Result<(u32, u64)> {
+        let file = std::fs::File::open(path)?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: the handle stays open for the whole call and `info` outlives it.
+        unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+            .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))?;
+        let number = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+        Ok((info.dwVolumeSerialNumber, number))
+    }
+
     pub fn hide(path: &Path) {
         let name = wide(path);
         // SAFETY: `name` is a NUL-terminated wide string that outlives both calls.
@@ -151,6 +169,20 @@ mod imp {
     }
 
     pub fn hide(_path: &Path) {}
+
+    pub fn file_id(path: &Path) -> io::Result<(u64, u64)> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let meta = std::fs::metadata(path)?;
+            Ok((meta.dev(), meta.ino()))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            Err(io::Error::new(io::ErrorKind::Unsupported, "no file identity on this system"))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -178,6 +210,18 @@ mod tests {
             assert!(cache.is_absolute());
             assert!(!index.starts_with(&cache));
         }
+    }
+
+    #[test]
+    fn hard_links_are_the_same_file_copies_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, c) = (dir.path().join("a.jpg"), dir.path().join("b.jpg"), dir.path().join("c.jpg"));
+        std::fs::write(&a, b"photo").unwrap();
+        std::fs::hard_link(&a, &b).unwrap();
+        std::fs::copy(&a, &c).unwrap();
+        assert!(same_file(&a, &b).unwrap());
+        assert!(!same_file(&a, &c).unwrap());
+        assert!(same_file(&a, &dir.path().join("missing.jpg")).is_err());
     }
 
     #[test]

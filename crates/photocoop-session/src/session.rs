@@ -320,7 +320,7 @@ impl Session {
                             send(Event::ArchiveChecking { session: generation, checked });
                         }
                     })?;
-                    let changed = report.added + report.removed > 0;
+                    let changed = report.changed();
                     if changed {
                         session.load_gallery(&index)?;
                     }
