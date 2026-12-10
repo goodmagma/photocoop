@@ -1,0 +1,143 @@
+//! The few things the standard library does not offer: the local time zone, the free space of
+//! a disk, hidden files.
+//!
+//! Only Windows is implemented for now. On other systems the time zone is taken as UTC, the
+//! free space is unknown and nothing is hidden (milestone M5).
+
+use std::io;
+use std::path::Path;
+
+/// The offset of the computer's time zone from UTC, in seconds, at the instant `utc` (Unix
+/// seconds). Accounts for daylight saving time as it applies at that instant.
+pub fn local_offset_at(utc: i64) -> i32 {
+    imp::local_offset_at(utc)
+}
+
+/// The bytes available to the user on the disk that holds `path`. `path` does not need to
+/// exist: its nearest existing ancestor is used.
+pub fn available_space(path: &Path) -> io::Result<Option<u64>> {
+    let mut existing = path;
+    while !existing.exists() {
+        match existing.parent() {
+            Some(parent) => existing = parent,
+            None => return Err(io::Error::new(io::ErrorKind::NotFound, "no part of the path exists")),
+        }
+    }
+    imp::available_space(existing)
+}
+
+/// Hides a file or folder from the file manager, so it is not deleted by mistake. Best effort.
+pub fn hide(path: &Path) {
+    imp::hide(path)
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    use windows::Win32::Foundation::SYSTEMTIME;
+    use windows::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_HIDDEN, FILE_FLAGS_AND_ATTRIBUTES, GetDiskFreeSpaceExW, GetFileAttributesW,
+        INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+    };
+    use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
+    use windows::core::PCWSTR;
+
+    use crate::datetime::DateTime;
+
+    fn wide(path: &Path) -> Vec<u16> {
+        path.as_os_str().encode_wide().chain(Some(0)).collect()
+    }
+
+    pub fn local_offset_at(utc: i64) -> i32 {
+        let t = DateTime::from_seconds(utc);
+        if !(1601..=30_000).contains(&t.year) {
+            return 0;
+        }
+        let universal = SYSTEMTIME {
+            wYear: t.year as u16,
+            wMonth: t.month.into(),
+            wDayOfWeek: 0,
+            wDay: t.day.into(),
+            wHour: t.hour.into(),
+            wMinute: t.minute.into(),
+            wSecond: t.second.into(),
+            wMilliseconds: 0,
+        };
+        let mut local = SYSTEMTIME::default();
+        // SAFETY: both pointers point to SYSTEMTIME values that live for the whole call.
+        if unsafe { SystemTimeToTzSpecificLocalTime(None, &universal, &mut local) }.is_err() {
+            return 0;
+        }
+        let local = DateTime::new(
+            i32::from(local.wYear),
+            local.wMonth as u8,
+            local.wDay as u8,
+            local.wHour as u8,
+            local.wMinute as u8,
+            local.wSecond as u8,
+        );
+        local.map(|l| (l.seconds() - utc) as i32).unwrap_or(0)
+    }
+
+    pub fn available_space(path: &Path) -> io::Result<Option<u64>> {
+        let name = wide(path);
+        let mut free = 0u64;
+        // SAFETY: `name` is a NUL-terminated wide string and `free` outlives the call.
+        unsafe { GetDiskFreeSpaceExW(PCWSTR(name.as_ptr()), Some(&mut free), None, None) }
+            .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))?;
+        Ok(Some(free))
+    }
+
+    pub fn hide(path: &Path) {
+        let name = wide(path);
+        // SAFETY: `name` is a NUL-terminated wide string that outlives both calls.
+        unsafe {
+            let attributes = GetFileAttributesW(PCWSTR(name.as_ptr()));
+            if attributes != INVALID_FILE_ATTRIBUTES {
+                let hidden = FILE_FLAGS_AND_ATTRIBUTES(attributes) | FILE_ATTRIBUTE_HIDDEN;
+                let _ = SetFileAttributesW(PCWSTR(name.as_ptr()), hidden);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use std::io;
+    use std::path::Path;
+
+    pub fn local_offset_at(_utc: i64) -> i32 {
+        0
+    }
+
+    pub fn available_space(_path: &Path) -> io::Result<Option<u64>> {
+        Ok(None)
+    }
+
+    pub fn hide(_path: &Path) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_is_within_a_day() {
+        for utc in [0, 1_700_000_000, 1_795_810_203] {
+            assert!(local_offset_at(utc).abs() <= 14 * 3600);
+        }
+    }
+
+    #[test]
+    fn space_of_a_missing_folder_comes_from_its_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("a").join("b");
+        let free = available_space(&missing).unwrap();
+        if cfg!(windows) {
+            assert!(free.unwrap() > 0);
+        }
+    }
+}

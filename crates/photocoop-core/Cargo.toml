@@ -8,7 +8,13 @@ repository.workspace = true
 
 [dependencies]
 blake3.workspace = true
+nom-exif.workspace = true
+rusqlite.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Time"]
 
 [dev-dependencies]
 tempfile.workspace = true

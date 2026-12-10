@@ -4,12 +4,19 @@
 //! - [`local`]: a folder on the computer as a source; [`mock`]: an in-memory phone for tests.
 //! - [`scan`]: which folders and files to look at, with the Android defaults.
 //! - [`walk`]: a recursive walker that applies the scan rules to any tree of folders.
+//! - [`datetime`], [`name_date`], [`metadata`], [`dating`]: when a photo was taken.
 //! - [`paths`]: turning a source path into a safe local path.
 //! - [`verified_copy`]: copying a file through a temporary name, verified by BLAKE3.
+//! - [`platform`]: time zone, free space and hidden files.
 
+pub mod dating;
+pub mod datetime;
 pub mod local;
+pub mod metadata;
 pub mod mock;
+pub mod name_date;
 pub mod paths;
+pub mod platform;
 pub mod scan;
 pub mod source;
 pub mod verified_copy;
