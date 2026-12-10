@@ -14,6 +14,27 @@ must be simple, and the safety of the photos comes before everything else.
 3. Browse and catalogue: gallery by date, details, map, albums.
 4. Only after verification, help free space on the phone.
 
+## Import flow
+
+PhotoCoop is a desktop app with a graphical interface; the CLI only serves prototypes, tests and
+debugging. Clickable mockup: [`docs/mockup/index.html`](mockup/index.html).
+
+1. Choose the source: the phone over USB (with an option for WhatsApp media) or a folder.
+2. Read the list of files. The first listing of a phone takes about a minute (see the M0 report).
+3. Show the files grouped by period (years, months, days), as in a phone gallery app. Files
+   already in the archive are marked.
+4. Select some files, or take all the new ones, and copy them. Every file can be selected,
+   archived ones included. Before copying, a dialog shows where the files go and whether there
+   is enough free space, with two destinations:
+   - the archive: files already there are skipped, so the archive holds each photo once. A
+     checkbox, on by default, sorts the files into one folder per year and month of capture;
+     unchecked, they go straight into the archive folder;
+   - another folder, e.g. a USB stick: an extra copy of everything selected, duplicates
+     included, straight into that folder. The archive and the index do not change.
+
+The archive folder is chosen once, with the standard folder dialog, which can also create a
+new folder. It can be changed later.
+
 ## Non-negotiable principles
 
 - Never modify or delete originals without explicit user confirmation. Files are deleted from
@@ -89,7 +110,8 @@ Android folders scanned by default (configurable): `DCIM/Camera`, `Pictures/Scre
    archived once.
 7. Progress and a final summary (new, duplicates, errors).
 
-Archive layout: `<archive>/<YYYY>/<MM>/<file name>`, with name collision handling. Albums live in
+Archive layout: `<archive>/<YYYY>/<MM>/<file name>` by default, or `<archive>/<file name>` when
+the user unchecks the split by date, with name collision handling in both cases. Albums live in
 `<archive>/Album/<album name>/`.
 
 Freeing space on the phone is a separate, explicit action. It lists the files to delete
@@ -97,6 +119,14 @@ Freeing space on the phone is a separate, explicit action. It lists the files to
 right hash, and logs everything.
 
 ## Index (draft)
+
+The index is a SQLite file in the user profile, in the app data folder that Tauri provides
+(Windows `%APPDATA%\PhotoCoop`, Linux `~/.local/share/photocoop`, macOS
+`~/Library/Application Support/PhotoCoop`), not inside the archive. So the archive can live on
+an external disk or a NAS without putting SQLite on a network share. A small marker file at
+the archive root (`.photocoop-archive`, with the archive id) lets the app recognise the archive
+when its drive letter or path changes. The index is a cache: it can be rebuilt by reading the
+archive again.
 
 - `media`: id, hash, archive_path, size, mime, kind, taken_at, tz_offset, date_source, origin,
   gps_lat, gps_lon, camera, width, height, orientation, imported_at
@@ -119,8 +149,8 @@ right hash, and logs everything.
 
 1. Albums: hardlinks where the file system allows them (NTFS), copies otherwise (exFAT, FAT,
    network shares)? A photo may be in several albums.
-2. Archive location: internal disk, external disk or NAS. SQLite on a network share is risky.
-   Second backup destination?
+2. Archive location: decided, the user chooses the folder (internal disk, external disk or NAS)
+   and the index stays in the user profile. Still open: a second backup destination?
 3. macOS: real requirement or nice to have?
 4. License: dual MIT OR Apache-2.0 (used for now). LGPL libraries (libmtp, libheif) only linked
    dynamically; ffmpeg only as a separate program.
