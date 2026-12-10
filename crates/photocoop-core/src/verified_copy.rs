@@ -8,6 +8,9 @@
 //!    volume as the destination, so a crash or a disconnection never leaves a partial file
 //!    under the final name.
 //!
+//! Steps 1 to 3 ([`stage`]) and step 4 ([`Staged::commit`]) can be called apart, to look at
+//! the verified file (its hash, its metadata) before choosing where it goes.
+//!
 //! Limit: step 3 may be served from the operating system's cache rather than from the disk.
 //! It catches errors in our own copy, not a disk that loses data after the write.
 
@@ -15,6 +18,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 use crate::paths::numbered_name;
 use crate::source::SourceError;
@@ -81,21 +85,85 @@ pub fn copy_verified(
     expected_size: Option<u64>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Copied, CopyError> {
-    copy_verified_with_hook(reader, tmp_dir, dest, expected_size, progress, &mut |_| {})
+    let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    stage(reader, tmp_dir, name, expected_size, None, progress)?.commit(dest)
 }
 
-fn copy_verified_with_hook(
+/// A file copied under a temporary name and verified, not yet at its final path. Dropping it
+/// deletes the temporary file.
+pub struct Staged {
+    tmp: TempFile,
+    hash: blake3::Hash,
+    bytes: u64,
+}
+
+impl Staged {
+    /// The temporary file, e.g. to read its metadata.
+    pub fn path(&self) -> &Path {
+        &self.tmp.path
+    }
+
+    pub fn hash(&self) -> blake3::Hash {
+        self.hash
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// Moves the file to `dest`, creating its folder. If `dest` holds the same content,
+    /// nothing is written ([`Outcome::AlreadyPresent`]); if it holds different content, the
+    /// file gets a numbered name (`IMG_1 (1).jpg`).
+    pub fn commit(self, dest: &Path) -> Result<Copied, CopyError> {
+        let (hash, bytes) = (self.hash, self.bytes);
+        let final_path = match place(dest, hash, bytes).map_err(CopyError::Write)? {
+            Placement::Same => {
+                return Ok(Copied {
+                    path: dest.to_path_buf(),
+                    hash,
+                    bytes,
+                    outcome: Outcome::AlreadyPresent,
+                });
+            }
+            Placement::Free(path) => path,
+        };
+        if let Some(parent) = final_path.parent() {
+            fs::create_dir_all(parent).map_err(CopyError::Write)?;
+        }
+        fs::rename(&self.tmp.path, &final_path).map_err(CopyError::Write)?;
+        self.tmp.disarm();
+        Ok(Copied { path: final_path, hash, bytes, outcome: Outcome::Copied })
+    }
+}
+
+/// Copies `reader` to a temporary file in `tmp_dir` (created if missing) and verifies it.
+/// `name` is the file name, used for the temporary name. `expected_size`, when known, is
+/// checked against the bytes read. `modified` becomes the file's modification time.
+/// `progress` receives the number of bytes copied so far.
+pub fn stage(
     reader: &mut dyn Read,
     tmp_dir: &Path,
-    dest: &Path,
+    name: &str,
     expected_size: Option<u64>,
+    modified: Option<SystemTime>,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Staged, CopyError> {
+    stage_with_hook(reader, tmp_dir, name, expected_size, modified, progress, &mut |_| {})
+}
+
+fn stage_with_hook(
+    reader: &mut dyn Read,
+    tmp_dir: &Path,
+    name: &str,
+    expected_size: Option<u64>,
+    modified: Option<SystemTime>,
     progress: &mut dyn FnMut(u64),
     before_verify: &mut dyn FnMut(&Path),
-) -> Result<Copied, CopyError> {
+) -> Result<Staged, CopyError> {
     fs::create_dir_all(tmp_dir).map_err(CopyError::Write)?;
-    let tmp = TempFile::new(tmp_dir, dest)?;
+    let tmp = TempFile::new(tmp_dir, name);
 
-    let (hash, bytes) = write_hashed(reader, &tmp.path, progress)?;
+    let (hash, bytes) = write_hashed(reader, &tmp.path, modified, progress)?;
     if let Some(expected) = expected_size
         && expected != bytes
     {
@@ -107,25 +175,14 @@ fn copy_verified_with_hook(
     if check != hash || check_len != bytes {
         return Err(CopyError::VerifyMismatch);
     }
-
-    let final_path = match place(dest, hash, bytes).map_err(CopyError::Write)? {
-        Placement::Same => {
-            return Ok(Copied { path: dest.to_path_buf(), hash, bytes, outcome: Outcome::AlreadyPresent });
-        }
-        Placement::Free(path) => path,
-    };
-    if let Some(parent) = final_path.parent() {
-        fs::create_dir_all(parent).map_err(CopyError::Write)?;
-    }
-    fs::rename(&tmp.path, &final_path).map_err(CopyError::Write)?;
-    tmp.disarm();
-    Ok(Copied { path: final_path, hash, bytes, outcome: Outcome::Copied })
+    Ok(Staged { tmp, hash, bytes })
 }
 
 /// Reads everything from `reader` into a new file at `path`, returning its hash and length.
 fn write_hashed(
     reader: &mut dyn Read,
     path: &Path,
+    modified: Option<SystemTime>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(blake3::Hash, u64), CopyError> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path).map_err(CopyError::Write)?;
@@ -143,6 +200,10 @@ fn write_hashed(
         file.write_all(&buf[..n]).map_err(CopyError::Write)?;
         total += n as u64;
         progress(total);
+    }
+    if let Some(time) = modified {
+        // Cosmetic: the copy shows the same date as the original in the file manager.
+        let _ = file.set_modified(time);
     }
     file.sync_all().map_err(CopyError::Write)?;
     Ok((hasher.finalize(), total))
@@ -197,14 +258,13 @@ struct TempFile {
 }
 
 impl TempFile {
-    fn new(tmp_dir: &Path, dest: &Path) -> Result<TempFile, CopyError> {
+    fn new(tmp_dir: &Path, name: &str) -> TempFile {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("file");
         let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = tmp_dir.join(format!("{name}.{}-{unique}.part", std::process::id()));
         // A leftover from a crashed run with the same pid and counter is garbage.
         let _ = fs::remove_file(&path);
-        Ok(TempFile { path, armed: true })
+        TempFile { path, armed: true }
     }
 
     fn disarm(mut self) {
@@ -294,10 +354,11 @@ mod tests {
     fn corrupted_temp_file_fails_verification() {
         let (_dir, tmp, dest) = setup();
         let data = vec![3u8; 4096];
-        let err = copy_verified_with_hook(&mut &data[..], &tmp, &dest, None, &mut |_| {}, &mut |p| {
+        let err = stage_with_hook(&mut &data[..], &tmp, "IMG_1.jpg", None, None, &mut |_| {}, &mut |p| {
             fs::write(p, [4u8; 4096]).unwrap();
         })
-        .unwrap_err();
+        .err()
+        .unwrap();
         assert!(matches!(err, CopyError::VerifyMismatch));
         assert!(!dest.exists());
         assert_eq!(leftovers(&tmp), 0);
@@ -324,6 +385,26 @@ mod tests {
         let third = copy_verified(&mut &b"third!"[..], &tmp, &dest, None, &mut |_| {}).unwrap();
         assert_eq!(third.path, dest.with_file_name("IMG_1 (2).jpg"));
         assert_eq!(fs::read(&dest).unwrap(), b"first");
+    }
+
+    #[test]
+    fn staged_file_can_be_inspected_then_committed_or_dropped() {
+        let (_dir, tmp, dest) = setup();
+        let modified = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_795_810_203);
+        let staged =
+            stage(&mut &b"photo"[..], &tmp, "IMG_1.jpg", Some(5), Some(modified), &mut |_| {}).unwrap();
+        assert_eq!(fs::read(staged.path()).unwrap(), b"photo");
+        assert_eq!(staged.hash(), blake3::hash(b"photo"));
+        assert_eq!(staged.bytes(), 5);
+        let copied = staged.commit(&dest).unwrap();
+        assert_eq!(copied.outcome, Outcome::Copied);
+        assert_eq!(fs::metadata(&dest).unwrap().modified().unwrap(), modified);
+        assert_eq!(leftovers(&tmp), 0);
+
+        let dropped = stage(&mut &b"other"[..], &tmp, "IMG_2.jpg", None, None, &mut |_| {}).unwrap();
+        assert_eq!(leftovers(&tmp), 1);
+        drop(dropped);
+        assert_eq!(leftovers(&tmp), 0);
     }
 
     #[test]
