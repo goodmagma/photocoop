@@ -11,11 +11,14 @@ repository = "https://github.com/goodmagma/photocoop"
 [workspace.dependencies]
 photocoop-core = { path = "crates/photocoop-core" }
 photocoop-mtp = { path = "crates/photocoop-mtp" }
+photocoop-session = { path = "crates/photocoop-session" }
 anyhow = "1.0"
 blake3 = "1.8"
 clap = { version = "4", features = ["derive"] }
 nom-exif = "3.8"
 rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tempfile = "3"
 thiserror = "2"
 windows = "0.62"

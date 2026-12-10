@@ -1,0 +1,361 @@
+//! What the PhotoCoop app does, without its user interface: the settings, the phone connected
+//! over USB, the files of the chosen source with their thumbnails, and the copy. The Tauri
+//! layer turns the methods of [`Engine`] into commands and its [`Event`]s into window events.
+
+mod copy;
+mod error;
+mod items;
+mod phone;
+mod session;
+mod settings;
+mod thumbs;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+
+use photocoop_core::archive::Archive;
+use photocoop_core::import::{self, Cancel, ImportOptions};
+use photocoop_core::local::LocalSource;
+use serde::Serialize;
+
+pub use copy::{CopySummary, DestRequest, FailedFile, PlanInfo};
+pub use error::UiError;
+pub use items::Item;
+pub use phone::PhoneState;
+pub use session::{Details, SessionInfo};
+pub use settings::Settings;
+pub use thumbs::{Image, Respond};
+
+use copy::{BYTES_EVERY, Dest, Throttle};
+use phone::PhoneSlot;
+use session::{ArchiveRef, Handle, Session};
+use thumbs::Thumbs;
+
+/// Something the user interface wants to know as it happens.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Event {
+    /// Listing: `found` photos and videos so far; inside a big phone folder, the details of
+    /// `folder_done` files of `folder_total` were read.
+    ListingProgress {
+        session: u64,
+        found: usize,
+        folder_done: usize,
+        folder_total: usize,
+    },
+    /// Listing done, checking the archive for files added or removed by hand.
+    ListingArchive {
+        session: u64,
+        checked: usize,
+    },
+    /// The files can be shown. `warning`: the archive could not be checked.
+    ListingDone {
+        session: u64,
+        count: usize,
+        warning: Option<UiError>,
+    },
+    ListingFailed {
+        session: u64,
+        error: UiError,
+    },
+    /// Copying file `index` (from 0) of `total`.
+    CopyFile {
+        index: usize,
+        total: usize,
+        name: String,
+    },
+    CopyBytes {
+        done: u64,
+        total: u64,
+    },
+    /// The phone went away: waiting for it.
+    CopyWaiting {
+        error: UiError,
+    },
+    /// The phone is back; its folders are being listed again.
+    CopyRelisting,
+    CopyResumed,
+    CopyDone {
+        summary: CopySummary,
+    },
+    /// The copy could not start or stopped on an error before copying anything.
+    CopyFailed {
+        error: UiError,
+    },
+}
+
+pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// The state of the archive folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveStatus {
+    pub path: Option<String>,
+    /// `unset` (never chosen), `ready`, or `missing` (its disk is not connected).
+    pub state: &'static str,
+}
+
+pub struct Engine {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    data_dir: PathBuf,
+    emit: Emit,
+    settings: Mutex<Settings>,
+    phone: Mutex<PhoneSlot>,
+    session: Mutex<Option<Arc<Session>>>,
+    generation: AtomicU64,
+    thumbs: Thumbs,
+    copy: Mutex<Option<Cancel>>,
+    write_lock: Arc<Mutex<()>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl Engine {
+    /// `data_dir` holds the settings and the index.
+    pub fn new(data_dir: PathBuf, emit: Emit) -> Engine {
+        let settings = Settings::load(&data_dir);
+        Engine {
+            inner: Arc::new(Inner {
+                data_dir,
+                emit,
+                settings: Mutex::new(settings),
+                phone: Mutex::default(),
+                session: Mutex::default(),
+                generation: AtomicU64::new(0),
+                thumbs: Thumbs::start(),
+                copy: Mutex::default(),
+                write_lock: Arc::default(),
+            }),
+        }
+    }
+
+    pub fn settings(&self) -> Settings {
+        lock(&self.inner.settings).clone()
+    }
+
+    fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<(), UiError> {
+        let mut settings = lock(&self.inner.settings);
+        change(&mut settings);
+        settings.save(&self.inner.data_dir)?;
+        Ok(())
+    }
+
+    fn index_path(&self) -> PathBuf {
+        self.inner.data_dir.join("index.sqlite")
+    }
+
+    pub fn archive_status(&self) -> ArchiveStatus {
+        let path = self.settings().archive;
+        let state = match &path {
+            None => "unset",
+            Some(p) if p.is_dir() => "ready",
+            Some(_) => "missing",
+        };
+        ArchiveStatus { path: path.map(|p| p.display().to_string()), state }
+    }
+
+    /// Makes `path` the archive folder: creates it and its marker file if needed.
+    pub fn set_archive(&self, path: &Path) -> Result<ArchiveStatus, UiError> {
+        if path.parent().is_none() {
+            return Err(UiError::new("driveRoot", path.display().to_string()));
+        }
+        Archive::open_or_create(path)?;
+        self.update_settings(|s| s.archive = Some(path.to_path_buf()))?;
+        Ok(self.archive_status())
+    }
+
+    pub fn phone_status(&self) -> PhoneState {
+        lock(&self.inner.phone).check()
+    }
+
+    /// Opens the phone found by [`Engine::phone_status`] and starts listing its files.
+    pub fn open_phone(&self, whatsapp: bool) -> Result<SessionInfo, UiError> {
+        let phone = lock(&self.inner.phone).source().ok_or_else(|| UiError::new("noPhone", "no phone"))?;
+        self.update_settings(|s| s.whatsapp = whatsapp)?;
+        Ok(self.open(Handle::Phone(phone), whatsapp))
+    }
+
+    /// Opens a folder of the computer and starts listing its files.
+    pub fn open_folder(&self, path: &Path) -> Result<SessionInfo, UiError> {
+        let folder = LocalSource::open(path)?;
+        Ok(self.open(Handle::Folder(Arc::new(folder)), true))
+    }
+
+    fn open(&self, handle: Handle, whatsapp: bool) -> SessionInfo {
+        self.close_session();
+        let generation = self.inner.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let session = Arc::new(Session::new(generation, handle));
+        let archive = self.settings().archive.filter(|p| p.is_dir()).and_then(|root| {
+            Some(ArchiveRef {
+                archive: Archive::open_or_create(&root).ok()?,
+                index_path: self.index_path(),
+                write_lock: self.inner.write_lock.clone(),
+            })
+        });
+        let inner = self.inner.clone();
+        let phone = session.is_phone();
+        let emit: Emit = Arc::new(move |event| {
+            // A phone that went away must be opened again next time.
+            if let Event::ListingFailed { error, .. } = &event
+                && phone
+                && matches!(error.code, "phoneGone" | "timeout")
+            {
+                lock(&inner.phone).forget();
+            }
+            (inner.emit)(event);
+        });
+        session.start_listing(whatsapp, archive, emit);
+        let info = session.info();
+        *lock(&self.inner.session) = Some(session);
+        info
+    }
+
+    /// Leaves the current source; its listing goes on in the background, unheard.
+    pub fn close_session(&self) {
+        if let Some(old) = lock(&self.inner.session).take() {
+            old.close();
+        }
+    }
+
+    fn session(&self) -> Result<Arc<Session>, UiError> {
+        lock(&self.inner.session).clone().ok_or_else(|| UiError::new("noSession", "no source open"))
+    }
+
+    fn session_of(&self, generation: u64) -> Result<Arc<Session>, UiError> {
+        let session = self.session()?;
+        if session.generation() != generation {
+            return Err(UiError::new("noSession", format!("source {generation} is closed")));
+        }
+        Ok(session)
+    }
+
+    /// The files of the current source, once listed.
+    pub fn items(&self) -> Result<Vec<Item>, UiError> {
+        let session = self.session()?;
+        if !session.is_listed() {
+            return Err(UiError::new("busy", "the files are still being listed"));
+        }
+        Ok(session.items())
+    }
+
+    /// Answers with the thumbnail of file `id` of source `generation`, or `None`.
+    pub fn thumbnail(&self, generation: u64, id: u32, respond: Respond) {
+        match self.session_of(generation) {
+            Ok(session) => self.inner.thumbs.request(session, id, respond),
+            Err(_) => respond(None),
+        }
+    }
+
+    pub fn preview(&self, generation: u64, id: u32) -> Result<Image, UiError> {
+        self.session_of(generation)?.preview(id)
+    }
+
+    pub fn details(&self, generation: u64, id: u32) -> Result<Details, UiError> {
+        self.session_of(generation)?.details(id)
+    }
+
+    /// What a copy of `ids` to `dest` would do.
+    pub fn plan_copy(&self, ids: &[u32], dest: &DestRequest) -> Result<PlanInfo, UiError> {
+        let session = self.session()?;
+        let dest = self.open_dest(&session, dest)?;
+        let plan = import::plan(session.source(), session.entries(ids), &dest.destination())?;
+        Ok(copy::plan_info(&plan, ImportOptions::default().reserve, &dest))
+    }
+
+    fn open_dest(&self, session: &Session, request: &DestRequest) -> Result<Dest, UiError> {
+        let archive = self.settings().archive;
+        Dest::open(request, archive.as_deref(), &self.index_path(), session.folder_root().as_deref())
+    }
+
+    /// Starts copying `ids` to `dest` in the background; [`Event`]s tell how it goes.
+    pub fn start_copy(&self, ids: Vec<u32>, request: DestRequest) -> Result<(), UiError> {
+        let session = self.session()?;
+        let mut running = lock(&self.inner.copy);
+        if running.is_some() {
+            return Err(UiError::new("copyRunning", "a copy is running"));
+        }
+        let dest = self.open_dest(&session, &request)?;
+        if let DestRequest::Archive { split_by_date } = request {
+            self.update_settings(|s| s.split_by_date = split_by_date)?;
+        }
+        let cancel = Cancel::new();
+        *running = Some(cancel.clone());
+        drop(running);
+        self.inner.thumbs.set_paused(true);
+        let inner = self.inner.clone();
+        thread::Builder::new()
+            .name("photocoop-copy".into())
+            .spawn(move || {
+                let event = match copy_files(&inner, &session, ids, &dest, &cancel) {
+                    Ok(summary) => Event::CopyDone { summary },
+                    Err(error) => Event::CopyFailed { error },
+                };
+                inner.thumbs.set_paused(false);
+                *lock(&inner.copy) = None;
+                (inner.emit)(event);
+            })
+            .map_err(|e| UiError::new("other", e.to_string()))?;
+        Ok(())
+    }
+
+    /// Stops the copy after the current read.
+    pub fn cancel_copy(&self) {
+        if let Some(cancel) = lock(&self.inner.copy).as_ref() {
+            cancel.cancel();
+        }
+    }
+}
+
+fn copy_files(
+    inner: &Inner,
+    session: &Session,
+    ids: Vec<u32>,
+    dest: &Dest,
+    cancel: &Cancel,
+) -> Result<CopySummary, UiError> {
+    let _writing = matches!(dest, Dest::Archive { .. }).then(|| lock(&inner.write_lock));
+    let destination = dest.destination();
+    let plan = import::plan(session.source(), session.entries(&ids), &destination)?;
+    let mut bytes = Throttle::new(BYTES_EVERY);
+    let emit = &inner.emit;
+    let summary = import::run(
+        session.source(),
+        plan,
+        &destination,
+        &ImportOptions::default(),
+        cancel,
+        &mut |e| match e {
+            import::Event::File { index, total, entry } => {
+                emit(Event::CopyFile { index, total, name: entry.name().to_string() })
+            }
+            import::Event::Bytes { done, total } => {
+                if bytes.ready(done == total) {
+                    emit(Event::CopyBytes { done, total });
+                }
+            }
+            import::Event::Done { .. } => {}
+            import::Event::Waiting { error } => emit(Event::CopyWaiting { error: error.into() }),
+            import::Event::Relisting => emit(Event::CopyRelisting),
+            import::Event::Resumed => emit(Event::CopyResumed),
+        },
+    )?;
+    if summary.reconnections > 0 {
+        // The phone came back with new ids: the grid needs them for its thumbnails.
+        let _ = session.refresh_entries();
+    }
+    if let Dest::Archive { archive, index, .. } = dest {
+        // Not fatal: the files were copied; the marks show up at the next listing.
+        let _ = session.mark_archived(archive, index);
+    }
+    Ok(copy::summary(summary, dest.root()))
+}
+
+#[cfg(test)]
+mod tests;

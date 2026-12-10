@@ -1,0 +1,61 @@
+//! The files of a source as the grid shows them.
+
+use photocoop_core::listing::Listed;
+use serde::Serialize;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    /// Position in the list, newest first.
+    pub id: u32,
+    pub name: String,
+    /// The folder on the source, e.g. `DCIM/Camera`.
+    pub folder: String,
+    /// `photo` or `video`.
+    pub kind: &'static str,
+    /// `camera`, `whatsapp`, `screenshot` or `other`.
+    pub origin: &'static str,
+    /// A WhatsApp photo the user sent, not received.
+    pub sent: bool,
+    /// When it was taken: local wall-clock time, in seconds since 1970 as if it were UTC.
+    pub taken: Option<i64>,
+    /// Whether `taken` has a time of day, not only the day.
+    pub has_time: bool,
+    /// Where `taken` comes from: `exif`, `filename`, `video` or `modified`.
+    pub date_source: Option<&'static str>,
+    pub size: u64,
+    /// Its path in the archive, when it is there already.
+    pub archived: Option<String>,
+}
+
+/// Sorts newest first; files without a date go last.
+pub(crate) fn sort(listed: &mut [Listed]) {
+    listed.sort_by(|a, b| {
+        let key = |l: &Listed| l.taken.as_ref().map(|t| t.local.seconds());
+        match (key(a), key(b)) {
+            (Some(x), Some(y)) => y.cmp(&x),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+        .then_with(|| a.entry.path.cmp(&b.entry.path))
+    });
+}
+
+pub(crate) fn item(id: u32, listed: &Listed, archived: Option<String>) -> Item {
+    let path = &listed.entry.path;
+    let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    Item {
+        id,
+        name: listed.entry.name().to_string(),
+        folder: folder.to_string(),
+        kind: listed.kind.as_str(),
+        origin: listed.origin.as_str(),
+        sent: folder.split('/').any(|part| part == "Sent"),
+        taken: listed.taken.as_ref().map(|t| t.local.seconds()),
+        has_time: listed.taken.as_ref().is_some_and(|t| t.has_time),
+        date_source: listed.taken.as_ref().map(|t| t.source.as_str()),
+        size: listed.entry.size,
+        archived,
+    }
+}
