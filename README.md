@@ -8,8 +8,8 @@ The name comes from the chicken coop, the safe place where the hens come home. I
 as *co-op*, which suits an open-source project.
 
 > **Status: early development.** Nothing here is ready for everyday use yet. The Windows app
-> can copy photos from a phone or a folder into the archive (milestone M2); the gallery of the
-> archive, the map and albums come next.
+> can copy photos from a phone or a folder into the archive (milestone M2), and shows the
+> archive as a gallery, with a viewer and a map of the photos (milestone M3). Albums come next.
 
 ## Privacy and data safety
 
@@ -17,7 +17,11 @@ as *co-op*, which suits an open-source project.
   are removed from the phone only on request, and only once their copy in the archive has
   been verified by hash (BLAKE3).
 - **Local-first.** No account, no cloud, no telemetry. The only network traffic PhotoCoop
-  will ever make is downloading map tiles, from a provider you can configure.
+  will ever make is downloading map tiles, from a provider you can configure, and only after
+  you agree to it: until you open the map and say yes, PhotoCoop makes no connection at all,
+  and you can turn the map off again. The tiles are downloaded by the app itself and kept on
+  your computer. The map provider (OpenStreetMap by default) learns which areas of the map you
+  look at, like any website showing a map; it never receives your photos or their places.
 - **Your archive is plain files.** Photos are stored as ordinary files in ordinary folders
   (`<archive>/<year>/<month>/`), and albums are real folders. The archive stays readable and
   useful without PhotoCoop.
@@ -45,6 +49,13 @@ crates/
 src-tauri/          the desktop app (Tauri 2)
 src/                its screens (React, TypeScript), texts in Italian and English
 ```
+
+## Where things are kept
+
+- The archive: the folder you choose, plain files by year and month.
+- The index and the settings: `%APPDATA%\PhotoCoop` on Windows.
+- Thumbnails and map tiles: `%LOCALAPPDATA%\PhotoCoop` on Windows. They can be deleted at any
+  time; PhotoCoop makes them again.
 
 ## Building
 

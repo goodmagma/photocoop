@@ -50,13 +50,18 @@ new folder. It can be changed later.
 - Tauri 2, backend in Rust. Frontend: React + TypeScript + Vite, the same stack and patterns
   as the sibling project Screencup (typed dictionaries for i18n, no i18n library).
 - Map: Leaflet with OpenStreetMap tiles, configurable provider, following the tile usage
-  policy (attribution, identifying user agent, cache).
+  policy (attribution, identifying user agent, cache). Tiles are downloaded by the Rust side
+  (`ureq` with rustls), so the window never talks to the network. Groups of photos on the map:
+  `supercluster`.
 - Index: SQLite (`rusqlite`, `bundled`), versioned migrations.
 - Hash: BLAKE3.
 - Metadata: `nom-exif` (JPEG, HEIC and MP4/MOV container metadata in one crate).
-- Thumbnails (M2, no image library): the phone's own thumbnails over MTP; for files on disk
-  the thumbnail embedded in the EXIF of JPEG files, or the whole picture when the window can
-  show it. `image`, HEIC and video thumbnails to be decided in M3 (see open questions).
+- Thumbnails, no image library: the phone's own thumbnails over MTP. For files on disk (the
+  archive, a folder), on Windows, the thumbnails of the system (Windows Shell
+  `IShellItemImageFactory`, encoded to JPEG with WIC): the same as File Explorer's, upright,
+  for every format Windows knows, HEIC included once the HEIF extension is installed, and
+  videos. Elsewhere, or when Windows has none, the thumbnail embedded in the EXIF of JPEG files,
+  or the whole picture when the window can show it.
 - Platforms: Windows first, then Linux, then macOS.
 
 ## Workspace
@@ -67,7 +72,8 @@ crates/
   photocoop-mtp/    MTP backend per platform behind the `Source` trait
   photocoop-cli/    CLI for prototypes and debugging
   photocoop-session/ what the app does, without its window: sources, listing, thumbnails,
-                    copy, as commands and events (tested with the mock phone)
+                    copy, gallery, map tiles, as commands and events (tested with the mock
+                    phone and a fake network)
 src-tauri/          Tauri app, a thin layer over photocoop-session
 src/                frontend: React screens, typed i18n dictionaries (it, en)
 ```
@@ -91,6 +97,41 @@ src/                frontend: React screens, typed i18n dictionaries (it, en)
   already upright (portrait photos are stored with rotated pixels and orientation 1). Phones
   that keep the rotation only in EXIF would show some thumbnails sideways: to check on other
   models.
+
+## Archive, viewer and map (M3)
+
+- With an archive chosen, the app opens on its gallery; "Aggiungi foto" leads to the import
+  flow of M2, which has a way back to the archive. On the first run, without an archive, the app
+  opens on the choice of the source as before.
+- The gallery is a session of its own (`Engine::open_archive`), kept open while photos are
+  added: its files come from the index at once (`Index::gallery`, newest first), with ids that
+  are those of the index, so they stay the same when the list is read again. Its details come
+  from the index too: nothing is read from the files. After a copy into the archive the list is
+  read again.
+- When the gallery opens, the archive folder is checked in the background against the index
+  (`Index::rescan`): files added or removed by hand show up when it ends. The toolbar says it
+  is checking.
+- Thumbnails of files on disk are kept in `%LOCALAPPDATA%\PhotoCoop\thumbs`, 320 pixels on the
+  longer side, named by the content hash for the archive (by path, size and time for a folder):
+  the next runs do not make them again. Nothing limits the size of this folder yet (about
+  20 KB a photo); it can be deleted at any time.
+- The viewer shows the whole photo (the window shows JPEG, PNG, GIF, WebP; a HEIC is turned
+  into a large JPEG by Windows), zooms with double click and the wheel, and drags when zoomed.
+  Videos play in the window through the `video:` scheme, which answers byte ranges; a video the
+  window cannot play (HEVC without the extension) opens in the system's player. The panel shows
+  the details from the index, the place as coordinates (place names would need a geocoder: no),
+  a small map, the path in the archive and "Mostra nella cartella". Nothing is changed.
+- The map asks first: the tiles are downloaded only after the user agrees, and a setting turns
+  the map off again (`map` in `settings.json`; `mapTiles` sets another provider, with `{z}`,
+  `{x}` and `{y}`). Tiles are requested by the window at `tile://localhost/<z>/<x>/<y>` and
+  downloaded by Rust, two at a time, newest first, with the user agent
+  `PhotoCoop/<version> (+https://github.com/goodmagma/photocoop)`; they are kept in
+  `%LOCALAPPDATA%\PhotoCoop\tiles` for 7 days, and an older copy is used when offline. The
+  provider learns which areas are looked at, never the photos or their places: those stay in
+  the window.
+- Photos with a place are grouped on the map; each group shows its newest photo and how many
+  there are. A click zooms in until the group splits; photos taken at the same spot open in
+  the viewer. The side panel lists what is in view.
 
 ## Sources
 
@@ -181,7 +222,8 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 - **M2**: Tauri app with the import flow of the mockup: choose the source (phone or folder),
   photos grouped by period with thumbnails, selection, copy into the archive or another folder.
   Results in `docs/m2-report.md`.
-- **M3**: gallery of the archive, viewer with details and mini map, global map.
+- **M3**: gallery of the archive, viewer with details and mini map, global map. Results in
+  `docs/m3-report.md`.
 - **M4**: albums and filters, freeing space on the phone.
 - **M5**: Linux and macOS, signed binaries, release CI.
 
@@ -195,6 +237,7 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 4. License: dual MIT OR Apache-2.0 (used for now). LGPL libraries (libmtp, libheif) only linked
    dynamically; ffmpeg only as a separate program.
 5. Updates: an update check is network traffic; manual check, off by default?
-6. HEIC thumbnails (`libheif`) and video thumbnails (ffmpeg sidecar): not in M2 (the phone
-   makes thumbnails of its HEIC photos; videos show a sign). Needed for the archive gallery
-   in M3.
+6. HEIC and video thumbnails: on Windows the system makes them (M3), with no library. Linux
+   and macOS (M5) will need their own way: `libheif` and an ffmpeg sidecar, or the desktop's
+   thumbnailers.
+7. Thumbnail cache: a size limit, or clean-up of thumbnails of files no longer in any archive?
