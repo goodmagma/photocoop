@@ -12,7 +12,8 @@ use serde::Serialize;
 pub struct UiError {
     /// What went wrong, as a key of the interface texts: `phoneGone`, `phoneLocked`,
     /// `timeout`, `busy`, `notFound`, `io`, `index`, `noPhone`, `noArchive`, `archiveMissing`,
-    /// `driveRoot`, `insideSource`, `notEnoughSpace`, `noSession`, `copyRunning`, `other`.
+    /// `driveRoot`, `insideSource`, `notEnoughSpace`, `noSession`, `copyRunning`, `albumExists`,
+    /// `albumEmpty`, `albumTooLong`, `albumCharacter`, `albumDot`, `albumReserved`, `other`.
     pub code: &'static str,
     pub detail: String,
 }

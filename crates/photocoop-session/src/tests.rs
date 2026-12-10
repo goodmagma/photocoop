@@ -393,6 +393,55 @@ fn the_gallery_finds_files_changed_by_hand_and_their_places() {
 }
 
 #[test]
+fn albums_of_the_gallery() {
+    let s = setup();
+    let root = s.dir.path().join("Foto");
+    s.engine.set_archive(&root).unwrap();
+    open_mock(&s, phone());
+    copy(&s, vec![0, 1, 2], DestRequest::Archive { split_by_date: true });
+    let (gallery, _) = open_gallery(&s);
+    let items = s.engine.items_of(gallery).unwrap();
+    let ids: Vec<u32> = items.iter().map(|i| i.id).collect();
+
+    let list = s.engine.albums(gallery).unwrap();
+    assert!(list.albums.is_empty());
+    assert!(list.links);
+    assert_eq!(PathBuf::from(&list.folder), root.join("Album"));
+
+    assert_eq!(s.engine.create_album(gallery, "Gita: Siena").unwrap_err().code, "albumCharacter");
+    assert_eq!(s.engine.create_album(gallery, " ").unwrap_err().code, "albumEmpty");
+    let album = s.engine.create_album(gallery, "Gita a Siena").unwrap();
+    assert_eq!(s.engine.create_album(gallery, "gita a siena").unwrap_err().code, "albumExists");
+    let added = s.engine.add_to_album(gallery, album, &[ids[0], ids[1]]).unwrap();
+    assert_eq!(added, AlbumAdded { added: 2, copied: 0, already: 0, failed: 0 });
+    assert_eq!(s.engine.add_to_album(gallery, album, &[ids[1]]).unwrap().already, 1);
+    let list = s.engine.albums(gallery).unwrap();
+    assert_eq!(list.albums.len(), 1);
+    let mut shown = list.albums[0].ids.clone();
+    shown.sort();
+    let mut wanted = vec![ids[0], ids[1]];
+    wanted.sort();
+    assert_eq!((list.albums[0].name.as_str(), shown), ("Gita a Siena", wanted));
+
+    let removed = s.engine.remove_from_album(gallery, album, &[ids[0]]).unwrap();
+    assert_eq!((removed.removed, removed.kept), (1, 0));
+    s.engine.rename_album(gallery, album, "Siena").unwrap();
+    s.events.wait(|e| matches!(e, Event::ItemsChanged { session } if *session == gallery));
+    assert_eq!(s.engine.album_folder(gallery, album).unwrap(), root.join("Album").join("Siena"));
+    // The gallery shows the same files: album folders are not files of their own.
+    assert_eq!(s.engine.items_of(gallery).unwrap().len(), items.len());
+
+    let deleted = s.engine.delete_album(gallery, album).unwrap();
+    assert_eq!((deleted.removed, deleted.kept, deleted.folder_left), (1, 0, false));
+    assert!(!root.join("Album").join("Siena").exists());
+    assert!(s.engine.albums(gallery).unwrap().albums.is_empty());
+    for item in &items {
+        assert!(s.engine.file_path(gallery, item.id).unwrap().is_file());
+    }
+    assert_eq!(s.engine.delete_album(gallery, album).unwrap_err().code, "notFound");
+}
+
+#[test]
 fn no_map_tile_until_the_map_is_on() {
     let s = setup();
     let tile = |z, x, y| {

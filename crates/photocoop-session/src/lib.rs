@@ -1,8 +1,9 @@
 //! What the PhotoCoop app does, without its user interface: the settings, the phone connected
 //! over USB, the files of the chosen source with their thumbnails, the copy, and the archive
-//! shown as a gallery. The Tauri
+//! shown as a gallery, with its albums. The Tauri
 //! layer turns the methods of [`Engine`] into commands and its [`Event`]s into window events.
 
+mod albums;
 mod copy;
 mod error;
 mod items;
@@ -27,6 +28,7 @@ use photocoop_core::platform;
 use photocoop_core::source::SourceEntry;
 use serde::Serialize;
 
+pub use albums::{AlbumAdded, AlbumInfo, AlbumList, AlbumRemoved};
 pub use copy::{CopySummary, DestRequest, FailedFile, PlanInfo};
 pub use error::UiError;
 pub use items::Item;
