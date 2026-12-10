@@ -23,7 +23,8 @@ use serde::Serialize;
 
 use crate::error::UiError;
 use crate::items::{self, Item};
-use crate::thumbs::Image;
+use crate::shell;
+use crate::thumbs::{DiskCache, Image};
 use crate::{Emit, Event};
 
 /// Events about the listing are sent at most this often.
@@ -34,6 +35,11 @@ const MAX_PREVIEW: u64 = 200 << 20;
 const MAX_WHOLE_THUMBNAIL: u64 = 25 << 20;
 /// The same from a phone, where reading is slower and competes with the other thumbnails.
 const MAX_PHONE_WHOLE_THUMBNAIL: u64 = 2 << 20;
+/// Longer side of the thumbnails made by the system, in pixels: sharp in the largest tiles of
+/// the grid on a high-density screen.
+const THUMB_SIZE: u32 = 320;
+/// Longer side of the large image of a photo the window cannot show itself (HEIC).
+const PREVIEW_SIZE: u32 = 2048;
 /// Previews kept in memory: the one shown and the ones next to it.
 const PREVIEWS_KEPT: usize = 3;
 /// The files of a phone are looked up again at most this often after failures.
@@ -124,7 +130,6 @@ struct Files {
 struct Known {
     details: Details,
     /// The content hash, in hex.
-    #[cfg_attr(not(windows), allow(dead_code))]
     hash: String,
 }
 
@@ -472,10 +477,22 @@ impl Session {
         send(Event::ListingDone { session, count, warning });
     }
 
-    /// The thumbnail of a photo: the phone's, or the one inside the JPEG, or the whole file
-    /// when it is small and the browser can show it.
-    pub fn thumbnail(&self, id: u32) -> Option<Image> {
+    /// The thumbnail of a file. On this computer, the system's, kept in `disk`. From a
+    /// phone, the phone's. Else the one inside the JPEG, or the whole file when it is small and
+    /// the browser can show it.
+    pub fn thumbnail(&self, id: u32, disk: &DiskCache) -> Option<Image> {
         let (entry, kind) = self.entry(id)?;
+        if let Some(path) = self.local_path(id) {
+            let key = self.thumbnail_key(id, &entry, &path);
+            let made = disk.get(&key).or_else(|| {
+                let bytes = shell::image(&path, THUMB_SIZE)?;
+                disk.put(&key, &bytes);
+                Some(bytes)
+            });
+            if let Some(bytes) = made {
+                return Some(Image { bytes: Arc::new(bytes), mime: "image/jpeg" });
+            }
+        }
         if kind != MediaKind::Photo.as_str() {
             return None;
         }
@@ -511,7 +528,19 @@ impl Session {
         Some(Image { bytes: Arc::new(head), mime })
     }
 
-    /// The whole photo, for the large preview.
+    /// What names the thumbnail of a file on disk: its content hash in the archive, else its
+    /// path, size and modification time.
+    fn thumbnail_key(&self, id: u32, entry: &SourceEntry, path: &std::path::Path) -> String {
+        let files = lock(&self.files);
+        if let Some(known) = files.position(id).and_then(|i| files.known.get(i)) {
+            return known.hash.clone();
+        }
+        let name = format!("{}\0{}\0{:?}", path.display(), entry.size, entry.modified);
+        blake3::hash(name.as_bytes()).to_hex().to_string()
+    }
+
+    /// The whole photo, for the large preview. A photo the window cannot show (HEIC) is
+    /// turned into a large JPEG by the system, when it is on this computer.
     pub fn preview(&self, id: u32) -> Result<Image, UiError> {
         let cached = || lock(&self.previews).iter().find(|(i, _)| *i == id).map(|(_, image)| image.clone());
         if let Some(image) = cached() {
@@ -524,15 +553,17 @@ impl Session {
         }
         let (entry, kind) =
             self.entry(id).ok_or_else(|| UiError::new("notFound", format!("no file {id}")))?;
-        let mime = browser_mime(entry.name())
-            .filter(|_| kind == MediaKind::Photo.as_str())
-            .ok_or_else(|| UiError::new("unsupported", format!("{} cannot be shown", entry.name())))?;
-        let bytes = match self.read_whole(&entry) {
-            Err(Failed::Source(err)) if self.relocate(&err) => {
-                self.read_whole(&self.entry(id).unwrap_or((entry, kind)).0)
+        let unsupported = || UiError::new("unsupported", format!("{} cannot be shown", entry.name()));
+        if kind != MediaKind::Photo.as_str() {
+            return Err(unsupported());
+        }
+        let (bytes, mime) = match browser_mime(entry.name()) {
+            Some(mime) => (self.read_photo(id, &entry)?, mime),
+            None => {
+                let path = self.local_path(id).ok_or_else(unsupported)?;
+                (shell::image(&path, PREVIEW_SIZE).ok_or_else(unsupported)?, "image/jpeg")
             }
-            other => other,
-        }?;
+        };
         let image = Image { bytes: Arc::new(bytes), mime };
         let mut previews = lock(&self.previews);
         previews.push_back((id, image.clone()));
@@ -540,6 +571,17 @@ impl Session {
             previews.pop_front();
         }
         Ok(image)
+    }
+
+    /// Call with `reading` held.
+    fn read_photo(&self, id: u32, entry: &SourceEntry) -> Result<Vec<u8>, UiError> {
+        let bytes = match self.read_whole(entry) {
+            Err(Failed::Source(err)) if self.relocate(&err) => {
+                self.read_whole(&self.entry(id).map_or_else(|| entry.clone(), |e| e.0))
+            }
+            other => other,
+        }?;
+        Ok(bytes)
     }
 
     fn read_alone(&self, entry: &SourceEntry) -> Result<Vec<u8>, Failed> {

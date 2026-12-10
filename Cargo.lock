@@ -2797,11 +2797,13 @@ dependencies = [
 name = "photocoop-session"
 version = "0.0.1"
 dependencies = [
+ "blake3",
  "photocoop-core",
  "photocoop-mtp",
  "serde",
  "serde_json",
  "tempfile",
+ "windows",
 ]
 
 [[package]]

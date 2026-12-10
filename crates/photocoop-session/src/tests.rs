@@ -46,6 +46,7 @@ fn setup() -> Setup {
     let sink = events.clone();
     let engine = Engine::new(
         dir.path().join("data"),
+        dir.path().join("cache"),
         Arc::new(move |event| {
             lock(&sink.list).push(event);
             sink.added.notify_all();
@@ -197,6 +198,64 @@ fn thumbnails_of_a_folder() {
     );
     let details = s.engine.details(info.session, id("Screenshot_20260101-101010.png")).unwrap();
     assert_eq!(details.date_source, Some("filename"));
+}
+
+fn thumb(s: &Setup, generation: u64, id: u32) -> Option<Image> {
+    let (tx, rx) = mpsc::channel();
+    s.engine.thumbnail(generation, id, Box::new(move |image| tx.send(image).unwrap()));
+    rx.recv_timeout(Duration::from_secs(10)).unwrap()
+}
+
+#[test]
+fn thumbnails_of_the_archive_are_kept_on_disk() {
+    let s = setup();
+    let root = s.dir.path().join("Foto");
+    s.engine.set_archive(&root).unwrap();
+    fs::write(root.join("IMG_20260103_101010.jpg"), b"not a real photo").unwrap();
+    let (gallery, _) = open_gallery(&s);
+    let id = s.engine.items_of(gallery).unwrap()[0].id;
+
+    // A thumbnail kept from an earlier run, under the content hash: the file is not read.
+    let hash = blake3::hash(b"not a real photo").to_hex().to_string();
+    let kept = s.dir.path().join("cache/thumbs").join(&hash[..2]).join(format!("{hash}.jpg"));
+    fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    fs::write(&kept, b"kept thumbnail").unwrap();
+    let image = thumb(&s, gallery, id).unwrap();
+    assert_eq!((image.mime, image.bytes.as_slice()), ("image/jpeg", b"kept thumbnail".as_slice()));
+}
+
+/// A real image: the thumbnail comes from the system and is kept on disk.
+#[cfg(windows)]
+#[test]
+fn thumbnails_from_the_system() {
+    let s = setup();
+    let src = s.dir.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/icons/128x128.png");
+    fs::copy(icon, src.join("Screenshot_20260101-101010.png")).unwrap();
+    let info = s.engine.open_folder(&src).unwrap();
+    s.events.wait(|e| matches!(e, Event::ListingDone { .. }));
+
+    let image = thumb(&s, info.session, 0).unwrap();
+    assert_eq!(image.mime, "image/jpeg");
+    assert_eq!(image.bytes[..2], [0xFF, 0xD8]);
+    let kept: Vec<_> = walk_files(&s.dir.path().join("cache/thumbs"));
+    assert_eq!(kept.len(), 1);
+    assert_eq!(fs::read(&kept[0]).unwrap(), *image.bytes);
+}
+
+#[cfg(windows)]
+fn walk_files(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(walk_files(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
 }
 
 #[test]

@@ -9,6 +9,7 @@ mod items;
 mod phone;
 mod session;
 mod settings;
+mod shell;
 mod thumbs;
 
 use std::collections::HashMap;
@@ -37,7 +38,7 @@ pub use thumbs::{Image, Respond};
 use copy::{BYTES_EVERY, Dest, Throttle};
 use phone::PhoneSlot;
 use session::{ArchiveRef, Handle, Session};
-use thumbs::Thumbs;
+use thumbs::{DiskCache, Thumbs};
 
 /// Something the user interface wants to know as it happens.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -151,8 +152,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Engine {
-    /// `data_dir` holds the settings and the index.
-    pub fn new(data_dir: PathBuf, emit: Emit) -> Engine {
+    /// `data_dir` holds the settings and the index; `cache_dir` what can be made again, such
+    /// as thumbnails.
+    pub fn new(data_dir: PathBuf, cache_dir: PathBuf, emit: Emit) -> Engine {
         let settings = Settings::load(&data_dir);
         Engine {
             inner: Arc::new(Inner {
@@ -163,7 +165,7 @@ impl Engine {
                 session: Mutex::default(),
                 gallery: Mutex::default(),
                 generation: AtomicU64::new(0),
-                thumbs: Thumbs::start(),
+                thumbs: Thumbs::start(DiskCache::new(cache_dir.join("thumbs"))),
                 copy: Mutex::default(),
                 write_lock: Arc::default(),
             }),

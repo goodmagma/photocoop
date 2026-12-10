@@ -160,6 +160,13 @@ fn preview_protocol<R: Runtime>(
     });
 }
 
+/// Where thumbnails and map tiles are kept: `%LOCALAPPDATA%\PhotoCoop` on Windows.
+fn cache_dir(app: &AppHandle) -> PathBuf {
+    photocoop_core::platform::default_cache_dir()
+        .or_else(|| app.path().app_cache_dir().ok())
+        .unwrap_or_else(|| data_dir(app).join("cache"))
+}
+
 /// Where the settings and the index live: `%APPDATA%\PhotoCoop` on Windows.
 fn data_dir(app: &AppHandle) -> PathBuf {
     photocoop_core::platform::default_index_path()
@@ -188,7 +195,7 @@ pub fn run() {
             let emit = Arc::new(move |event| {
                 let _ = handle.emit(EVENT, event);
             });
-            app.manage(Engine::new(data_dir(app.handle()), emit));
+            app.manage(Engine::new(data_dir(app.handle()), cache_dir(app.handle()), emit));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

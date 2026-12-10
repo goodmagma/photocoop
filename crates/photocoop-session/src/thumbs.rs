@@ -1,7 +1,10 @@
 //! Thumbnails for the grid, made on one thread: the newest request first, since it is what
-//! the user is looking at, and old requests dropped when the user scrolls fast.
+//! the user is looking at, and old requests dropped when the user scrolls fast. Those of files
+//! on this computer are also kept on disk between runs.
 
 use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 
@@ -20,6 +23,39 @@ pub struct Image {
 }
 
 pub type Respond = Box<dyn FnOnce(Option<Image>) + Send>;
+
+/// Thumbnails kept on disk, as JPEG files named by a key that changes with the content of the
+/// file they show.
+pub(crate) struct DiskCache {
+    dir: PathBuf,
+}
+
+impl DiskCache {
+    pub fn new(dir: PathBuf) -> DiskCache {
+        DiskCache { dir }
+    }
+
+    fn path(&self, key: &str) -> PathBuf {
+        self.dir.join(key.get(..2).unwrap_or("__")).join(format!("{key}.jpg"))
+    }
+
+    pub fn get(&self, key: &str) -> Option<Vec<u8>> {
+        fs::read(self.path(key)).ok().filter(|b| !b.is_empty())
+    }
+
+    /// Best effort: a thumbnail that cannot be kept is made again next time.
+    pub fn put(&self, key: &str, bytes: &[u8]) {
+        let path = self.path(key);
+        let Some(dir) = path.parent() else { return };
+        let tmp = path.with_extension("tmp");
+        let written = fs::create_dir_all(dir)
+            .and_then(|()| fs::write(&tmp, bytes))
+            .and_then(|()| fs::rename(&tmp, &path));
+        if written.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+}
 
 struct Job {
     session: Arc<Session>,
@@ -61,10 +97,10 @@ struct Queue {
     cache: Cache,
 }
 
-#[derive(Default)]
 struct Shared {
     queue: Mutex<Queue>,
     wake: Condvar,
+    disk: DiskCache,
 }
 
 pub(crate) struct Thumbs {
@@ -72,8 +108,8 @@ pub(crate) struct Thumbs {
 }
 
 impl Thumbs {
-    pub fn start() -> Thumbs {
-        let shared = Arc::new(Shared::default());
+    pub fn start(disk: DiskCache) -> Thumbs {
+        let shared = Arc::new(Shared { queue: Mutex::default(), wake: Condvar::new(), disk });
         let worker = shared.clone();
         thread::Builder::new()
             .name("photocoop-thumbs".into())
@@ -124,7 +160,7 @@ fn work(shared: &Shared) {
             }
         };
         let key = (job.session.generation(), job.id);
-        let image = if job.session.is_closed() { None } else { job.session.thumbnail(job.id) };
+        let image = if job.session.is_closed() { None } else { job.session.thumbnail(job.id, &shared.disk) };
         if let Some(image) = &image {
             lock(&shared.queue).cache.put(key, image.clone());
         }

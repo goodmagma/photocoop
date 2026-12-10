@@ -7,10 +7,22 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+blake3.workspace = true
 photocoop-core.workspace = true
 photocoop-mtp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_UI_Shell",
+]
 
 [dev-dependencies]
 tempfile.workspace = true

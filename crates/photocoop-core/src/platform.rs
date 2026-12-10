@@ -43,6 +43,22 @@ pub fn default_index_path() -> Option<PathBuf> {
     Some(dir.join("index.sqlite"))
 }
 
+/// Where PhotoCoop keeps what it can make again, such as thumbnails and map tiles:
+///
+/// - Windows: `%LOCALAPPDATA%\PhotoCoop`
+/// - macOS: `~/Library/Caches/PhotoCoop`
+/// - Linux: `$XDG_CACHE_HOME/photocoop`, or `~/.cache/photocoop`
+pub fn default_cache_dir() -> Option<PathBuf> {
+    let env = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(windows) {
+        Some(env("LOCALAPPDATA")?.join("PhotoCoop"))
+    } else if cfg!(target_os = "macos") {
+        Some(env("HOME")?.join("Library/Caches/PhotoCoop"))
+    } else {
+        Some(env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))?.join("photocoop"))
+    }
+}
+
 /// Hides a file or folder from the file manager, so it is not deleted by mistake. Best effort.
 pub fn hide(path: &Path) {
     imp::hide(path)
@@ -153,6 +169,14 @@ mod tests {
         if let Some(path) = default_index_path() {
             assert!(path.ends_with("index.sqlite"));
             assert!(path.is_absolute());
+        }
+    }
+
+    #[test]
+    fn cache_is_apart_from_the_index() {
+        if let (Some(cache), Some(index)) = (default_cache_dir(), default_index_path()) {
+            assert!(cache.is_absolute());
+            assert!(!index.starts_with(&cache));
         }
     }
 
