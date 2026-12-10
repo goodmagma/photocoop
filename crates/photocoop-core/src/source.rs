@@ -135,8 +135,9 @@ pub enum Clock {
 
 /// A place files can be imported from.
 ///
-/// Implementations never modify the files they list. Deleting is a separate, explicit call that
-/// the import pipeline makes only for files whose archived copy has been verified.
+/// Implementations never modify the files they list. Deleting goes through a separate
+/// [`Deleter`], opened only to free space on the source, for files whose archived copy has
+/// been verified (see [`crate::free`]).
 pub trait Source {
     /// Stable identifier, e.g. `mtp:<serial>` or `folder:<path>`.
     fn id(&self) -> &str;
@@ -174,16 +175,28 @@ pub trait Source {
         Ok(())
     }
 
-    /// Whether [`Source::delete`] is supported by this source as it was opened.
-    fn can_delete(&self) -> bool {
-        false
-    }
-
-    /// Deletes a file from the source. Only called after an explicit user confirmation, for
-    /// files whose archived copy has been verified.
-    fn delete(&self, _entry: &SourceEntry) -> Result<(), SourceError> {
+    /// Opens the source for deleting files. A phone gets write access only while the
+    /// returned [`Deleter`] lives: listing and copying always stay read-only. Only called after
+    /// an explicit confirmation of the user.
+    fn deleter(&self) -> Result<Box<dyn Deleter + '_>, SourceError> {
         Err(SourceError::new(ErrorKind::Unsupported, "this source is read-only"))
     }
+}
+
+/// Deletes files from a [`Source`], one at a time.
+pub trait Deleter {
+    /// Deletes the file of `entry` if it is still as it was listed: the same name, size and
+    /// modification time. A file that is gone is [`ErrorKind::NotFound`].
+    fn delete(&self, entry: &SourceEntry) -> Result<Deleted, SourceError>;
+}
+
+/// What [`Deleter::delete`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deleted {
+    /// The file was deleted.
+    Yes,
+    /// The file changed since it was listed: it was left alone.
+    Changed,
 }
 
 #[cfg(test)]

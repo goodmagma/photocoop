@@ -2,7 +2,7 @@
 //!
 //! It behaves like a phone over MTP: modification times are wall-clock times, files have
 //! locators that stop working after a reconnection, and the cable can be "pulled" in the
-//! middle of a file.
+//! middle of a file. Files can be deleted, through a [`Deleter`] that counts as write access.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::scan::ScanRules;
-use crate::source::{Clock, ErrorKind, Source, SourceEntry, SourceError};
+use crate::source::{Clock, Deleted, Deleter, ErrorKind, Source, SourceEntry, SourceError};
 use crate::walk::{Node, WalkStats, walk_tree};
 
 /// A failure to inject. Each fires once, the first time its file is opened or read.
@@ -25,6 +25,9 @@ pub enum Fault {
     Unplug { path: String, after: u64 },
     /// The file ends after `after` bytes, as if the phone rewrote it during the copy.
     Truncate { path: String, after: u64 },
+    /// Deleting the file fails with `kind`, and nothing is deleted. With
+    /// [`ErrorKind::Disconnected`] the cable is pulled too.
+    Delete { path: String, kind: ErrorKind },
 }
 
 impl Fault {
@@ -33,7 +36,8 @@ impl Fault {
             Fault::Open { path, .. }
             | Fault::Read { path, .. }
             | Fault::Unplug { path, .. }
-            | Fault::Truncate { path, .. } => path,
+            | Fault::Truncate { path, .. }
+            | Fault::Delete { path, .. } => path,
         }
     }
 }
@@ -55,6 +59,10 @@ struct State {
     failing_reconnects: u32,
     opened: Vec<String>,
     reconnects: u32,
+    deleted: Vec<String>,
+    /// Deleters open now, and opened so far.
+    writers: u32,
+    writers_opened: u32,
 }
 
 /// An in-memory source for tests.
@@ -112,6 +120,22 @@ impl MockSource {
         self.state().reconnects
     }
 
+    /// Paths deleted so far, in order.
+    pub fn deleted(&self) -> Vec<String> {
+        self.state().deleted.clone()
+    }
+
+    /// Whether a [`Deleter`] is open now, and how many were opened so far.
+    pub fn writers(&self) -> (bool, u32) {
+        let state = self.state();
+        (state.writers > 0, state.writers_opened)
+    }
+
+    /// Whether the phone has the file at `path`.
+    pub fn has_file(&self, path: &str) -> bool {
+        self.state().files.contains_key(path)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -125,9 +149,19 @@ impl MockSource {
     }
 
     fn take_fault(state: &mut State, path: &str, open: bool) -> Option<Fault> {
-        let i =
-            state.faults.iter().position(|f| f.path() == path && matches!(f, Fault::Open { .. }) == open)?;
+        let i = state.faults.iter().position(|f| {
+            f.path() == path && !matches!(f, Fault::Delete { .. }) && matches!(f, Fault::Open { .. }) == open
+        })?;
         Some(state.faults.remove(i))
+    }
+
+    fn check_locator(state: &State, entry: &SourceEntry) -> Result<(), SourceError> {
+        match &entry.locator {
+            Some(locator) if *locator != Self::locator(state.generation, &entry.path) => {
+                Err(SourceError::new(ErrorKind::NotFound, "stale locator"))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn locator(generation: u32, path: &str) -> String {
@@ -200,11 +234,7 @@ impl Source for MockSource {
     fn open(&self, entry: &SourceEntry) -> Result<Box<dyn Read + Send + '_>, SourceError> {
         let mut state = self.state();
         Self::check_connected(&state)?;
-        if let Some(locator) = &entry.locator
-            && *locator != Self::locator(state.generation, &entry.path)
-        {
-            return Err(SourceError::new(ErrorKind::NotFound, "stale locator"));
-        }
+        Self::check_locator(&state, entry)?;
         let file =
             state.files.get(&entry.path).cloned().ok_or_else(|| {
                 SourceError::new(ErrorKind::NotFound, format!("\"{}\" not found", entry.path))
@@ -247,6 +277,52 @@ impl Source for MockSource {
                 state.files.contains_key(&entry.path).then(|| Self::locator(state.generation, &entry.path));
         }
         Ok(())
+    }
+
+    fn deleter(&self) -> Result<Box<dyn Deleter + '_>, SourceError> {
+        let mut state = self.state();
+        Self::check_connected(&state)?;
+        state.writers += 1;
+        state.writers_opened += 1;
+        Ok(Box::new(MockDeleter { source: self }))
+    }
+}
+
+/// Write access to a [`MockSource`], while it lives.
+struct MockDeleter<'a> {
+    source: &'a MockSource,
+}
+
+impl Deleter for MockDeleter<'_> {
+    fn delete(&self, entry: &SourceEntry) -> Result<Deleted, SourceError> {
+        let mut state = self.source.state();
+        MockSource::check_connected(&state)?;
+        MockSource::check_locator(&state, entry)?;
+        if let Some(i) =
+            state.faults.iter().position(|f| matches!(f, Fault::Delete { path, .. } if *path == entry.path))
+            && let Fault::Delete { kind, .. } = state.faults.remove(i)
+        {
+            if kind == ErrorKind::Disconnected {
+                state.connected = false;
+            }
+            return Err(SourceError::new(kind, "injected delete failure"));
+        }
+        let file = state
+            .files
+            .get(&entry.path)
+            .ok_or_else(|| SourceError::new(ErrorKind::NotFound, format!("\"{}\" not found", entry.path)))?;
+        if file.data.len() as u64 != entry.size || file.modified != entry.modified {
+            return Ok(Deleted::Changed);
+        }
+        state.files.remove(&entry.path);
+        state.deleted.push(entry.path.clone());
+        Ok(Deleted::Yes)
+    }
+}
+
+impl Drop for MockDeleter<'_> {
+    fn drop(&mut self) {
+        self.source.state().writers -= 1;
     }
 }
 

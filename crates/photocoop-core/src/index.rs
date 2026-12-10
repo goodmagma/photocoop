@@ -91,6 +91,19 @@ CREATE TABLE album_file (
     PRIMARY KEY (album_id, name)
 ) WITHOUT ROWID;
 "#,
+    r#"
+CREATE TABLE freed_file (
+    id INTEGER PRIMARY KEY,
+    archive_id INTEGER NOT NULL REFERENCES archive (id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    modified INTEGER,
+    hash BLOB NOT NULL,
+    archived_as TEXT NOT NULL,
+    freed_at INTEGER NOT NULL
+);
+"#,
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -155,6 +168,23 @@ pub struct AlbumFile {
     pub name: String,
     pub size: u64,
     pub hash: blake3::Hash,
+}
+
+/// The content a source file had when it was copied, and the files of the archive with it.
+pub type Copies = (blake3::Hash, Vec<String>);
+
+/// A file deleted from a source to free space on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Freed {
+    pub source_id: String,
+    /// Its path on the source.
+    pub path: String,
+    pub size: u64,
+    pub hash: blake3::Hash,
+    /// The file of the archive checked just before deleting it.
+    pub archived_as: String,
+    /// Unix seconds.
+    pub freed_at: i64,
 }
 
 /// What [`Index::rescan`] found.
@@ -440,6 +470,91 @@ impl Index {
             out.push(found);
         }
         Ok(out)
+    }
+
+    /// For each entry of a source, if it was copied into the archive as it is now (the same
+    /// size and modification time): the content recorded then, and the files of the archive
+    /// with that content, those in the month folders first. Nothing is read.
+    pub fn archived_copies(
+        &self,
+        archive_id: i64,
+        source_id: &str,
+        entries: &[SourceEntry],
+    ) -> Result<Vec<Option<Copies>>, IndexError> {
+        let mut source = self.conn.prepare_cached(
+            "SELECT hash FROM source_file
+             WHERE archive_id = ?1 AND source_id = ?2 AND path = ?3 AND size = ?4 AND modified IS ?5",
+        )?;
+        let mut copies = self.conn.prepare_cached(
+            "SELECT rel_path FROM photo WHERE archive_id = ?1 AND hash = ?2
+             ORDER BY rel_path LIKE 'Album/%', id",
+        )?;
+        let mut out = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let hash = source
+                .query_row(
+                    params![archive_id, source_id, entry.path, entry.size as i64, entry.modified],
+                    |r| hash_column(r, 0),
+                )
+                .optional()?;
+            let found = match hash {
+                Some(hash) => {
+                    let paths = copies
+                        .query_map(params![archive_id, hash.as_bytes()], |r| r.get::<_, String>(0))?
+                        .collect::<Result<Vec<_>, _>>()?;
+                    (!paths.is_empty()).then_some((hash, paths))
+                }
+                None => None,
+            };
+            out.push(found);
+        }
+        Ok(out)
+    }
+
+    /// Records that a file was deleted from a source, its copy `archived_as` checked first.
+    pub fn record_freed(
+        &self,
+        archive_id: i64,
+        source_id: &str,
+        entry: &SourceEntry,
+        hash: &blake3::Hash,
+        archived_as: &str,
+    ) -> Result<(), IndexError> {
+        self.conn
+            .prepare_cached(
+                "INSERT INTO freed_file (archive_id, source_id, path, size, modified, hash, archived_as, freed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?
+            .execute(params![
+                archive_id,
+                source_id,
+                entry.path,
+                entry.size as i64,
+                entry.modified,
+                hash.as_bytes(),
+                archived_as,
+                now()
+            ])?;
+        Ok(())
+    }
+
+    /// The files deleted from sources to free space, oldest first.
+    pub fn freed(&self, archive_id: i64) -> Result<Vec<Freed>, IndexError> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT source_id, path, size, hash, archived_as, freed_at FROM freed_file
+             WHERE archive_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map(params![archive_id], |r| {
+            Ok(Freed {
+                source_id: r.get(0)?,
+                path: r.get(1)?,
+                size: r.get::<_, i64>(2)? as u64,
+                hash: hash_column(r, 3)?,
+                archived_as: r.get(4)?,
+                freed_at: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Forgets a file of the archive.
