@@ -10,6 +10,7 @@ mod session;
 mod settings;
 mod thumbs;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -20,6 +21,7 @@ use photocoop_core::import::{self, Cancel, ImportOptions};
 use photocoop_core::index::Index;
 use photocoop_core::local::LocalSource;
 use photocoop_core::platform;
+use photocoop_core::source::SourceEntry;
 use serde::Serialize;
 
 pub use copy::{CopySummary, DestRequest, FailedFile, PlanInfo};
@@ -69,10 +71,11 @@ pub enum Event {
     ItemsChanged {
         session: u64,
     },
-    /// Copying file `index` (from 0) of `total`.
+    /// Copying file `index` (from 0) of `total`: item `id` of the source.
     CopyFile {
         index: usize,
         total: usize,
+        id: Option<u32>,
         name: String,
     },
     CopyBytes {
@@ -303,7 +306,8 @@ impl Engine {
     pub fn plan_copy(&self, ids: &[u32], dest: &DestRequest) -> Result<PlanInfo, UiError> {
         let session = self.session()?;
         let dest = self.open_dest(&session, dest)?;
-        let plan = import::plan(session.source(), session.entries(ids), &dest.destination())?;
+        let entries = session.entries(ids).into_iter().map(|(_, e)| e).collect();
+        let plan = import::plan(session.source(), entries, &dest.destination())?;
         Ok(copy::plan_info(&plan, ImportOptions::default().reserve, &dest))
     }
 
@@ -361,7 +365,9 @@ fn copy_files(
 ) -> Result<CopySummary, UiError> {
     let _writing = matches!(dest, Dest::Archive { .. }).then(|| lock(&inner.write_lock));
     let destination = dest.destination();
-    let plan = import::plan(session.source(), session.entries(&ids), &destination)?;
+    let (ids_by_path, entries): (HashMap<String, u32>, Vec<SourceEntry>) =
+        session.entries(&ids).into_iter().map(|(id, e)| ((e.path.clone(), id), e)).unzip();
+    let plan = import::plan(session.source(), entries, &destination)?;
     let mut bytes = Throttle::new(BYTES_EVERY);
     let emit = &inner.emit;
     let summary = import::run(
@@ -371,9 +377,12 @@ fn copy_files(
         &ImportOptions::default(),
         cancel,
         &mut |e| match e {
-            import::Event::File { index, total, entry } => {
-                emit(Event::CopyFile { index, total, name: entry.name().to_string() })
-            }
+            import::Event::File { index, total, entry } => emit(Event::CopyFile {
+                index,
+                total,
+                id: ids_by_path.get(&entry.path).copied(),
+                name: entry.name().to_string(),
+            }),
             import::Event::Bytes { done, total } => {
                 if bytes.ready(done == total) {
                     emit(Event::CopyBytes { done, total });

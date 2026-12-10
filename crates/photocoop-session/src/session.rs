@@ -175,9 +175,10 @@ impl Session {
     }
 
     /// The source entries of `ids`, in that order; unknown ids are left out.
-    pub fn entries(&self, ids: &[u32]) -> Vec<SourceEntry> {
+    /// The source files of `ids`, with their ids; unknown ids are left out.
+    pub fn entries(&self, ids: &[u32]) -> Vec<(u32, SourceEntry)> {
         let files = lock(&self.files);
-        ids.iter().filter_map(|&id| files.entries.get(id as usize).cloned()).collect()
+        ids.iter().filter_map(|&id| Some((id, files.entries.get(id as usize)?.clone()))).collect()
     }
 
     fn entry(&self, id: u32) -> Option<(SourceEntry, &'static str)> {

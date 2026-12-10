@@ -209,6 +209,8 @@ fn a_copy_waits_for_the_phone_and_can_be_cancelled() {
     source.fail_reconnects(u32::MAX);
 
     s.engine.start_copy(vec![2], DestRequest::Archive { split_by_date: true }).unwrap();
+    let file = s.events.wait(|e| matches!(e, Event::CopyFile { .. }));
+    assert!(matches!(file, Event::CopyFile { index: 0, total: 1, id: Some(2), .. }));
     let waiting = s.events.wait(|e| matches!(e, Event::CopyWaiting { .. }));
     assert!(matches!(waiting, Event::CopyWaiting { error } if error.code == "phoneGone"));
     assert_eq!(
