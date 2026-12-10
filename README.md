@@ -7,9 +7,9 @@ a gallery by date, a detail view with the place on a map, and albums.
 The name comes from the chicken coop, the safe place where the hens come home. It also reads
 as *co-op*, which suits an open-source project.
 
-> **Status: early development.** Nothing here is ready for everyday use yet. The import
-> engine works and is tested (milestone M1), but only from the command line, on Windows. The
-> app comes with M2.
+> **Status: early development.** Nothing here is ready for everyday use yet. The Windows app
+> can copy photos from a phone or a folder into the archive (milestone M2); the gallery of the
+> archive, the map and albums come next.
 
 ## Privacy and data safety
 
@@ -41,15 +41,20 @@ crates/
   photocoop-core/   pure logic: sources, dates and metadata, archive, index, import (no Tauri)
   photocoop-mtp/    MTP backend behind a common trait (Windows: WPD)
   photocoop-cli/    command-line tool for prototypes and debugging
+  photocoop-session/ what the app does, without its window (tested with a mock phone)
+src-tauri/          the desktop app (Tauri 2)
+src/                its screens (React, TypeScript), texts in Italian and English
 ```
 
 ## Building
 
-Requires a recent stable Rust toolchain.
+Requires a recent stable Rust toolchain and Node.js.
 
 ```sh
-cargo build --release
-cargo test
+npm install
+npx tauri dev      # run the app
+npx tauri build    # build the installer
+cargo test         # tests of the engine
 ```
 
 The command-line tool, for tests and debugging (phones: Windows only for now):

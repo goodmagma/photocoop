@@ -54,7 +54,9 @@ new folder. It can be changed later.
 - Index: SQLite (`rusqlite`, `bundled`), versioned migrations.
 - Hash: BLAKE3.
 - Metadata: `nom-exif` (JPEG, HEIC and MP4/MOV container metadata in one crate).
-- Thumbnails: `image`; HEIC and video thumbnails to be decided (see open questions).
+- Thumbnails (M2, no image library): the phone's own thumbnails over MTP; for files on disk
+  the thumbnail embedded in the EXIF of JPEG files, or the whole picture when the window can
+  show it. `image`, HEIC and video thumbnails to be decided in M3 (see open questions).
 - Platforms: Windows first, then Linux, then macOS.
 
 ## Workspace
@@ -64,9 +66,31 @@ crates/
   photocoop-core/   pure logic: models, metadata, index, import, archive (no Tauri)
   photocoop-mtp/    MTP backend per platform behind the `Source` trait
   photocoop-cli/    CLI for prototypes and debugging
-src-tauri/          Tauri app, a thin layer over core (from M2)
-ui/                 frontend (from M2)
+  photocoop-session/ what the app does, without its window: sources, listing, thumbnails,
+                    copy, as commands and events (tested with the mock phone)
+src-tauri/          Tauri app, a thin layer over photocoop-session
+src/                frontend: React screens, typed i18n dictionaries (it, en)
 ```
+
+## App (M2)
+
+- `photocoop-session::Engine` holds the settings, the phone found, the open source and the
+  copy running. Long work (listing, copy, archive check) runs on threads and reports through
+  events (`Event`, JSON with camelCase fields), which src-tauri forwards to the window as the
+  `engine` event. Commands return `UiError { code, detail }`: the window shows a text per code.
+- Each source opened gets a new session number. Thumbnails and previews are served by the
+  `thumb:` and `preview:` schemes at `<session>-<id>`: an address never changes meaning, so
+  the window may cache it.
+- Thumbnails come from one thread with a last-in-first-out queue (the tiles just scrolled into
+  view first) and a 32 MB cache. They are dropped when a copy starts.
+- A phone refuses to open a file twice ("busy"): whole files are read one at a time, and the
+  details of a photo reuse the read made for its preview.
+- The grid draws only the rows on screen (no library), with the header of the current group
+  pinned. Dates are wall-clock times sent as seconds "as if UTC" and formatted in UTC.
+- Thumbnails from the phone are shown as the phone makes them. On the phone tested they are
+  already upright (portrait photos are stored with rotated pixels and orientation 1). Phones
+  that keep the rotation only in EXIF would show some thumbnails sideways: to check on other
+  models.
 
 ## Sources
 
@@ -156,6 +180,7 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
   on the real phone through `photocoop import`.
 - **M2**: Tauri app with the import flow of the mockup: choose the source (phone or folder),
   photos grouped by period with thumbnails, selection, copy into the archive or another folder.
+  Results in `docs/m2-report.md`.
 - **M3**: gallery of the archive, viewer with details and mini map, global map.
 - **M4**: albums and filters, freeing space on the phone.
 - **M5**: Linux and macOS, signed binaries, release CI.
@@ -170,4 +195,6 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 4. License: dual MIT OR Apache-2.0 (used for now). LGPL libraries (libmtp, libheif) only linked
    dynamically; ffmpeg only as a separate program.
 5. Updates: an update check is network traffic; manual check, off by default?
-6. HEIC thumbnails (`libheif`) and video thumbnails (ffmpeg sidecar): needed from M2?
+6. HEIC thumbnails (`libheif`) and video thumbnails (ffmpeg sidecar): not in M2 (the phone
+   makes thumbnails of its HEIC photos; videos show a sign). Needed for the archive gallery
+   in M3.
