@@ -259,7 +259,12 @@ pub fn run(
     events: &mut dyn FnMut(Event<'_>),
 ) -> Result<FreeSummary, FreeError> {
     let archive_id = index.archive_id(archive)?;
-    let mut deleter: Option<Box<dyn Deleter + '_>> = Some(source.deleter()?);
+    // A phone that is away now is waited for at the first file, as if it went away there.
+    let (mut deleter, mut not_open): (Option<Box<dyn Deleter + '_>>, _) = match source.deleter() {
+        Ok(deleter) => (Some(deleter), None),
+        Err(err) if err.kind.is_transient() && !files.is_empty() => (None, Some(err)),
+        Err(err) => return Err(err.into()),
+    };
     let mut files = files;
     let total = files.len();
     let mut summary = FreeSummary::default();
@@ -289,7 +294,9 @@ pub fn run(
         };
         let attempt = match &deleter {
             Some(d) => d.delete(&file.entry),
-            None => Err(SourceError::new(ErrorKind::Disconnected, "the phone is not open for writing")),
+            None => Err(not_open.take().unwrap_or_else(|| {
+                SourceError::new(ErrorKind::Disconnected, "the phone is not open for writing")
+            })),
         };
         let outcome = match attempt {
             Ok(Deleted::Yes) => Outcome::Deleted { archived_as },
@@ -640,6 +647,18 @@ mod tests {
         assert_eq!(events[waiting - 1..waiting + 3], ["file b.jpg", "waiting", "resumed", "file b.jpg"]);
         // A new connection for writing after the phone came back, closed at the end.
         assert_eq!(s.phone.writers(), (false, 2));
+    }
+
+    #[test]
+    fn a_phone_away_at_the_start_is_waited_for() {
+        let s = setup();
+        let plan = s.plan(&rules(30, false));
+        s.phone.unplug();
+        s.phone.fail_reconnects(2);
+        let (summary, _, events) = s.run(plan.files, &Cancel::new());
+        assert_eq!((summary.deleted, summary.reconnections, summary.stopped), (3, 1, None));
+        assert_eq!(events[..4], ["file a.jpg", "waiting", "resumed", "file a.jpg"]);
+        assert_eq!(s.phone.writers(), (false, 1));
     }
 
     #[test]
