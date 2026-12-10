@@ -1,9 +1,20 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { Check, Expand, Film, Image as ImageIcon, Images, LayoutGrid, MapPin, MessageCircle, Play, Plus } from "lucide-react";
 import { thumbUrl, type Item, type SessionInfo } from "../api";
 import { bytes, dayTitle, eta, items as itemsLabel, monthTitle, wallClock } from "../format";
 import { num, t, tn, type Key } from "../i18n";
 import { rich, TriCheck } from "../ui";
+import type { ViewerAlbums } from "./Albums";
 import { Preview } from "./Preview";
 import { Viewer } from "./Viewer";
 
@@ -32,7 +43,7 @@ interface Props {
   onCopy: (ids: number[]) => void;
   /** Where the grid was scrolled to, kept while the copy screens are shown. */
   scrolled: { current: number };
-  /** For the archive gallery, where nothing is selected and a click opens the viewer. */
+  /** For the archive gallery, where a click opens the viewer unless files are being chosen. */
   gallery?: Gallery;
 }
 
@@ -44,6 +55,20 @@ export interface Gallery {
   mapOn: boolean;
   /** Shows the place of a file on the map. */
   onMap: (item: Item) => void;
+  /** Files are being chosen, for an album: a click selects instead of opening. */
+  selecting: boolean;
+  /** Starts choosing files. */
+  onSelect: () => void;
+  /** The bar at the bottom while files are chosen. */
+  bar: ReactNode;
+  /** Replaces the grouping and the filters: the top of an album. */
+  head?: ReactNode;
+  /** After the button that starts choosing: what can be done with an album. */
+  actions?: ReactNode;
+  /** Shown when there is nothing at all: an empty album. */
+  empty?: ReactNode;
+  /** The albums of the file shown in the viewer. */
+  albums?: ViewerAlbums;
 }
 
 const GAP = 4;
@@ -125,9 +150,12 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
   listRef.current = list;
   const lastClicked = useRef<number | null>(null);
 
+  // In the gallery a click opens the file, unless files are being chosen.
+  const opens = !!gallery && !gallery.selecting;
+  const picking = !gallery || gallery.selecting;
   const onTile = useCallback(
     (idx: number, shift: boolean) => {
-      if (gallery) {
+      if (opens) {
         setPreview(idx);
         return;
       }
@@ -146,7 +174,7 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
       });
       lastClicked.current = idx;
     },
-    [setSelected, gallery !== undefined],
+    [setSelected, opens],
   );
 
   const setGroup = (from: number, to: number, on: boolean) =>
@@ -175,39 +203,49 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
   return (
     <div className={`gridscreen ${gallery ? "archive-view" : ""}`}>
       <div className="toolbar">
-        <div className="seg" role="group" aria-label={t("grid.groupBy")}>
-          {(["years", "months", "days"] as const).map((v) => (
-            <button key={v} className={view.view === v ? "on" : ""} onClick={() => pick({ view: v })}>
-              {t(`grid.${v}`)}
-            </button>
-          ))}
-        </div>
-        <div className="chips">
-          {filters.map(([f, key]) => (
-            <button key={f} className={`chip ${view.filter === f ? "on" : ""}`} onClick={() => pick({ filter: f })}>
-              {t(key)}
-            </button>
-          ))}
-          <span className="chip-sep" />
-          {gallery ? (
-            (["with", "without"] as const).map((p) => (
-              <button
-                key={p}
-                className={`chip ${view.place === p ? "on" : ""}`}
-                onClick={() => pick({ place: view.place === p ? "any" : p })}
-              >
-                {p === "with" && <MapPin size={14} className="ic" />}
-                {t(p === "with" ? "filter.withPlace" : "filter.withoutPlace")}
-              </button>
-            ))
-          ) : (
-            <button className={`chip ${view.onlyNew ? "on" : ""}`} onClick={() => pick({ onlyNew: !view.onlyNew })}>
-              {t("filter.onlyNew")}
-            </button>
-          )}
-        </div>
+        {gallery?.head ?? (
+          <>
+            <div className="seg" role="group" aria-label={t("grid.groupBy")}>
+              {(["years", "months", "days"] as const).map((v) => (
+                <button key={v} className={view.view === v ? "on" : ""} onClick={() => pick({ view: v })}>
+                  {t(`grid.${v}`)}
+                </button>
+              ))}
+            </div>
+            <div className="chips">
+              {filters.map(([f, key]) => (
+                <button key={f} className={`chip ${view.filter === f ? "on" : ""}`} onClick={() => pick({ filter: f })}>
+                  {t(key)}
+                </button>
+              ))}
+              <span className="chip-sep" />
+              {gallery ? (
+                (["with", "without"] as const).map((p) => (
+                  <button
+                    key={p}
+                    className={`chip ${view.place === p ? "on" : ""}`}
+                    onClick={() => pick({ place: view.place === p ? "any" : p })}
+                  >
+                    {p === "with" && <MapPin size={14} className="ic" />}
+                    {t(p === "with" ? "filter.withPlace" : "filter.withoutPlace")}
+                  </button>
+                ))
+              ) : (
+                <button className={`chip ${view.onlyNew ? "on" : ""}`} onClick={() => pick({ onlyNew: !view.onlyNew })}>
+                  {t("filter.onlyNew")}
+                </button>
+              )}
+            </div>
+          </>
+        )}
         <span className="spacer" />
-        {gallery && (
+        {gallery && !gallery.selecting && items.length > 0 && (
+          <button className="secondary small" onClick={gallery.onSelect}>
+            {t("grid.select")}
+          </button>
+        )}
+        {gallery?.actions}
+        {gallery && !gallery.head && (
           <span className="astats">
             {gallery.checking && (
               <span className="checking">
@@ -231,7 +269,9 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           />
         </label>
       </div>
-      {items.length === 0 && gallery ? (
+      {items.length === 0 && gallery?.empty ? (
+        gallery.empty
+      ) : items.length === 0 && gallery ? (
         <div className="center reading">
           <div className="done-icon">
             <Images size={40} />
@@ -266,8 +306,10 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           onScrolled={() => setView((v) => (v.scrollTo ? { ...v, scrollTo: null } : v))}
           scrolled={scrolled}
           gallery={!!gallery}
+          picking={picking}
         />
       )}
+      {gallery?.selecting && gallery.bar}
       {!gallery && (
         <BottomBar
           session={session}
@@ -290,6 +332,15 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
             setPreview(null);
             gallery.onMap(item);
           }}
+          albums={
+            gallery.albums && {
+              ...gallery.albums,
+              onOpen: (id) => {
+                setPreview(null);
+                gallery.albums?.onOpen(id);
+              },
+            }
+          }
         />
       )}
       {preview !== null && list[preview] && !gallery && (
@@ -324,12 +375,15 @@ interface TilesProps {
   onGroup: (from: number, to: number, on: boolean) => void;
   onScrolled: () => void;
   scrolled: { current: number };
+  /** The look of the archive: no marks of what is already in it. */
   gallery: boolean;
+  /** Files can be chosen: circles to tick, a button to see one larger. */
+  picking: boolean;
 }
 
 /** The months or days: only the rows on screen are drawn. */
 function Tiles(props: TilesProps) {
-  const { session, list, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled, gallery } = props;
+  const { session, list, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled, gallery, picking } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [top, setTop] = useState(0);
@@ -361,8 +415,8 @@ function Tiles(props: TilesProps) {
       }
       y += GROUP_SPACE;
     });
-    return { cols, tile, rows, height: y + (gallery ? GALLERY_BOTTOM : BOTTOM) };
-  }, [groups, box.width, view.zoom, gallery]);
+    return { cols, tile, rows, height: y + (gallery && !picking ? GALLERY_BOTTOM : BOTTOM) };
+  }, [groups, box.width, view.zoom, gallery, picking]);
 
   // A new filter or grouping starts from the top; a year picked in the years view goes to it;
   // coming back from a copy goes back to where the grid was.
@@ -449,12 +503,13 @@ function Tiles(props: TilesProps) {
       chosen={selectedIn[group]}
       onGroup={onGroup}
       gallery={gallery}
+      picking={picking}
     />
   );
 
   return (
     <div
-      className={`scroll ${selected.size ? "selecting" : ""}`}
+      className={`scroll ${selected.size || (gallery && picking) ? "selecting" : ""}`}
       ref={scroller}
       onScroll={(e) => {
         scrolled.current = e.currentTarget.scrollTop;
@@ -481,6 +536,7 @@ function Tiles(props: TilesProps) {
                 onTile={onTile}
                 onZoom={onZoom}
                 gallery={gallery}
+                picking={picking}
               />
             ))}
           </div>
@@ -498,6 +554,7 @@ function GroupHeader(props: {
   chosen: number;
   onGroup: (from: number, to: number, on: boolean) => void;
   gallery: boolean;
+  picking: boolean;
 }) {
   const { group, list, chosen } = props;
   const members = list.slice(group.from, group.to);
@@ -508,35 +565,31 @@ function GroupHeader(props: {
   const meta = [photos ? tn("grid.photos", photos) : "", videos ? tn("grid.videos", videos) : ""]
     .filter(Boolean)
     .join(" · ");
-  if (props.gallery) {
-    return (
-      <div className={`group-h ${props.className}`} style={props.style}>
-        <h3>{group.title}</h3>
-        <span className="meta">{meta}</span>
-      </div>
-    );
-  }
   return (
     <div className={`group-h ${props.className}`} style={props.style}>
       <h3>{group.title}</h3>
       <span className="meta">
-        {meta} ·{" "}
-        {fresh ? (
-          <span className="new">{t("grid.toCopy", { n: num(fresh) })}</span>
-        ) : (
-          <span className="ok">
-            <Check size={14} className="ic" /> {t("grid.inArchive")}
-          </span>
-        )}
+        {meta}
+        {!props.gallery && " · "}
+        {!props.gallery &&
+          (fresh ? (
+            <span className="new">{t("grid.toCopy", { n: num(fresh) })}</span>
+          ) : (
+            <span className="ok">
+              <Check size={14} className="ic" /> {t("grid.inArchive")}
+            </span>
+          ))}
       </span>
-      <label className="gsel">
-        <TriCheck
-          checked={chosen === total}
-          partial={chosen > 0 && chosen < total}
-          onChange={(on) => props.onGroup(group.from, group.to, on)}
-        />
-        {t("grid.select")}
-      </label>
+      {props.picking && (
+        <label className="gsel">
+          <TriCheck
+            checked={chosen === total}
+            partial={chosen > 0 && chosen < total}
+            onChange={(on) => props.onGroup(group.from, group.to, on)}
+          />
+          {t("grid.select")}
+        </label>
+      )}
     </div>
   );
 }
@@ -550,6 +603,7 @@ const Tile = memo(function Tile(props: {
   onTile: (idx: number, shift: boolean) => void;
   onZoom: (idx: number) => void;
   gallery: boolean;
+  picking: boolean;
 }) {
   const { item, idx } = props;
   const archived = item.archived !== null && !props.gallery;
@@ -563,7 +617,7 @@ const Tile = memo(function Tile(props: {
       onDoubleClick={() => props.onZoom(idx)}
     >
       <Thumb session={props.session} item={item} />
-      {!props.gallery && (
+      {props.picking && (
         <>
           <span className="sel">
             <Check size={14} />

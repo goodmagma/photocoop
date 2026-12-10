@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Film, FolderOpen, ImageOff, Info, Map as MapIcon, Pause, Play, X } from "lucide-react";
+import { Album, Film, FolderOpen, ImageOff, Info, Map as MapIcon, Pause, Play, X } from "lucide-react";
 import { api, previewUrl, thumbUrl, videoUrl, type Details, type Item, type SessionInfo } from "../api";
 import { bytes, coordinates, duration, longDate, wallClock } from "../format";
 import { t, type Key } from "../i18n";
+import { dialogOpen } from "../ui";
+import type { ViewerAlbums } from "./Albums";
 import { MiniMap } from "./MapView";
 
 interface Props {
@@ -15,6 +17,8 @@ interface Props {
   mapOn: boolean;
   /** Shows the place of a file on the map. */
   onMap: (item: Item) => void;
+  /** The albums of the file, and the way to put it into one. */
+  albums?: ViewerAlbums;
 }
 
 /** Whether the panel of details is open; kept while the app runs. */
@@ -24,7 +28,7 @@ let infoOpen = true;
 const localPath = (path: string) => (navigator.userAgent.includes("Windows") ? path.replaceAll("/", "\\") : path);
 
 /** A file of the archive in full screen, with what is known about it. Nothing is changed. */
-export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap }: Props) {
+export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, albums }: Props) {
   const item = list[index];
   const [details, setDetails] = useState<Details | null>(null);
   const [info, setInfo] = useState(infoOpen);
@@ -48,6 +52,7 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (dialogOpen()) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft" && index > 0) setIndex(index - 1);
       else if (e.key === "ArrowRight" && index < list.length - 1) setIndex(index + 1);
@@ -160,6 +165,25 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap }
             <dd>{bytes(item.size)}</dd>
             <dt>{t("preview.from")}</dt>
             <dd>{t(origin)}</dd>
+            {albums && (
+              <>
+                <dt>{t("viewer.albums")}</dt>
+                <dd>
+                  {albums.of(item).length ? (
+                    albums.of(item).map((album, k) => (
+                      <span key={album.id}>
+                        {k > 0 && ", "}
+                        <a href="#" onClick={(e) => (e.preventDefault(), albums.onOpen(album.id))}>
+                          {album.name}
+                        </a>
+                      </span>
+                    ))
+                  ) : (
+                    <span className="muted">{t("viewer.noAlbum")}</span>
+                  )}
+                </dd>
+              </>
+            )}
           </dl>
           {place &&
             (mapOn ? (
@@ -184,7 +208,13 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap }
               <code>{localPath(item.archived)}</code>
             </p>
           )}
-          <div className="actions">
+          <div className="actions vw-actions">
+            {albums && (
+              <button className="secondary" onClick={() => albums.onAdd(item)}>
+                <Album size={16} />
+                {t("viewer.addAlbum")}
+              </button>
+            )}
             <button className="secondary" onClick={() => api.revealFile(session.session, item.id).catch(() => {})}>
               <FolderOpen size={16} />
               {t("viewer.reveal")}
@@ -305,7 +335,7 @@ function Video({ session, item }: { session: number; item: Item }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== " ") return;
+      if (e.key !== " " || dialogOpen()) return;
       e.preventDefault();
       toggleRef.current();
     };

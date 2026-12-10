@@ -260,6 +260,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .checking { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #eee9df; font-size: 12px; }
 .checking .spinner.small { width: 12px; height: 12px; border-width: 2px; }
 .archive-view .tile { cursor: zoom-in; }
+.archive-view .selecting .tile { cursor: pointer; }
 .overlay.viewer { padding: 0; gap: 0; align-items: stretch; background: #141210; }
 .vw-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 .vw-photo { position: absolute; inset: 56px 76px; display: grid; place-items: center; overflow: hidden; color: #d8d1c4; touch-action: none; }
@@ -321,6 +322,30 @@ button.map-off { position: absolute; left: 12px; bottom: 10px; z-index: 1000; }
   .ov-nav { display: none; }
   .ov-info { width: 100%; }
 }
+
+/* --- albums ------------------------------------------------------------------------------- */
+.tb-title { font-size: 18px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+.toolbar .danger-text { color: var(--danger); }
+.year.album { justify-content: flex-start; }
+.mosaic-empty { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; place-items: center; color: #a49c8e; }
+.mosaic:has(> :only-child) > :first-child { grid-column: 1 / -1; }
+.empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 60px 24px; }
+.empty-state h1 { font-size: 22px; margin: 14px 0 8px; }
+.empty-state .lead { margin-bottom: 22px; }
+.done-icon.soft { background: var(--accent-soft); color: var(--accent); }
+.dialog-back.top { z-index: 55; }
+.album-pick { max-height: 46vh; overflow: auto; margin: 6px -4px 10px; padding: 0 4px; }
+.album-pick .dest-opt { margin: 6px 0; padding: 10px 14px; }
+.ab-cover { width: 44px; height: 44px; border-radius: 6px; overflow: hidden; flex: none; background: #e6e0d4; }
+.ab-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.name-input {
+  width: 100%; margin-top: 6px; padding: 8px 10px; font: inherit; color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; background: #fff;
+}
+.name-input:focus { outline: 2px solid #e9c48f; border-color: #e9c48f; }
+.dialog > .name-input { margin: 4px 0 12px; }
+.err { color: var(--danger); margin: 0 0 10px; }
+.ov-info dd a { color: var(--accent); }
 
 /* --- app only ---------------------------------------------------------------------------- */
 .brand img { width: 26px; height: 26px; }

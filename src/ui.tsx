@@ -16,6 +16,9 @@ export function rich(key: Key, name: string, node: ReactNode, params?: Record<st
   );
 }
 
+/** Whether a dialog is open: the screens below it leave the keyboard to it. */
+export const dialogOpen = () => document.querySelector(".dialog-back") !== null;
+
 export function Logo() {
   return <img src="/app-icon.svg" alt="" />;
 }

@@ -25,7 +25,8 @@ const errorKeys: Record<string, true> = Object.fromEntries(
   [
     "phoneGone", "phoneLocked", "timeout", "busy", "notFound", "io", "index", "noPhone", "noArchive",
     "archiveMissing", "driveRoot", "insideSource", "notEnoughSpace", "noSession", "copyRunning",
-    "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "other",
+    "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "albumExists", "albumEmpty",
+    "albumTooLong", "albumCharacter", "albumDot", "albumReserved", "other",
   ].map((c) => [`error.${c}`, true]),
 );
 
@@ -84,6 +85,37 @@ export interface Item {
   archived: string | null;
   /** In the archive: whether it is known where it was taken. */
   place: boolean;
+}
+
+/** An album of the archive: a folder `Album\<name>`. */
+export interface AlbumInfo {
+  id: number;
+  name: string;
+  /** The files of the gallery in it. */
+  ids: number[];
+}
+
+export interface AlbumList {
+  albums: AlbumInfo[];
+  /** The disk of the archive has hard links: albums take no extra space. */
+  links: boolean;
+  /** The folder of the albums. */
+  folder: string;
+}
+
+export interface AlbumAdded {
+  added: number;
+  /** Of those, added as copies. */
+  copied: number;
+  already: number;
+  failed: number;
+}
+
+export interface AlbumRemoved {
+  removed: number;
+  /** Left in the album folder: found nowhere else in the archive. */
+  kept: number;
+  folderLeft: boolean;
 }
 
 export interface Details {
@@ -180,6 +212,15 @@ export const api = {
   openFile: (session: number, id: number) => invoke<void>("open_file", { session, id }),
   revealFile: (session: number, id: number) => invoke<void>("reveal_file", { session, id }),
   openMapCopyright: () => invoke<void>("open_map_copyright"),
+  albums: (session: number) => invoke<AlbumList>("albums", { session }),
+  createAlbum: (session: number, name: string) => invoke<number>("create_album", { session, name }),
+  addToAlbum: (session: number, album: number, ids: number[]) =>
+    invoke<AlbumAdded>("add_to_album", { session, album, ids }),
+  removeFromAlbum: (session: number, album: number, ids: number[]) =>
+    invoke<AlbumRemoved>("remove_from_album", { session, album, ids }),
+  renameAlbum: (session: number, album: number, name: string) => invoke<void>("rename_album", { session, album, name }),
+  deleteAlbum: (session: number, album: number) => invoke<AlbumRemoved>("delete_album", { session, album }),
+  openAlbumFolder: (session: number, album: number) => invoke<void>("open_album_folder", { session, album }),
 };
 
 const thumbBase = convertFileSrc("", "thumb");

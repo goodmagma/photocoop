@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, FolderOpen, HardDrive, Images, Map as MapIcon, Plus, Smartphone } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Album, ChevronLeft, FolderOpen, HardDrive, Images, Map as MapIcon, Plus, Smartphone } from "lucide-react";
 import {
   api,
   errorText,
   onEngine,
+  type AlbumInfo,
+  type AlbumList,
   type ArchiveStatus,
   type CopySummary,
   type DestRequest,
@@ -14,8 +16,8 @@ import {
   type Settings,
   type UiError,
 } from "./api";
-import { t } from "./i18n";
-import { Logo, useToast } from "./ui";
+import { num, t, tn } from "./i18n";
+import { Logo, rich, useToast } from "./ui";
 import { SourceScreen } from "./screens/Source";
 import { ReadingScreen, type Listing } from "./screens/Reading";
 import { GridScreen, type GridView } from "./screens/Grid";
@@ -23,12 +25,31 @@ import { CopyDialog } from "./screens/CopyDialog";
 import { CopyScreen, type CopyRun } from "./screens/Copying";
 import { SummaryScreen } from "./screens/Summary";
 import { MapScreen } from "./screens/MapView";
+import {
+  AddToAlbumDialog,
+  AlbumActions,
+  AlbumEmpty,
+  AlbumHead,
+  AlbumsScreen,
+  ConfirmDialog,
+  GalleryBar,
+  NameDialog,
+  albumItems,
+  type ViewerAlbums,
+} from "./screens/Albums";
 
 /**
- * `archive` and `map` show the archive; the others add photos to it. `start` until the app
- * knows whether there is an archive to show.
+ * `archive`, `albums`, `album` and `map` show the archive; the others add photos to it.
+ * `start` until the app knows whether there is an archive to show.
  */
-type Screen = "start" | "archive" | "map" | "source" | "reading" | "grid" | "copy" | "summary";
+type Screen = "start" | "archive" | "albums" | "album" | "map" | "source" | "reading" | "grid" | "copy" | "summary";
+
+/** The dialogs about albums. */
+type AlbumDialog =
+  | { kind: "add"; ids: number[]; fromViewer: boolean }
+  | { kind: "name"; album: AlbumInfo | null }
+  | { kind: "delete"; album: AlbumInfo; count: number }
+  | { kind: "remove"; album: AlbumInfo; ids: number[] };
 
 const NO_LISTING: Listing = {
   found: 0,
@@ -47,7 +68,6 @@ const DEFAULT_VIEW: GridView = {
   zoom: 140,
   scrollTo: null,
 };
-const NOTHING: Set<number> = new Set();
 const ignore = () => {};
 
 export function App() {
@@ -72,6 +92,17 @@ export function App() {
   const [mapFocus, setMapFocus] = useState<number | null>(null);
   const galleryRef = useRef<number | null>(null);
   const galleryScrolled = useRef(0);
+  // The albums, and the files chosen in the gallery to put into one or take out of one.
+  const [albumList, setAlbumList] = useState<AlbumList | null>(null);
+  const [albumId, setAlbumId] = useState<number | null>(null);
+  const [albumView, setAlbumView] = useState<GridView>(DEFAULT_VIEW);
+  const albumScrolled = useRef(0);
+  const [selecting, setSelecting] = useState(false);
+  const [chosenIds, setChosenIds] = useState<Set<number>>(new Set());
+  /** The album the files chosen go to, when it was picked before them. */
+  const [addTo, setAddTo] = useState<number | null>(null);
+  const [lastAlbum, setLastAlbum] = useState<number | null>(null);
+  const [albumDialog, setAlbumDialog] = useState<AlbumDialog | null>(null);
   /** Galleries whose check is over, even before they are known here. */
   const checked = useRef(new Set<number>());
 
@@ -109,6 +140,16 @@ export function App() {
     );
   }, [showToast]);
 
+  /** Reads the albums again; resolves once they are shown. */
+  const reloadAlbums = useCallback(async () => {
+    const wanted = galleryRef.current;
+    if (wanted === null) return;
+    await api.albums(wanted).then(
+      (list) => galleryRef.current === wanted && setAlbumList(list),
+      (e) => showToast(errorText(e)),
+    );
+  }, [showToast]);
+
   /** Opens the gallery of the archive; false when there is none to show. */
   const openGallery = useCallback(async (): Promise<boolean> => {
     try {
@@ -118,16 +159,18 @@ export function App() {
         galleryScrolled.current = 0;
         setGallery(info);
         setGalleryItems(null);
+        setAlbumList(null);
         setChecking(info.checking && !checked.current.has(info.session));
       }
       reloadGallery();
+      reloadAlbums();
       return true;
     } catch {
       galleryRef.current = null;
       setGallery(null);
       return false;
     }
-  }, [reloadGallery]);
+  }, [reloadGallery, reloadAlbums]);
 
   useEffect(() => {
     api.settings().then((s) => {
@@ -150,12 +193,16 @@ export function App() {
       checked.current.add(e.session);
       if (e.session !== galleryRef.current) return;
       setChecking(false);
-      if (e.changed) reloadGallery();
+      if (e.changed) {
+        reloadGallery();
+        reloadAlbums();
+      }
       if (e.warning) showToast(errorText(e.warning));
       return;
     }
     if (e.type === "itemsChanged" && e.session === galleryRef.current) {
       reloadGallery();
+      reloadAlbums();
       return;
     }
     if ("session" in e && e.session !== sessionRef.current) {
@@ -327,8 +374,127 @@ export function App() {
     setScreen("copy");
   };
 
+  // --- albums ---------------------------------------------------------------------------------
+  const album = albumList?.albums.find((a) => a.id === albumId);
+  const members = useMemo(() => albumItems(album, galleryItems ?? []), [album, galleryItems]);
+  const chosen = useMemo(() => (galleryItems ?? []).filter((i) => chosenIds.has(i.id)), [galleryItems, chosenIds]);
+  const target = albumList?.albums.find((a) => a.id === addTo) ?? null;
+
+  // A deleted album, or one renamed by hand while shown: back to the list.
+  useEffect(() => {
+    if (screen === "album" && albumList && !album) setScreen("albums");
+  }, [screen, albumList, album]);
+
+  const endSelecting = () => {
+    setSelecting(false);
+    setAddTo(null);
+    setChosenIds(new Set());
+  };
+
+  const goHome = (to: Screen) => {
+    endSelecting();
+    setScreen(to);
+  };
+
+  const openAlbum = (id: number) => {
+    endSelecting();
+    setAlbumId(id);
+    setAlbumView((v) => ({ ...DEFAULT_VIEW, zoom: v.zoom }));
+    albumScrolled.current = 0;
+    setScreen("album");
+  };
+
+  /** Chooses in the gallery the files for an album that has none yet. */
+  const chooseFor = (id: number) => {
+    setChosenIds(new Set());
+    setGalleryView((v) => ({ ...DEFAULT_VIEW, zoom: v.zoom }));
+    galleryScrolled.current = 0;
+    setSelecting(true);
+    setAddTo(id);
+    setScreen("archive");
+  };
+
+  const addToAlbum = async (id: number, name: string, ids: number[], fromViewer: boolean) => {
+    if (!gallery) return;
+    try {
+      const done = await api.addToAlbum(gallery.session, id, ids);
+      setAlbumDialog(null);
+      setLastAlbum(id);
+      await reloadAlbums();
+      let text = done.added ? tn("added", done.added, { name }) : tn("added.already", ids.length, { name });
+      if (done.copied) text = t("added.copies", { text });
+      if (done.failed) text = `${text}. ${tn("added.failed", done.failed)}`;
+      showToast(text);
+      if (!fromViewer) {
+        const back = addTo === id;
+        endSelecting();
+        if (back) openAlbum(id);
+      }
+    } catch (e) {
+      setAlbumDialog(null);
+      showToast(errorText(e));
+    }
+  };
+
+  const removeFromAlbum = async (from: AlbumInfo, ids: number[]) => {
+    if (!gallery) return;
+    try {
+      const done = await api.removeFromAlbum(gallery.session, from.id, ids);
+      endSelecting();
+      reloadAlbums();
+      const parts = [done.removed ? tn("removeAlbum.done", done.removed) : "", done.kept ? tn("removeAlbum.kept", done.kept) : ""];
+      showToast(parts.filter(Boolean).join(". "));
+    } catch (e) {
+      showToast(errorText(e));
+    }
+    setAlbumDialog(null);
+  };
+
+  const deleteAlbum = async (gone: AlbumInfo) => {
+    if (!gallery) return;
+    try {
+      const done = await api.deleteAlbum(gallery.session, gone.id);
+      reloadAlbums();
+      if (done.folderLeft) {
+        showToast(done.kept ? tn("removeAlbum.kept", done.kept) : t("deleteAlbum.left"));
+      } else {
+        endSelecting();
+        setScreen("albums");
+        showToast(t("deleteAlbum.done", { name: gone.name }));
+      }
+    } catch (e) {
+      showToast(errorText(e));
+    }
+    setAlbumDialog(null);
+  };
+
+  const viewerAlbums: ViewerAlbums | undefined = albumList
+    ? {
+        of: (item) =>
+          albumList.albums.filter((a) => a.ids.includes(item.id)).sort((a, b) => a.name.localeCompare(b.name)),
+        onOpen: openAlbum,
+        onAdd: (item) => setAlbumDialog({ kind: "add", ids: [item.id], fromViewer: true }),
+      }
+    : undefined;
+
+  const galleryCommon = gallery && {
+    checking,
+    path: archive?.path ?? gallery.label,
+    onAdd: () => goHome("source"),
+    mapOn: settings?.map === true,
+    onMap: (item: Item) => {
+      endSelecting();
+      setMapFocus(item.id);
+      setScreen("map");
+    },
+    selecting,
+    onSelect: () => setSelecting(true),
+    albums: viewerAlbums,
+  };
+
   const showSource = session && screen !== "source";
-  const home = screen === "archive" || screen === "map";
+  const home = screen === "archive" || screen === "albums" || screen === "album" || screen === "map";
+  const tab = screen === "album" ? "albums" : screen;
   return (
     <div className="app">
       <header className="topbar">
@@ -338,11 +504,15 @@ export function App() {
         </div>
         {home && (
           <nav className="tabs">
-            <button className={screen === "archive" ? "on" : ""} onClick={() => setScreen("archive")}>
+            <button className={tab === "archive" ? "on" : ""} onClick={() => goHome("archive")}>
               <Images size={17} />
               {t("home.photos")}
             </button>
-            <button className={screen === "map" ? "on" : ""} onClick={() => setScreen("map")}>
+            <button className={tab === "albums" ? "on" : ""} onClick={() => goHome("albums")}>
+              <Album size={17} />
+              {t("home.albums")}
+            </button>
+            <button className={tab === "map" ? "on" : ""} onClick={() => goHome("map")}>
               <MapIcon size={17} />
               {t("home.map")}
             </button>
@@ -383,7 +553,7 @@ export function App() {
               : t("archive.chipUnset")}
         </button>
         {home && (
-          <button onClick={() => setScreen("source")}>
+          <button onClick={() => goHome("source")}>
             <Plus size={17} />
             {t("home.add")}
           </button>
@@ -392,25 +562,32 @@ export function App() {
       <main>
         {screen === "archive" &&
           gallery &&
+          galleryCommon &&
           (galleryItems ? (
             <GridScreen
               session={gallery}
               items={galleryItems}
-              selected={NOTHING}
-              setSelected={ignore}
+              selected={chosenIds}
+              setSelected={setChosenIds}
               view={galleryView}
               setView={setGalleryView}
               onCopy={ignore}
               scrolled={galleryScrolled}
               gallery={{
-                checking,
-                path: archive?.path ?? gallery.label,
-                onAdd: () => setScreen("source"),
-                mapOn: settings?.map === true,
-                onMap: (item) => {
-                  setMapFocus(item.id);
-                  setScreen("map");
-                },
+                ...galleryCommon,
+                bar: (
+                  <GalleryBar
+                    chosen={chosen}
+                    target={target}
+                    inAlbum={false}
+                    onCancel={endSelecting}
+                    onDone={() =>
+                      target
+                        ? addToAlbum(target.id, target.name, [...chosenIds], false)
+                        : setAlbumDialog({ kind: "add", ids: [...chosenIds], fromViewer: false })
+                    }
+                  />
+                ),
               }}
             />
           ) : (
@@ -418,6 +595,49 @@ export function App() {
               <span className="spinner" />
             </div>
           ))}
+        {screen === "albums" && gallery && (
+          <AlbumsScreen
+            session={gallery}
+            list={albumList}
+            items={galleryItems ?? []}
+            onOpen={openAlbum}
+            onNew={() => setAlbumDialog({ kind: "name", album: null })}
+          />
+        )}
+        {screen === "album" && gallery && galleryCommon && galleryItems && album && (
+          <GridScreen
+            key={album.id}
+            session={gallery}
+            items={members}
+            selected={chosenIds}
+            setSelected={setChosenIds}
+            view={albumView}
+            setView={setAlbumView}
+            onCopy={ignore}
+            scrolled={albumScrolled}
+            gallery={{
+              ...galleryCommon,
+              head: <AlbumHead album={album} members={members} onBack={() => goHome("albums")} />,
+              actions: (
+                <AlbumActions
+                  onRename={() => setAlbumDialog({ kind: "name", album })}
+                  onReveal={() => api.openAlbumFolder(gallery.session, album.id).catch((e) => showToast(errorText(e)))}
+                  onDelete={() => setAlbumDialog({ kind: "delete", album, count: members.length })}
+                />
+              ),
+              empty: <AlbumEmpty album={album} onChoose={() => chooseFor(album.id)} />,
+              bar: (
+                <GalleryBar
+                  chosen={chosen}
+                  target={null}
+                  inAlbum
+                  onCancel={endSelecting}
+                  onDone={() => setAlbumDialog({ kind: "remove", album, ids: [...chosenIds] })}
+                />
+              ),
+            }}
+          />
+        )}
         {screen === "map" && gallery && galleryItems && (
           <MapScreen
             session={gallery}
@@ -476,6 +696,58 @@ export function App() {
           />
         )}
       </main>
+      {albumDialog?.kind === "add" && gallery && albumList && galleryItems && (
+        <AddToAlbumDialog
+          session={gallery}
+          list={albumList}
+          ids={albumDialog.ids}
+          items={galleryItems}
+          last={lastAlbum}
+          onClose={() => setAlbumDialog(null)}
+          onAdd={(id, name) => addToAlbum(id, name, albumDialog.ids, albumDialog.fromViewer)}
+        />
+      )}
+      {albumDialog?.kind === "name" && gallery && albumList && (
+        <NameDialog
+          session={gallery}
+          folder={albumList.folder}
+          album={albumDialog.album}
+          onClose={() => setAlbumDialog(null)}
+          onDone={(id) => {
+            const created = !albumDialog.album;
+            setAlbumDialog(null);
+            reloadAlbums().then(() => created && openAlbum(id));
+          }}
+        />
+      )}
+      {albumDialog?.kind === "delete" && (
+        <ConfirmDialog
+          title={t("deleteAlbum.title", { name: albumDialog.album.name })}
+          text={rich(
+            albumDialog.count === 0
+              ? "deleteAlbum.textEmpty"
+              : albumDialog.count === 1
+                ? "deleteAlbum.text.one"
+                : "deleteAlbum.text.other",
+            "path",
+            <code>{`Album\\${albumDialog.album.name}`}</code>,
+            { n: num(albumDialog.count) },
+          )}
+          confirm={t("deleteAlbum.confirm")}
+          danger
+          onClose={() => setAlbumDialog(null)}
+          onConfirm={() => deleteAlbum(albumDialog.album)}
+        />
+      )}
+      {albumDialog?.kind === "remove" && (
+        <ConfirmDialog
+          title={tn("removeAlbum.title", albumDialog.ids.length, { name: albumDialog.album.name })}
+          text={tn("removeAlbum.text", albumDialog.ids.length)}
+          confirm={t("album.removeSelected")}
+          onClose={() => setAlbumDialog(null)}
+          onConfirm={() => removeFromAlbum(albumDialog.album, albumDialog.ids)}
+        />
+      )}
       {copyIds && settings && (
         <CopyDialog
           ids={copyIds}

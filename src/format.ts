@@ -32,6 +32,15 @@ function formatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const monthTitle = (d: Date) => cap(formatter({ month: "long", year: "numeric" }).format(d));
+/** The month inside a sentence: «agosto 2025». */
+export const monthName = (d: Date) => formatter({ month: "long", year: "numeric" }).format(d);
+/** «giugno – agosto 2025», or «dicembre 2024 – gennaio 2025». */
+export function monthRange(first: Date, last: Date): string {
+  const to = monthName(last);
+  if (first.getUTCFullYear() !== last.getUTCFullYear()) return `${monthName(first)} – ${to}`;
+  if (first.getUTCMonth() === last.getUTCMonth()) return to;
+  return `${formatter({ month: "long" }).format(first)} – ${to}`;
+}
 export const dayTitle = (d: Date) =>
   cap(formatter({ weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d));
 export const longDate = (d: Date, withTime: boolean) =>
