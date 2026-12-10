@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/goodmagma/photocoop"
+
+[workspace.dependencies]
+photocoop-core = { path = "crates/photocoop-core" }
+photocoop-mtp = { path = "crates/photocoop-mtp" }
+anyhow = "1.0"
+blake3 = "1.8"
+clap = { version = "4", features = ["derive"] }
+tempfile = "3"
+thiserror = "2"
+windows = "0.62"
+windows-core = "0.62"
+
+[profile.release]
+lto = "thin"
+
+# Hashing dominates copy time in debug builds: keep dependencies optimised while developing.
+[profile.dev.package."*"]
+opt-level = 2
