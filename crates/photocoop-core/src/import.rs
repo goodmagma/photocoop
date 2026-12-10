@@ -1,0 +1,872 @@
+//! Copying photos from a source, into the archive or into another folder.
+//!
+//! **Into the archive**, files already there are skipped: first by the index (the same source
+//! file, unchanged: nothing is read), then by hash once copied (the same photo under another
+//! name, or from another phone). Each new file goes to its year and month folder, or straight
+//! into the archive folder, and is recorded in the index.
+//!
+//! **Into another folder**, every file is copied straight into it, including those already in
+//! the archive. The index is not touched.
+//!
+//! Every file is verified ([`crate::verified_copy`]). The copy can be cancelled. When the
+//! phone goes away it waits for it, then resumes from the file it was copying. An interrupted
+//! import resumes when run again with the same files: those copied are skipped.
+
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::archive::{self, Archive};
+use crate::datetime::DateTime;
+use crate::dating;
+use crate::index::{Index, IndexError, NewPhoto};
+use crate::metadata;
+use crate::paths::sanitize_component;
+use crate::platform;
+use crate::scan::{MediaKind, Origin, media_kind};
+use crate::source::{ErrorKind, Source, SourceEntry, SourceError};
+use crate::verified_copy::{CopyError, Outcome, Staged, stage};
+
+/// How long one reconnection attempt may take before the cancel flag is checked again.
+const RECONNECT_STEP: Duration = Duration::from_secs(5);
+/// Successful reconnections tolerated for one file before it is given up.
+const RECONNECTS_PER_FILE: u32 = 3;
+/// Write failures in a row that stop the import: the destination is probably gone.
+const WRITE_FAILURES_IN_A_ROW: u32 = 3;
+/// Tolerance when comparing modification times: FAT32 stores them to 2 seconds.
+const MTIME_TOLERANCE: Duration = Duration::from_secs(2);
+
+/// Where the files go.
+pub enum Destination<'a> {
+    /// Into the archive: files already there are skipped; the index is updated.
+    Archive { archive: &'a Archive, index: &'a Index, split_by_date: bool },
+    /// Straight into a folder: everything is copied; the index is not touched.
+    Folder(&'a Path),
+}
+
+impl Destination<'_> {
+    fn root(&self) -> &Path {
+        match self {
+            Destination::Archive { archive, .. } => archive.root(),
+            Destination::Folder(dir) => dir,
+        }
+    }
+}
+
+/// Stops an import from another thread.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn new() -> Cancel {
+        Cancel::default()
+    }
+
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImportOptions {
+    /// How long to wait for a source that went away. `None` waits until cancelled.
+    pub reconnect_wait: Option<Duration>,
+    /// Attempts per file when the verification fails.
+    pub attempts: u32,
+    /// Bytes to leave free on the destination disk.
+    pub reserve: u64,
+}
+
+impl Default for ImportOptions {
+    fn default() -> Self {
+        ImportOptions { reconnect_wait: None, attempts: 3, reserve: 100 * 1024 * 1024 }
+    }
+}
+
+/// What an import will do, worked out before it starts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    /// Files to copy.
+    pub to_copy: Vec<SourceEntry>,
+    /// Files already in the archive, by the index, with their path there.
+    pub already: Vec<(SourceEntry, String)>,
+    /// Bytes to copy, at most: some may turn out to be in the archive already.
+    pub bytes: u64,
+    /// Free bytes on the destination disk, if known.
+    pub free: Option<u64>,
+}
+
+impl Plan {
+    /// Whether the copy fits on the destination disk, leaving `reserve` bytes free.
+    pub fn fits(&self, reserve: u64) -> bool {
+        self.free.is_none_or(|free| self.bytes.saturating_add(reserve) <= free)
+    }
+}
+
+/// Why a file was not copied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailReason {
+    /// The file is no longer on the source.
+    NotFound,
+    /// The file changed on the source during the copy.
+    Changed,
+    /// The source could not read it.
+    Unreadable,
+    /// The copy kept failing verification.
+    Verification,
+    /// It could not be written to the destination.
+    Write,
+}
+
+/// What happened to one file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileResult {
+    /// Copied to this path.
+    Copied(PathBuf),
+    /// The same content is already at this path: nothing was written.
+    AlreadyThere(PathBuf),
+    /// Not copied.
+    Failed { reason: FailReason, detail: String },
+}
+
+/// Why an import stopped before the end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stop {
+    Cancelled,
+    /// The destination disk is full.
+    DestinationFull,
+    /// Writing kept failing: the destination is probably gone.
+    Destination(String),
+    /// The source went away and did not come back in time.
+    SourceGone(SourceError),
+    /// The index could not be updated.
+    Index(String),
+}
+
+/// What an import did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub copied: usize,
+    pub bytes_copied: u64,
+    /// Files skipped because they were already at the destination, by the index or by hash.
+    pub already: usize,
+    pub failed: Vec<(SourceEntry, FailReason, String)>,
+    pub reconnections: u32,
+    /// Set when the import stopped before the end.
+    pub stopped: Option<Stop>,
+}
+
+/// Progress, for the user interface.
+#[derive(Debug)]
+pub enum Event<'a> {
+    /// A file starts (again, after a reconnection): number `index` (from 0) of `total`.
+    File { index: usize, total: usize, entry: &'a SourceEntry },
+    /// Bytes processed so far, out of `total`.
+    Bytes { done: u64, total: u64 },
+    /// A file is done.
+    Done { index: usize, entry: &'a SourceEntry, result: &'a FileResult },
+    /// The source went away: waiting for it.
+    Waiting { error: &'a SourceError },
+    /// The source is back.
+    Resumed,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ImportError {
+    #[error("not enough space: {needed} bytes needed, {free} free")]
+    NotEnoughSpace { needed: u64, free: u64 },
+    #[error("cannot use the destination: {0}")]
+    Destination(#[from] io::Error),
+    #[error(transparent)]
+    Index(#[from] IndexError),
+}
+
+/// Works out what an import of `entries` from `source` to `dest` will copy.
+pub fn plan(
+    source: &dyn Source,
+    entries: Vec<SourceEntry>,
+    dest: &Destination<'_>,
+) -> Result<Plan, ImportError> {
+    let (to_copy, already) = match dest {
+        Destination::Archive { archive, index, .. } => {
+            let archive_id = index.archive_id(archive)?;
+            let found = index.archived(archive_id, source.id(), &entries)?;
+            let mut to_copy = Vec::new();
+            let mut already = Vec::new();
+            for (entry, path) in entries.into_iter().zip(found) {
+                match path {
+                    Some(path) if archive.path_of(&path).is_file() => already.push((entry, path)),
+                    _ => to_copy.push(entry),
+                }
+            }
+            (to_copy, already)
+        }
+        Destination::Folder(_) => (entries, Vec::new()),
+    };
+    let bytes = to_copy.iter().map(|e| e.size).sum();
+    Ok(Plan { to_copy, already, bytes, free: platform::available_space(dest.root())? })
+}
+
+/// What one attempt at a file can end with, besides a result.
+enum Failure {
+    /// The source went away or did not answer: wait for it, then try the file again.
+    Transient(SourceError),
+    /// May work if tried again at once.
+    Retry(FailReason, String),
+    /// This file cannot be copied: go on with the next.
+    File(FailReason, String),
+    Write(io::Error),
+    Cancelled,
+    Index(IndexError),
+}
+
+impl From<SourceError> for Failure {
+    fn from(err: SourceError) -> Failure {
+        match err.kind {
+            ErrorKind::Cancelled => Failure::Cancelled,
+            kind if kind.is_transient() => Failure::Transient(err),
+            ErrorKind::NotFound => Failure::File(FailReason::NotFound, err.to_string()),
+            _ => Failure::File(FailReason::Unreadable, err.to_string()),
+        }
+    }
+}
+
+impl From<CopyError> for Failure {
+    fn from(err: CopyError) -> Failure {
+        match err {
+            CopyError::Read(io_err) => match SourceError::from_io(&io_err) {
+                Some(source_err) => source_err.clone().into(),
+                None => Failure::File(FailReason::Unreadable, io_err.to_string()),
+            },
+            CopyError::Write(io_err) => Failure::Write(io_err),
+            err @ CopyError::SizeMismatch { .. } => Failure::File(FailReason::Changed, err.to_string()),
+            err @ CopyError::VerifyMismatch => Failure::Retry(FailReason::Verification, err.to_string()),
+        }
+    }
+}
+
+impl From<IndexError> for Failure {
+    fn from(err: IndexError) -> Failure {
+        Failure::Index(err)
+    }
+}
+
+/// Runs an import worked out by [`plan`].
+///
+/// Fails before copying anything if the files do not fit. Problems during the copy end up
+/// in the [`Summary`]: files that failed, and why the import stopped early, if it did.
+pub fn run(
+    source: &dyn Source,
+    plan: Plan,
+    dest: &Destination<'_>,
+    options: &ImportOptions,
+    cancel: &Cancel,
+    events: &mut dyn FnMut(Event<'_>),
+) -> Result<Summary, ImportError> {
+    if let Some(free) = plan.free
+        && !plan.fits(options.reserve)
+    {
+        return Err(ImportError::NotEnoughSpace { needed: plan.bytes.saturating_add(options.reserve), free });
+    }
+    let archive_id = match dest {
+        Destination::Archive { archive, index, .. } => Some(index.archive_id(archive)?),
+        Destination::Folder(dir) => {
+            fs::create_dir_all(dir)?;
+            None
+        }
+    };
+    let tmp = archive::prepare_tmp_dir(dest.root())?;
+
+    let mut entries = plan.to_copy;
+    let total = entries.len();
+    let total_bytes = plan.bytes;
+    let mut done_bytes = 0u64;
+    let mut summary = Summary { already: plan.already.len(), ..Summary::default() };
+    let (mut attempts, mut reconnects, mut write_failures) = (0u32, 0u32, 0u32);
+    let mut i = 0;
+    while i < entries.len() {
+        if cancel.is_cancelled() {
+            summary.stopped = Some(Stop::Cancelled);
+            break;
+        }
+        let entry = entries[i].clone();
+        events(Event::File { index: i, total, entry: &entry });
+        let mut progress = |n: u64| events(Event::Bytes { done: done_bytes + n, total: total_bytes });
+        let attempt = match (dest, archive_id) {
+            (Destination::Archive { archive, index, split_by_date }, Some(id)) => {
+                let target = ArchiveTarget { archive, index, archive_id: id, split_by_date: *split_by_date };
+                copy_to_archive(source, &entry, &target, &tmp, cancel, &mut progress)
+            }
+            (Destination::Folder(dir), _) => copy_to_folder(source, &entry, dir, &tmp, cancel, &mut progress),
+            (Destination::Archive { .. }, None) => unreachable!("the archive was registered above"),
+        };
+        let result = match attempt {
+            Ok(result) => result,
+            Err(Failure::Transient(error)) if reconnects < RECONNECTS_PER_FILE => {
+                events(Event::Bytes { done: done_bytes, total: total_bytes });
+                match wait_for_source(source, &error, &mut entries[i..], options, cancel, events) {
+                    Ok(()) => {
+                        summary.reconnections += 1;
+                        reconnects += 1;
+                        continue;
+                    }
+                    Err(stop) => {
+                        summary.stopped = Some(stop);
+                        break;
+                    }
+                }
+            }
+            Err(Failure::Transient(error)) => {
+                FileResult::Failed { reason: FailReason::Unreadable, detail: error.to_string() }
+            }
+            Err(Failure::Retry(reason, detail)) => {
+                attempts += 1;
+                if attempts < options.attempts.max(1) {
+                    continue;
+                }
+                FileResult::Failed { reason, detail }
+            }
+            Err(Failure::File(reason, detail)) => FileResult::Failed { reason, detail },
+            Err(Failure::Write(err)) => {
+                if err.kind() == io::ErrorKind::StorageFull {
+                    summary.stopped = Some(Stop::DestinationFull);
+                    break;
+                }
+                write_failures += 1;
+                if write_failures >= WRITE_FAILURES_IN_A_ROW {
+                    summary.stopped = Some(Stop::Destination(err.to_string()));
+                    break;
+                }
+                FileResult::Failed { reason: FailReason::Write, detail: err.to_string() }
+            }
+            Err(Failure::Cancelled) => {
+                summary.stopped = Some(Stop::Cancelled);
+                break;
+            }
+            Err(Failure::Index(err)) => {
+                summary.stopped = Some(Stop::Index(err.to_string()));
+                break;
+            }
+        };
+
+        match &result {
+            FileResult::Copied(_) => {
+                summary.copied += 1;
+                summary.bytes_copied += entry.size;
+                write_failures = 0;
+            }
+            FileResult::AlreadyThere(_) => {
+                summary.already += 1;
+                write_failures = 0;
+            }
+            FileResult::Failed { reason, detail } => {
+                summary.failed.push((entry.clone(), *reason, detail.clone()))
+            }
+        }
+        done_bytes += entry.size;
+        events(Event::Bytes { done: done_bytes, total: total_bytes });
+        events(Event::Done { index: i, entry: &entry, result: &result });
+        (attempts, reconnects) = (0, 0);
+        i += 1;
+    }
+    archive::remove_tmp_dir(dest.root());
+    Ok(summary)
+}
+
+struct ArchiveTarget<'a> {
+    archive: &'a Archive,
+    index: &'a Index,
+    archive_id: i64,
+    split_by_date: bool,
+}
+
+fn copy_to_archive(
+    source: &dyn Source,
+    entry: &SourceEntry,
+    target: &ArchiveTarget<'_>,
+    tmp: &Path,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64),
+) -> Result<FileResult, Failure> {
+    let ArchiveTarget { archive, index, archive_id, split_by_date } = *target;
+    let staged = stage_from(source, entry, tmp, cancel, progress)?;
+    let hash = staged.hash();
+
+    // The same photo may be in the archive under another name, or from another phone.
+    if let Some(photo) = index.find_by_hash(archive_id, &hash)? {
+        let path = archive.path_of(&photo.rel_path);
+        if fs::metadata(&path).is_ok_and(|m| m.len() == photo.size) {
+            index.record_source_file(archive_id, source.id(), entry, &hash)?;
+            return Ok(FileResult::AlreadyThere(path));
+        }
+        // Removed from the folder behind PhotoCoop's back: forget it and copy again.
+        index.remove_photo(photo.id)?;
+    }
+
+    let name = entry.name();
+    let meta = metadata::read(staged.path()).ok();
+    let taken = dating::taken(name, meta.as_ref(), entry.modified, source.clock());
+    let day = taken.map(|t| t.local).unwrap_or_else(today);
+    let dest = archive.root().join(archive::folder_for(&day, split_by_date)).join(safe_name(name));
+    let copied = staged.commit(&dest)?;
+    let rel_path = archive.relative(&copied.path).ok_or_else(|| {
+        Failure::File(FailReason::Write, format!("{} is outside the archive", copied.path.display()))
+    })?;
+    let photo = NewPhoto {
+        rel_path: &rel_path,
+        hash,
+        size: copied.bytes,
+        kind: media_kind(name).unwrap_or(MediaKind::Photo),
+        origin: Origin::of_path(&entry.path),
+        taken,
+        meta: meta.as_ref(),
+    };
+    index.add_photo(archive_id, &photo, Some((source.id(), entry)))?;
+    Ok(match copied.outcome {
+        Outcome::Copied => FileResult::Copied(copied.path),
+        Outcome::AlreadyPresent => FileResult::AlreadyThere(copied.path),
+    })
+}
+
+fn copy_to_folder(
+    source: &dyn Source,
+    entry: &SourceEntry,
+    dir: &Path,
+    tmp: &Path,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64),
+) -> Result<FileResult, Failure> {
+    let dest = dir.join(safe_name(entry.name()));
+    // An earlier run copied it: same size and same date, which PhotoCoop set itself.
+    if let Some(modified) = modified_time(source, entry)
+        && let Ok(meta) = fs::metadata(&dest)
+        && meta.len() == entry.size
+        && meta.modified().is_ok_and(|m| close(m, modified))
+    {
+        return Ok(FileResult::AlreadyThere(dest));
+    }
+    let copied = stage_from(source, entry, tmp, cancel, progress)?.commit(&dest)?;
+    Ok(match copied.outcome {
+        Outcome::Copied => FileResult::Copied(copied.path),
+        Outcome::AlreadyPresent => FileResult::AlreadyThere(copied.path),
+    })
+}
+
+fn stage_from(
+    source: &dyn Source,
+    entry: &SourceEntry,
+    tmp: &Path,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Staged, Failure> {
+    let mut reader = Cancellable { inner: source.open(entry)?, cancel };
+    let modified = modified_time(source, entry);
+    Ok(stage(&mut reader, tmp, &safe_name(entry.name()), Some(entry.size), modified, progress)?)
+}
+
+/// Waits for the source to come back, then refreshes the locators of the files left.
+fn wait_for_source(
+    source: &dyn Source,
+    error: &SourceError,
+    remaining: &mut [SourceEntry],
+    options: &ImportOptions,
+    cancel: &Cancel,
+    events: &mut dyn FnMut(Event<'_>),
+) -> Result<(), Stop> {
+    events(Event::Waiting { error });
+    let start = Instant::now();
+    loop {
+        if cancel.is_cancelled() {
+            return Err(Stop::Cancelled);
+        }
+        match source.reconnect(RECONNECT_STEP).and_then(|()| source.refresh(remaining)) {
+            Ok(()) => {
+                events(Event::Resumed);
+                return Ok(());
+            }
+            Err(err) if err.kind == ErrorKind::Unsupported => return Err(Stop::SourceGone(error.clone())),
+            Err(_) => {}
+        }
+        if options.reconnect_wait.is_some_and(|limit| start.elapsed() >= limit) {
+            return Err(Stop::SourceGone(error.clone()));
+        }
+    }
+}
+
+/// A reader that stops when the import is cancelled.
+struct Cancellable<'a, 'c> {
+    inner: Box<dyn Read + Send + 'a>,
+    cancel: &'c Cancel,
+}
+
+impl Read for Cancellable<'_, '_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(SourceError::new(ErrorKind::Cancelled, "cancelled").into());
+        }
+        self.inner.read(buf)
+    }
+}
+
+/// The source's modification time as a real instant, to give the copy the same date.
+fn modified_time(source: &dyn Source, entry: &SourceEntry) -> Option<SystemTime> {
+    let utc = dating::modified_utc(entry.modified?, source.clock());
+    (utc > 0).then(|| UNIX_EPOCH + Duration::from_secs(utc as u64))
+}
+
+fn close(a: SystemTime, b: SystemTime) -> bool {
+    a.duration_since(b).or_else(|_| b.duration_since(a)).is_ok_and(|d| d <= MTIME_TOLERANCE)
+}
+
+fn safe_name(name: &str) -> String {
+    sanitize_component(name).unwrap_or_else(|| "file".to_string())
+}
+
+/// The computer's wall-clock time now: the folder for files with no date at all.
+fn today() -> DateTime {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default();
+    DateTime::from_seconds(now + i64::from(platform::local_offset_at(now)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metadata::samples;
+    use crate::mock::{Fault, MockSource};
+    use std::cell::RefCell;
+
+    const CAMERA: &str = "DCIM/Camera";
+
+    fn wall(y: i32, mo: u8, d: u8) -> i64 {
+        DateTime::new(y, mo, d, 12, 0, 0).unwrap().seconds()
+    }
+
+    /// A phone with a photo whose EXIF date (2026-11-27) differs from its name, a video, a
+    /// WhatsApp photo and a big file.
+    fn phone() -> MockSource {
+        MockSource::new("mock:phone", "Mock phone")
+            .with_file(
+                &format!("{CAMERA}/IMG_20200101_000000.jpg"),
+                samples::jpeg_with_exif(),
+                Some(wall(2026, 12, 1)),
+            )
+            .with_file(
+                &format!("{CAMERA}/VID_20250102_101010.mp4"),
+                vec![5u8; 50_000],
+                Some(wall(2025, 1, 2)),
+            )
+            .with_file(&format!("{CAMERA}/big.jpg"), vec![7u8; 200_000], Some(wall(2024, 6, 30)))
+            .with_file(
+                "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/IMG-20240305-WA0001.jpg",
+                vec![9u8; 1000],
+                Some(wall(2026, 1, 1)),
+            )
+    }
+
+    fn entries(source: &MockSource) -> Vec<SourceEntry> {
+        let mut out = Vec::new();
+        source.walk("", &crate::scan::ScanRules::default(), &mut |e| out.push(e)).unwrap();
+        out
+    }
+
+    struct Setup {
+        _dir: tempfile::TempDir,
+        archive: Archive,
+        index: Index,
+        other: PathBuf,
+    }
+
+    fn setup() -> Setup {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open_or_create(&dir.path().join("archive")).unwrap();
+        let other = dir.path().join("usb");
+        Setup { archive, index: Index::open_in_memory().unwrap(), other, _dir: dir }
+    }
+
+    impl Setup {
+        fn dest(&self, split_by_date: bool) -> Destination<'_> {
+            Destination::Archive { archive: &self.archive, index: &self.index, split_by_date }
+        }
+
+        fn files(&self) -> Vec<String> {
+            let mut out = Vec::new();
+            let source = crate::local::LocalSource::open(self.archive.root()).unwrap();
+            source
+                .walk("", &crate::scan::ScanRules::everything(), &mut |e| {
+                    if !e.path.starts_with('.') {
+                        out.push(e.path)
+                    }
+                })
+                .unwrap();
+            out.sort();
+            out
+        }
+    }
+
+    fn import(source: &MockSource, dest: &Destination<'_>, options: &ImportOptions) -> Summary {
+        import_with(source, entries(source), dest, options, &Cancel::new(), &mut |_| {})
+    }
+
+    fn import_with(
+        source: &MockSource,
+        entries: Vec<SourceEntry>,
+        dest: &Destination<'_>,
+        options: &ImportOptions,
+        cancel: &Cancel,
+        events: &mut dyn FnMut(Event<'_>),
+    ) -> Summary {
+        let plan = plan(source, entries, dest).unwrap();
+        run(source, plan, dest, options, cancel, events).unwrap()
+    }
+
+    fn no_leftovers(root: &Path) {
+        assert!(!root.join(archive::TMP_DIR).exists(), "temporary folder left in {}", root.display());
+    }
+
+    #[test]
+    fn sorts_into_year_and_month_and_indexes() {
+        let s = setup();
+        let source = phone();
+        let summary = import(&source, &s.dest(true), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already, summary.stopped), (4, 0, None));
+        assert!(summary.failed.is_empty());
+        assert_eq!(
+            s.files(),
+            [
+                "2024/03/IMG-20240305-WA0001.jpg",
+                "2024/06/big.jpg",
+                "2025/01/VID_20250102_101010.mp4",
+                "2026/11/IMG_20200101_000000.jpg",
+            ]
+        );
+        let id = s.index.archive_id(&s.archive).unwrap();
+        let photos = s.index.photos(id).unwrap();
+        assert_eq!(photos.len(), 4);
+        let exif = photos.iter().find(|p| p.rel_path.ends_with("IMG_20200101_000000.jpg")).unwrap();
+        assert_eq!(exif.origin, Origin::Camera);
+        let wa = photos.iter().find(|p| p.rel_path.contains("WA0001")).unwrap();
+        assert_eq!(wa.origin, Origin::WhatsApp);
+        no_leftovers(s.archive.root());
+
+        // The copies carry the phone's dates.
+        let video = s.archive.path_of("2025/01/VID_20250102_101010.mp4");
+        let entry = entries(&source).into_iter().find(|e| e.name() == "VID_20250102_101010.mp4").unwrap();
+        let expected = modified_time(&source, &entry).unwrap();
+        assert!(close(fs::metadata(video).unwrap().modified().unwrap(), expected));
+    }
+
+    #[test]
+    fn second_run_reads_nothing() {
+        let s = setup();
+        let source = phone();
+        import(&source, &s.dest(true), &ImportOptions::default());
+        let opened = source.opened().len();
+        let plan = plan(&source, entries(&source), &s.dest(true)).unwrap();
+        assert_eq!((plan.to_copy.len(), plan.already.len(), plan.bytes), (0, 4, 0));
+        let summary =
+            run(&source, plan, &s.dest(true), &ImportOptions::default(), &Cancel::new(), &mut |_| {})
+                .unwrap();
+        assert_eq!((summary.copied, summary.already), (0, 4));
+        assert_eq!(source.opened().len(), opened);
+    }
+
+    #[test]
+    fn without_split_everything_goes_to_the_root() {
+        let s = setup();
+        import(&phone(), &s.dest(false), &ImportOptions::default());
+        assert_eq!(
+            s.files(),
+            ["IMG-20240305-WA0001.jpg", "IMG_20200101_000000.jpg", "VID_20250102_101010.mp4", "big.jpg"]
+        );
+    }
+
+    #[test]
+    fn same_photo_under_another_name_is_not_copied_twice() {
+        let s = setup();
+        import(&phone(), &s.dest(true), &ImportOptions::default());
+        let other_phone = MockSource::new("mock:other", "Other phone").with_file(
+            "DCIM/Camera/copy_of_big.jpg",
+            vec![7u8; 200_000],
+            Some(wall(2026, 2, 2)),
+        );
+        let summary = import(&other_phone, &s.dest(true), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already), (0, 1));
+        assert_eq!(s.files().len(), 4);
+        // Recorded: the next time it is not read at all.
+        let plan = plan(&other_phone, entries(&other_phone), &s.dest(true)).unwrap();
+        assert_eq!(plan.already[0].1, "2024/06/big.jpg");
+    }
+
+    #[test]
+    fn different_photo_with_the_same_name_gets_a_number() {
+        let s = setup();
+        import(&phone(), &s.dest(true), &ImportOptions::default());
+        let other_phone = MockSource::new("mock:other", "Other phone").with_file(
+            "DCIM/Camera/big.jpg",
+            vec![8u8; 10],
+            Some(wall(2024, 6, 1)),
+        );
+        let summary = import(&other_phone, &s.dest(true), &ImportOptions::default());
+        assert_eq!(summary.copied, 1);
+        assert!(s.files().contains(&"2024/06/big (1).jpg".to_string()));
+    }
+
+    #[test]
+    fn a_file_deleted_from_the_archive_is_copied_again() {
+        let s = setup();
+        let source = phone();
+        import(&source, &s.dest(true), &ImportOptions::default());
+        fs::remove_file(s.archive.path_of("2024/06/big.jpg")).unwrap();
+        let summary = import(&source, &s.dest(true), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already), (1, 3));
+        assert!(s.archive.path_of("2024/06/big.jpg").is_file());
+    }
+
+    #[test]
+    fn waits_for_the_pulled_cable_and_resumes() {
+        let s = setup();
+        let source = phone();
+        source.add_fault(Fault::Unplug { path: format!("{CAMERA}/big.jpg"), after: 100_000 });
+        source.fail_reconnects(2);
+        let log = RefCell::new(Vec::new());
+        let summary = import_with(
+            &source,
+            entries(&source),
+            &s.dest(true),
+            &ImportOptions::default(),
+            &Cancel::new(),
+            &mut |e| match e {
+                Event::Waiting { error } => log.borrow_mut().push(format!("waiting {:?}", error.kind)),
+                Event::Resumed => log.borrow_mut().push("resumed".into()),
+                Event::Done { entry, .. } => log.borrow_mut().push(entry.name().to_string()),
+                _ => {}
+            },
+        );
+        assert_eq!((summary.copied, summary.reconnections, summary.stopped), (4, 1, None));
+        assert_eq!(
+            log.into_inner(),
+            [
+                "IMG-20240305-WA0001.jpg",
+                "IMG_20200101_000000.jpg",
+                "VID_20250102_101010.mp4",
+                "waiting Disconnected",
+                "resumed",
+                "big.jpg",
+            ]
+        );
+        assert_eq!(fs::read(s.archive.path_of("2024/06/big.jpg")).unwrap(), vec![7u8; 200_000]);
+        no_leftovers(s.archive.root());
+    }
+
+    #[test]
+    fn gives_up_waiting_then_resumes_on_the_next_run() {
+        let s = setup();
+        let source = phone();
+        source.add_fault(Fault::Unplug { path: format!("{CAMERA}/big.jpg"), after: 1000 });
+        source.fail_reconnects(1000);
+        let options = ImportOptions { reconnect_wait: Some(Duration::ZERO), ..ImportOptions::default() };
+        let summary = import(&source, &s.dest(true), &options);
+        assert_eq!(summary.copied, 3);
+        assert!(
+            matches!(summary.stopped, Some(Stop::SourceGone(ref e)) if e.kind == ErrorKind::Disconnected)
+        );
+        no_leftovers(s.archive.root());
+
+        // Plugged in again: the next run copies only what is missing.
+        source.fail_reconnects(0);
+        source.reconnect(Duration::ZERO).unwrap();
+        let before = source.opened().len();
+        let summary = import(&source, &s.dest(true), &options);
+        assert_eq!((summary.copied, summary.already), (1, 3));
+        assert_eq!(source.opened()[before..], [format!("{CAMERA}/big.jpg")]);
+    }
+
+    #[test]
+    fn broken_files_are_skipped_and_reported() {
+        let s = setup();
+        let source = phone();
+        source.add_fault(Fault::Truncate { path: format!("{CAMERA}/big.jpg"), after: 500 });
+        source.add_fault(Fault::Open {
+            path: format!("{CAMERA}/VID_20250102_101010.mp4"),
+            kind: ErrorKind::NotFound,
+        });
+        let summary = import(&source, &s.dest(true), &ImportOptions::default());
+        assert_eq!(summary.copied, 2);
+        let failed: Vec<_> = summary.failed.iter().map(|(e, reason, _)| (e.name(), *reason)).collect();
+        assert_eq!(
+            failed,
+            [("VID_20250102_101010.mp4", FailReason::NotFound), ("big.jpg", FailReason::Changed)]
+        );
+        no_leftovers(s.archive.root());
+    }
+
+    #[test]
+    fn cancel_stops_between_and_during_files() {
+        let s = setup();
+        let source = phone();
+        let cancel = Cancel::new();
+        let summary = import_with(
+            &source,
+            entries(&source),
+            &s.dest(true),
+            &ImportOptions::default(),
+            &cancel,
+            &mut |e| {
+                // Cancel in the middle of the big file.
+                if let Event::Bytes { done, .. } = e
+                    && done > 60_000
+                {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert_eq!((summary.copied, summary.stopped), (3, Some(Stop::Cancelled)));
+        assert!(!s.archive.path_of("2024/06/big.jpg").exists());
+        no_leftovers(s.archive.root());
+    }
+
+    #[test]
+    fn another_folder_gets_everything_flat_and_resumes() {
+        let s = setup();
+        let source = phone();
+        import(&source, &s.dest(true), &ImportOptions::default());
+        let folder = Destination::Folder(&s.other);
+        let summary = import(&source, &folder, &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already), (4, 0));
+        let mut names: Vec<_> = fs::read_dir(&s.other).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["IMG-20240305-WA0001.jpg", "IMG_20200101_000000.jpg", "VID_20250102_101010.mp4", "big.jpg"]
+        );
+        no_leftovers(&s.other);
+
+        // Run again: recognised by size and date, nothing is read.
+        let opened = source.opened().len();
+        let summary = import(&source, &folder, &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already), (0, 4));
+        assert_eq!(source.opened().len(), opened);
+        // The archive did not change.
+        assert_eq!(s.files().len(), 4);
+    }
+
+    #[test]
+    fn refuses_to_start_without_space() {
+        let s = setup();
+        let source = phone();
+        let mut plan = plan(&source, entries(&source), &s.dest(true)).unwrap();
+        plan.free = Some(1000);
+        assert!(!plan.fits(0));
+        let err = run(&source, plan, &s.dest(true), &ImportOptions::default(), &Cancel::new(), &mut |_| {})
+            .unwrap_err();
+        assert!(matches!(err, ImportError::NotEnoughSpace { free: 1000, .. }));
+        assert!(source.opened().is_empty());
+    }
+}

@@ -35,6 +35,16 @@ impl Origin {
             .find(|o| o.as_str() == s)
     }
 
+    /// The origin of a file from its path on a phone: the preset folder it is in, or a guess
+    /// from its name.
+    pub fn of_path(path: &str) -> Origin {
+        ANDROID_FOLDERS
+            .iter()
+            .find(|p| path.strip_prefix(p.path).is_some_and(|rest| rest.starts_with('/')))
+            .map(|p| p.origin)
+            .unwrap_or_else(|| Origin::guess(path.rsplit('/').next().unwrap_or(path)))
+    }
+
     /// A guess from the file name alone, for files whose folder is not known.
     pub fn guess(file_name: &str) -> Origin {
         let lower = file_name.to_ascii_lowercase();
@@ -154,7 +164,7 @@ pub struct ScanRules {
     pub media_only: bool,
     /// Scan WhatsApp `Private` folders even though they contain a `.nomedia` file.
     pub whatsapp_private: bool,
-    /// Scan WhatsApp `Sent` folders.
+    /// Scan WhatsApp `Sent` folders, even though they contain a `.nomedia` file.
     pub whatsapp_sent: bool,
 }
 
@@ -184,10 +194,9 @@ impl ScanRules {
         }
     }
 
-    /// For a folder on the computer: the WhatsApp exceptions do not apply, so a folder named
-    /// `Sent` is scanned like any other.
+    /// For a folder on the computer: a folder named `Sent` is not left out.
     pub fn folder() -> Self {
-        ScanRules { whatsapp_private: false, whatsapp_sent: true, ..ScanRules::default() }
+        ScanRules { whatsapp_sent: true, ..ScanRules::default() }
     }
 
     /// Whether to skip the folder `name`, given whether it contains a `.nomedia` file.
@@ -198,8 +207,8 @@ impl ScanRules {
         if name.starts_with('.') && !self.include_hidden {
             return Some(SkipReason::Hidden);
         }
-        if name == "Sent" && !self.whatsapp_sent {
-            return Some(SkipReason::WhatsAppSent);
+        if name == "Sent" {
+            return (!self.whatsapp_sent).then_some(SkipReason::WhatsAppSent);
         }
         if name == "Private" && self.whatsapp_private {
             return None;
@@ -229,6 +238,13 @@ mod tests {
         assert_eq!(Origin::guess("WhatsApp Image 2026-11-27 at 20.10.03.jpeg"), Origin::WhatsApp);
         assert_eq!(Origin::guess("Screenshot_20261127-201003.png"), Origin::Screenshot);
         assert_eq!(Origin::guess("IMG_20261127_201003.jpg"), Origin::Other);
+        assert_eq!(Origin::of_path("DCIM/Camera/IMG_1.jpg"), Origin::Camera);
+        assert_eq!(Origin::of_path("DCIM/Camera2/IMG_1.jpg"), Origin::Other);
+        assert_eq!(
+            Origin::of_path("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/Private/x.jpg"),
+            Origin::WhatsApp
+        );
+        assert_eq!(Origin::of_path("Vacanze/Screenshot_1.png"), Origin::Screenshot);
         for o in [Origin::Camera, Origin::WhatsApp, Origin::Screenshot, Origin::Other] {
             assert_eq!(Origin::parse(o.as_str()), Some(o));
         }
@@ -272,10 +288,10 @@ mod tests {
         assert_eq!(rules.skip_dir("Sent", true), Some(SkipReason::WhatsAppSent));
         assert_eq!(rules.skip_dir("Sent", false), Some(SkipReason::WhatsAppSent));
         let with_sent = ScanRules { whatsapp_sent: true, ..ScanRules::default() };
-        assert_eq!(with_sent.skip_dir("Sent", true), Some(SkipReason::NoMedia));
-        let folder = ScanRules::folder();
-        assert_eq!(folder.skip_dir("Sent", false), None);
-        assert_eq!(folder.skip_dir("Private", true), Some(SkipReason::NoMedia));
+        assert_eq!(with_sent.skip_dir("Sent", true), None);
+        let without_private = ScanRules { whatsapp_private: false, ..ScanRules::default() };
+        assert_eq!(without_private.skip_dir("Private", true), Some(SkipReason::NoMedia));
+        assert_eq!(ScanRules::folder().skip_dir("Sent", false), None);
     }
 
     #[test]
