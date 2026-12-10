@@ -26,6 +26,8 @@ interface Props {
   view: GridView;
   setView: (update: (v: GridView) => GridView) => void;
   onCopy: (ids: number[]) => void;
+  /** Where the grid was scrolled to, kept while the copy screens are shown. */
+  scrolled: { current: number };
 }
 
 const GAP = 4;
@@ -90,7 +92,7 @@ function groupsOf(list: Item[], view: GridView["view"]): Group[] {
   return groups;
 }
 
-export function GridScreen({ session, items, selected, setSelected, view, setView, onCopy }: Props) {
+export function GridScreen({ session, items, selected, setSelected, view, setView, onCopy, scrolled }: Props) {
   const list = useMemo(
     () => items.filter((i) => matches(i, view.filter) && !(view.onlyNew && i.archived)),
     [items, view.filter, view.onlyNew],
@@ -139,6 +141,7 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
   if (items.some((i) => i.origin === "whatsapp")) filters.push(["whatsapp", "filter.whatsapp"]);
   const pick = (change: Partial<GridView>) => {
     lastClicked.current = null;
+    scrolled.current = 0;
     setView((v) => ({ ...v, ...change }));
   };
 
@@ -193,6 +196,7 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           onZoom={setPreview}
           onGroup={setGroup}
           onScrolled={() => setView((v) => (v.scrollTo ? { ...v, scrollTo: null } : v))}
+          scrolled={scrolled}
         />
       )}
       <BottomBar
@@ -234,10 +238,11 @@ interface TilesProps {
   onZoom: (idx: number) => void;
   onGroup: (from: number, to: number, on: boolean) => void;
   onScrolled: () => void;
+  scrolled: { current: number };
 }
 
 /** The months or days: only the rows on screen are drawn. */
-function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrolled }: TilesProps) {
+function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled }: TilesProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [top, setTop] = useState(0);
@@ -272,11 +277,14 @@ function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrol
     return { cols, tile, rows, height: y + BOTTOM };
   }, [groups, box.width, view.zoom]);
 
-  // A new filter or grouping starts from the top; a year picked in the years view goes to it.
+  // A new filter or grouping starts from the top; a year picked in the years view goes to it;
+  // coming back from a copy goes back to where the grid was.
+  const restored = useRef(false);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !box.width) return;
-    let y = 0;
+    let y = restored.current ? 0 : scrolled.current;
+    restored.current = true;
     if (view.scrollTo) {
       const g = groups.findIndex((g) => g.year === view.scrollTo);
       const row = layout.rows.find((r) => r.kind === "head" && r.group === g);
@@ -288,14 +296,17 @@ function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrol
     // Only when the content changes, not on every scroll or resize.
   }, [view.view, view.filter, view.onlyNew, box.width > 0]);
 
-  // Zooming keeps the first visible photo in place.
+  // Zooming keeps the first visible photo in place: it is looked for in the layout on screen.
   const anchor = useRef<number | null>(null);
   const zoomRef = useRef(view.zoom);
+  const onScreen = useRef(layout);
   if (zoomRef.current !== view.zoom) {
     zoomRef.current = view.zoom;
-    const first = layout.rows.find((r) => r.kind === "tiles" && r.top + layout.tile >= top);
+    const old = onScreen.current;
+    const first = old.rows.find((r) => r.kind === "tiles" && r.top + old.tile >= top);
     anchor.current = first && first.kind === "tiles" ? first.from : null;
   }
+  onScreen.current = layout;
   useLayoutEffect(() => {
     const el = scroller.current;
     if (anchor.current === null || !el) return;
@@ -357,7 +368,10 @@ function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrol
     <div
       className={`scroll ${selected.size ? "selecting" : ""}`}
       ref={scroller}
-      onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+      onScroll={(e) => {
+        scrolled.current = e.currentTarget.scrollTop;
+        setTop(scrolled.current);
+      }}
     >
       {pinned &&
         top > 0 &&

@@ -188,7 +188,8 @@ export function CopyDialog({ ids, items, archive, splitByDate, onArchive, onCanc
                 <p className={`space ${plan.fits ? "" : "no"}`}>
                   {plan.fits ? <Check size={16} className="ic" /> : <CircleAlert size={16} className="ic" />}
                   {t(plan.fits ? "dest.space" : "dest.noSpace", {
-                    needed: bytes(plan.needed),
+                    // The safety margin kept free on the disk is not shown: only the files.
+                    needed: bytes(plan.bytes),
                     free: bytes(plan.free),
                   })}
                 </p>

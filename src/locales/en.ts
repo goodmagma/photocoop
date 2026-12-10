@@ -154,7 +154,7 @@ export const en: Record<Key, string> = {
   "preview.select": "Select",
   "preview.unselect": "Remove from selection",
   "preview.noImage": "No preview available",
-  "preview.video": "Videos can be watched once they are copied.",
+  "preview.video": "Videos cannot be watched here: once copied, open them from the folder.",
   "preview.loading": "Loading…",
 
   "dest.title": "Where should {items} go?",
@@ -204,7 +204,7 @@ export const en: Record<Key, string> = {
   "summary.copied": "copied and checked",
   "summary.already": "were already in the archive: they were not copied twice",
   "summary.alreadyFolder": "were already in the folder",
-  "summary.problems": "not copied",
+  "summary.problems": "problems",
   "summary.failedTitle": "These files could not be copied:",
   "summary.resume": "Resume the copy",
   "summary.back": "Back to the photos",

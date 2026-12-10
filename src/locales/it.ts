@@ -164,7 +164,7 @@ export const it = {
   "preview.select": "Seleziona",
   "preview.unselect": "Togli dalla selezione",
   "preview.noImage": "Anteprima non disponibile",
-  "preview.video": "I video si possono guardare dopo averli copiati.",
+  "preview.video": "I video non si possono guardare qui: una volta copiati si aprono dalla cartella.",
   "preview.loading": "Carico…",
 
   // copy dialog
@@ -217,7 +217,7 @@ export const it = {
   "summary.copied": "copiati e ricontrollati",
   "summary.already": "erano già nell'archivio: non sono stati copiati due volte",
   "summary.alreadyFolder": "erano già nella cartella",
-  "summary.problems": "non copiati",
+  "summary.problems": "problemi",
   "summary.failedTitle": "Non sono riuscito a copiare questi file:",
   "summary.resume": "Riprendi la copia",
   "summary.back": "Torna alle foto",

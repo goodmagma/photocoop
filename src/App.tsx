@@ -53,6 +53,7 @@ export function App() {
 
   // Listing events can arrive before `open_phone` answers: they wait here for their session.
   const sessionRef = useRef<number | null>(null);
+  const gridScrolled = useRef(0);
   const early = useRef<EngineEvent[]>([]);
 
   const refreshArchive = useCallback(() => {
@@ -171,6 +172,7 @@ export function App() {
     setItems([]);
     setSelected(new Set());
     setView((v) => ({ ...DEFAULT_VIEW, zoom: v.zoom }));
+    gridScrolled.current = 0;
     setScreen("reading");
     const waiting = early.current.filter((e) => "session" in e && e.session === info.session);
     early.current = [];
@@ -303,6 +305,7 @@ export function App() {
             view={view}
             setView={setView}
             onCopy={setCopyIds}
+            scrolled={gridScrolled}
           />
         )}
         {screen === "copy" && session && copy && (
