@@ -56,6 +56,8 @@ export interface SessionInfo {
   session: number;
   kind: "phone" | "folder" | "archive";
   label: string;
+  /** The archive is being checked against its folder: an `archiveChecked` event follows. */
+  checking: boolean;
 }
 
 /** A file of the archive with a place. */

@@ -111,7 +111,7 @@ export function App() {
         galleryScrolled.current = 0;
         setGallery(info);
         setGalleryItems(null);
-        setChecking(!checked.current.has(info.session));
+        setChecking(info.checking && !checked.current.has(info.session));
       }
       reloadGallery();
       return true;

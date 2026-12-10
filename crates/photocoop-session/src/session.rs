@@ -85,6 +85,8 @@ pub struct SessionInfo {
     pub kind: &'static str,
     /// The phone's name or the folder's path.
     pub label: String,
+    /// The archive is being checked against its folder: an `archiveChecked` event follows.
+    pub checking: bool,
 }
 
 /// More about one file, read from the file itself or, in the archive, from the index.
@@ -149,6 +151,7 @@ pub(crate) struct Session {
     info: SessionInfo,
     files: Mutex<Files>,
     closed: Arc<AtomicBool>,
+    checking: AtomicBool,
     previews: Mutex<VecDeque<(u32, Image)>>,
     /// Whole files are read one at a time: a phone refuses to open a file that is already
     /// open ("busy"), and the preview and the details of a photo ask for it together.
@@ -178,10 +181,11 @@ impl Session {
         };
         Session {
             generation,
-            info: SessionInfo { session: generation, kind, label },
+            info: SessionInfo { session: generation, kind, label, checking: false },
             handle,
             files: Mutex::default(),
             closed: Arc::default(),
+            checking: AtomicBool::new(false),
             previews: Mutex::default(),
             reading: Mutex::default(),
             relocated: Mutex::default(),
@@ -193,7 +197,7 @@ impl Session {
     }
 
     pub fn info(&self) -> SessionInfo {
-        self.info.clone()
+        SessionInfo { checking: self.checking.load(Ordering::Relaxed), ..self.info.clone() }
     }
 
     pub fn source(&self) -> &(dyn Source + Send + Sync) {
@@ -294,6 +298,7 @@ impl Session {
     /// hand, and reads the list again from the index when something changed.
     pub fn start_check(self: &Arc<Session>, index_path: PathBuf, write_lock: Arc<Mutex<()>>, emit: Emit) {
         let session = self.clone();
+        self.checking.store(true, Ordering::Relaxed);
         thread::Builder::new()
             .name("photocoop-check".into())
             .spawn(move || {
@@ -321,6 +326,7 @@ impl Session {
                     }
                     Ok::<_, UiError>(changed)
                 })();
+                session.checking.store(false, Ordering::Relaxed);
                 send(match checked {
                     Ok(changed) => Event::ArchiveChecked { session: generation, changed, warning: None },
                     Err(err) => {

@@ -299,6 +299,9 @@ fn open_gallery(s: &Setup) -> (u64, Event) {
     assert_eq!(info.kind, "archive");
     let checked =
         s.events.wait(|e| matches!(e, Event::ArchiveChecked { session, .. } if *session == info.session));
+    // Opened again, as after a reload of the window: the same gallery, already checked.
+    let again = s.engine.open_archive().unwrap();
+    assert_eq!((again.session, again.checking), (info.session, false));
     (info.session, checked)
 }
 
