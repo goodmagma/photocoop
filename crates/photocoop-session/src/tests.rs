@@ -231,6 +231,100 @@ fn a_copy_waits_for_the_phone_and_can_be_cancelled() {
     assert_eq!(summary.copied, 1);
 }
 
+fn open_gallery(s: &Setup) -> (u64, Event) {
+    let info = s.engine.open_archive().unwrap();
+    assert_eq!(info.kind, "archive");
+    let checked =
+        s.events.wait(|e| matches!(e, Event::ArchiveChecked { session, .. } if *session == info.session));
+    (info.session, checked)
+}
+
+#[test]
+fn the_gallery_shows_the_archive_and_follows_the_copies() {
+    let s = setup();
+    assert_eq!(s.engine.open_archive().unwrap_err().code, "noArchive");
+    let root = s.dir.path().join("Foto");
+    s.engine.set_archive(&root).unwrap();
+    let (gallery, checked) = open_gallery(&s);
+    assert!(matches!(checked, Event::ArchiveChecked { changed: false, warning: None, .. }), "{checked:?}");
+    assert!(s.engine.items_of(gallery).unwrap().is_empty());
+
+    let source = phone();
+    open_mock(&s, source);
+    copy(&s, vec![0, 2], DestRequest::Archive { split_by_date: true });
+    // The gallery stays open meanwhile and is read again after the copy, before it ends.
+    assert_eq!(s.engine.open_archive().unwrap().session, gallery);
+    let items = s.engine.items_of(gallery).unwrap();
+    assert_eq!(names(&items), ["IMG-20261201-WA0001.jpg", "IMG_20261129_135259.jpg"]);
+    assert_eq!(items[1].folder, "2026/11");
+    assert_eq!(items[1].archived.as_deref(), Some("2026/11/IMG_20261129_135259.jpg"));
+    assert_eq!(items[0].origin, "whatsapp");
+
+    let id = items[1].id;
+    let details = s.engine.details(gallery, id).unwrap();
+    assert_eq!((details.taken, details.date_source), (items[1].taken, Some("filename")));
+    assert_eq!(s.engine.preview(gallery, id).unwrap().bytes.as_slice(), b"camera photo");
+    assert_eq!(
+        s.engine.file_path(gallery, id).unwrap(),
+        root.join("2026").join("11").join("IMG_20261129_135259.jpg")
+    );
+
+    // Another archive folder closes the gallery.
+    s.engine.set_archive(&s.dir.path().join("Altro")).unwrap();
+    assert_eq!(s.engine.items_of(gallery).unwrap_err().code, "noSession");
+    let (other, _) = open_gallery(&s);
+    assert_ne!(other, gallery);
+}
+
+#[test]
+fn the_gallery_finds_files_changed_by_hand_and_their_places() {
+    let s = setup();
+    let root = s.dir.path().join("Foto");
+    s.engine.set_archive(&root).unwrap();
+    // Recorded with a place, as a copy would.
+    fs::create_dir_all(root.join("2026/11")).unwrap();
+    let kept = root.join("2026/11/IMG_20261127_201003.jpg");
+    fs::write(&kept, b"kept").unwrap();
+    let (hash, size) = photocoop_core::verified_copy::hash_file(&kept).unwrap();
+    let meta = photocoop_core::metadata::Metadata {
+        location: Some((43.77, 11.25)),
+        width: Some(4000),
+        height: Some(3000),
+        orientation: Some(6),
+        ..Default::default()
+    };
+    let index = Index::open(&s.dir.path().join("data/index.sqlite")).unwrap();
+    let archive_id = index.archive_id(&Archive::open(&root).unwrap().unwrap()).unwrap();
+    let photo = photocoop_core::index::NewPhoto {
+        rel_path: "2026/11/IMG_20261127_201003.jpg",
+        hash,
+        size,
+        kind: photocoop_core::scan::MediaKind::Photo,
+        origin: photocoop_core::scan::Origin::Camera,
+        taken: None,
+        meta: Some(&meta),
+    };
+    index.add_photo(archive_id, &photo, None).unwrap();
+    drop(index);
+    // Added by hand.
+    fs::write(root.join("Screenshot_20260101-101010.png"), b"png").unwrap();
+
+    let info = s.engine.open_archive().unwrap();
+    // At first, what the index knew.
+    assert_eq!(names(&s.engine.items_of(info.session).unwrap()), ["IMG_20261127_201003.jpg"]);
+    let checked = s.events.wait(|e| matches!(e, Event::ArchiveChecked { .. }));
+    assert!(matches!(checked, Event::ArchiveChecked { changed: true, warning: None, .. }), "{checked:?}");
+    let items = s.engine.items_of(info.session).unwrap();
+    assert_eq!(names(&items), ["Screenshot_20260101-101010.png", "IMG_20261127_201003.jpg"]);
+
+    let kept_id = items[1].id;
+    let places = s.engine.places(info.session).unwrap();
+    assert_eq!(places, [Place { id: kept_id, lat: 43.77, lon: 11.25 }]);
+    let details = s.engine.details(info.session, kept_id).unwrap();
+    // Turned a quarter: shown upright.
+    assert_eq!((details.width, details.height), (Some(3000), Some(4000)));
+}
+
 #[test]
 fn archive_folder_rules() {
     let s = setup();

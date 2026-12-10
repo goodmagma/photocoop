@@ -1,12 +1,13 @@
 //! The files of a source as the grid shows them.
 
+use photocoop_core::index::ArchivedPhoto;
 use photocoop_core::listing::Listed;
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
-    /// Position in the list, newest first.
+    /// Position in the list, newest first; in the archive, the file's id in the index.
     pub id: u32,
     pub name: String,
     /// The folder on the source, e.g. `DCIM/Camera`.
@@ -57,5 +58,25 @@ pub(crate) fn item(id: u32, listed: &Listed, archived: Option<String>) -> Item {
         date_source: listed.taken.as_ref().map(|t| t.source.as_str()),
         size: listed.entry.size,
         archived,
+    }
+}
+
+/// A file of the archive, as the index knows it.
+pub(crate) fn archived(p: &ArchivedPhoto) -> Item {
+    let path = &p.photo.rel_path;
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let taken = p.photo.taken.as_ref();
+    Item {
+        id: p.photo.id as u32,
+        name: name.to_string(),
+        folder: folder.to_string(),
+        kind: p.photo.kind.as_str(),
+        origin: p.photo.origin.as_str(),
+        sent: p.sent,
+        taken: taken.map(|t| t.local.seconds()),
+        has_time: taken.is_some_and(|t| t.has_time),
+        date_source: taken.map(|t| t.source.as_str()),
+        size: p.photo.size,
+        archived: Some(path.clone()),
     }
 }

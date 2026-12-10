@@ -1,5 +1,6 @@
 //! What the PhotoCoop app does, without its user interface: the settings, the phone connected
-//! over USB, the files of the chosen source with their thumbnails, and the copy. The Tauri
+//! over USB, the files of the chosen source with their thumbnails, the copy, and the archive
+//! shown as a gallery. The Tauri
 //! layer turns the methods of [`Engine`] into commands and its [`Event`]s into window events.
 
 mod copy;
@@ -29,7 +30,7 @@ pub use error::UiError;
 pub use items::Item;
 pub use phone::PhoneState;
 pub use photocoop_core::listing::PhoneOptions;
-pub use session::{Details, SessionInfo};
+pub use session::{Details, Place, SessionInfo};
 pub use settings::Settings;
 pub use thumbs::{Image, Respond};
 
@@ -67,9 +68,23 @@ pub enum Event {
         session: u64,
         error: UiError,
     },
-    /// The marks "already in the archive" changed (another archive folder was chosen).
+    /// The files changed: the marks "already in the archive" (another archive folder was
+    /// chosen), or the files of the gallery after a copy.
     ItemsChanged {
         session: u64,
+    },
+    /// The gallery is checking the archive folder for changes made by hand: `checked` files
+    /// so far.
+    ArchiveChecking {
+        session: u64,
+        checked: usize,
+    },
+    /// The check is over; when `changed`, the files must be asked for again. `warning`: the
+    /// check failed, the gallery shows what the index knew.
+    ArchiveChecked {
+        session: u64,
+        changed: bool,
+        warning: Option<UiError>,
     },
     /// Copying file `index` (from 0) of `total`: item `id` of the source.
     CopyFile {
@@ -123,6 +138,8 @@ struct Inner {
     settings: Mutex<Settings>,
     phone: Mutex<PhoneSlot>,
     session: Mutex<Option<Arc<Session>>>,
+    /// The archive as the gallery shows it, kept while a source is open.
+    gallery: Mutex<Option<Arc<Session>>>,
     generation: AtomicU64,
     thumbs: Thumbs,
     copy: Mutex<Option<Cancel>>,
@@ -144,6 +161,7 @@ impl Engine {
                 settings: Mutex::new(settings),
                 phone: Mutex::default(),
                 session: Mutex::default(),
+                gallery: Mutex::default(),
                 generation: AtomicU64::new(0),
                 thumbs: Thumbs::start(),
                 copy: Mutex::default(),
@@ -192,6 +210,9 @@ impl Engine {
         }
         let archive = Archive::open_or_create(path)?;
         self.update_settings(|s| s.archive = Some(path.to_path_buf()))?;
+        if let Some(old) = lock(&self.inner.gallery).take_if(|g| g.archive() != Some(&archive)) {
+            old.close();
+        }
         if let Ok(session) = self.session()
             && session.is_listed()
         {
@@ -229,9 +250,37 @@ impl Engine {
         Ok(self.open(Handle::Folder(Arc::new(folder)), PhoneOptions::default()))
     }
 
+    /// Opens the archive for the gallery: its files come from the index at once, and the
+    /// folder is checked in the background for changes made by hand. The gallery already open
+    /// is kept.
+    pub fn open_archive(&self) -> Result<SessionInfo, UiError> {
+        let root = self.settings().archive.ok_or_else(|| UiError::new("noArchive", "no archive folder"))?;
+        if !root.is_dir() {
+            return Err(UiError::new("archiveMissing", root.display().to_string()));
+        }
+        let archive = Archive::open_or_create(&root)?;
+        let mut gallery = lock(&self.inner.gallery);
+        if let Some(open) = gallery.as_ref().filter(|g| g.archive() == Some(&archive)) {
+            return Ok(open.info());
+        }
+        let folder = LocalSource::open(&root)?;
+        let session =
+            Arc::new(Session::new(self.next_generation(), Handle::Archive(Arc::new(folder), archive)));
+        session.load_gallery(&Index::open(&self.index_path())?)?;
+        session.start_check(self.index_path(), self.inner.write_lock.clone(), self.inner.emit.clone());
+        if let Some(old) = gallery.replace(session.clone()) {
+            old.close();
+        }
+        Ok(session.info())
+    }
+
+    fn next_generation(&self) -> u64 {
+        self.inner.generation.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
     fn open(&self, handle: Handle, options: PhoneOptions) -> SessionInfo {
         self.close_session();
-        let generation = self.inner.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let generation = self.next_generation();
         let session = Arc::new(Session::new(generation, handle));
         let archive = self.settings().archive.filter(|p| p.is_dir()).and_then(|root| {
             Some(ArchiveRef {
@@ -269,21 +318,38 @@ impl Engine {
         lock(&self.inner.session).clone().ok_or_else(|| UiError::new("noSession", "no source open"))
     }
 
+    /// The source or the gallery `generation`, if it is still open.
     fn session_of(&self, generation: u64) -> Result<Arc<Session>, UiError> {
-        let session = self.session()?;
-        if session.generation() != generation {
-            return Err(UiError::new("noSession", format!("source {generation} is closed")));
-        }
-        Ok(session)
+        [&self.inner.session, &self.inner.gallery]
+            .into_iter()
+            .find_map(|slot| lock(slot).clone().filter(|s| s.generation() == generation))
+            .ok_or_else(|| UiError::new("noSession", format!("source {generation} is closed")))
     }
 
     /// The files of the current source, once listed.
     pub fn items(&self) -> Result<Vec<Item>, UiError> {
-        let session = self.session()?;
+        self.items_of(self.session()?.generation())
+    }
+
+    /// The files of the source or the gallery `generation`, once listed.
+    pub fn items_of(&self, generation: u64) -> Result<Vec<Item>, UiError> {
+        let session = self.session_of(generation)?;
         if !session.is_listed() {
             return Err(UiError::new("busy", "the files are still being listed"));
         }
         Ok(session.items())
+    }
+
+    /// The files of the gallery `generation` that have a place, for the map.
+    pub fn places(&self, generation: u64) -> Result<Vec<Place>, UiError> {
+        Ok(self.session_of(generation)?.places())
+    }
+
+    /// Where file `id` is on this computer, for a folder or the gallery.
+    pub fn file_path(&self, generation: u64, id: u32) -> Result<PathBuf, UiError> {
+        self.session_of(generation)?
+            .local_path(id)
+            .ok_or_else(|| UiError::new("unsupported", "the file is not on this computer"))
     }
 
     /// Answers with the thumbnail of file `id` of source `generation`, or `None`.
@@ -401,6 +467,13 @@ fn copy_files(
     if let Dest::Archive { archive, index, .. } = dest {
         // Not fatal: the files were copied; the marks show up at the next listing.
         let _ = session.mark_archived(archive, index);
+        let gallery = lock(&inner.gallery).clone().filter(|g| g.archive() == Some(archive));
+        if let Some(gallery) = gallery
+            && summary.copied > 0
+            && gallery.load_gallery(index).is_ok()
+        {
+            emit(Event::ItemsChanged { session: gallery.generation() });
+        }
     }
     Ok(copy::summary(summary, dest.root()))
 }

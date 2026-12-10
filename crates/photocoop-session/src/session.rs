@@ -1,7 +1,7 @@
-//! One source opened by the user: its files, listed in the background, and what the grid and
-//! the preview read from it.
+//! One source opened by the user, or the archive shown in the gallery: its files, and what
+//! the grid and the viewer read from them.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use photocoop_core::archive::Archive;
 use photocoop_core::dating;
-use photocoop_core::index::Index;
+use photocoop_core::index::{ArchivedPhoto, Index};
 use photocoop_core::listing::{self, Listed, PhoneOptions};
 use photocoop_core::local::LocalSource;
 use photocoop_core::metadata::{self, Metadata};
@@ -43,6 +43,8 @@ const RELOCATE_EVERY: Duration = Duration::from_secs(10);
 pub(crate) enum Handle {
     Phone(Arc<MtpSource>),
     Folder(Arc<LocalSource>),
+    /// The archive, as the gallery shows it: its files come from the index.
+    Archive(Arc<LocalSource>, Archive),
     /// Any other source: the mock phone of the tests.
     #[cfg_attr(not(test), allow(dead_code))]
     Other(Arc<dyn Source + Send + Sync>),
@@ -53,7 +55,16 @@ impl Handle {
         match self {
             Handle::Phone(s) => s.as_ref(),
             Handle::Folder(s) => s.as_ref(),
+            Handle::Archive(s, _) => s.as_ref(),
             Handle::Other(s) => s.as_ref(),
+        }
+    }
+
+    /// The folder the files are in, for a folder or the archive.
+    fn local(&self) -> Option<&LocalSource> {
+        match self {
+            Handle::Folder(s) | Handle::Archive(s, _) => Some(s),
+            _ => None,
         }
     }
 }
@@ -64,13 +75,13 @@ impl Handle {
 pub struct SessionInfo {
     /// Changes with every source opened; part of the thumbnail addresses.
     pub session: u64,
-    /// `phone` or `folder`.
+    /// `phone`, `folder` or `archive`.
     pub kind: &'static str,
     /// The phone's name or the folder's path.
     pub label: String,
 }
 
-/// More about one file, read from the file itself.
+/// More about one file, read from the file itself or, in the archive, from the index.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Details {
@@ -81,6 +92,7 @@ pub struct Details {
     pub date_source: Option<&'static str>,
     pub make: Option<String>,
     pub model: Option<String>,
+    /// Size in pixels as shown, turned when the photo is.
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub latitude: Option<f64>,
@@ -88,11 +100,42 @@ pub struct Details {
     pub duration_ms: Option<u64>,
 }
 
+/// A file of the archive that has a place, for the map.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub id: u32,
+    pub lat: f64,
+    pub lon: f64,
+}
+
 #[derive(Default)]
 struct Files {
     items: Vec<Item>,
     entries: Vec<SourceEntry>,
+    /// In the archive: what the index knows of each file, in the same order.
+    known: Vec<Known>,
+    /// In the archive, ids are those of the index, so they stay the same when the list is
+    /// read again: where each one is. Elsewhere an id is the position.
+    positions: HashMap<u32, usize>,
     listed: bool,
+}
+
+struct Known {
+    details: Details,
+    /// The content hash, in hex.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    hash: String,
+}
+
+impl Files {
+    fn position(&self, id: u32) -> Option<usize> {
+        if self.positions.is_empty() {
+            Some(id as usize).filter(|&i| i < self.items.len())
+        } else {
+            self.positions.get(&id).copied()
+        }
+    }
 }
 
 pub(crate) struct Session {
@@ -125,6 +168,7 @@ impl Session {
         let (kind, label) = match &handle {
             Handle::Phone(s) => ("phone", s.label().to_string()),
             Handle::Folder(s) => ("folder", s.root().display().to_string()),
+            Handle::Archive(s, _) => ("archive", s.root().display().to_string()),
             Handle::Other(s) => ("phone", s.label().to_string()),
         };
         Session {
@@ -172,6 +216,14 @@ impl Session {
         }
     }
 
+    /// The archive shown, for the gallery.
+    pub fn archive(&self) -> Option<&Archive> {
+        match &self.handle {
+            Handle::Archive(_, archive) => Some(archive),
+            _ => None,
+        }
+    }
+
     pub fn items(&self) -> Vec<Item> {
         lock(&self.files).items.clone()
     }
@@ -180,16 +232,98 @@ impl Session {
         lock(&self.files).listed
     }
 
-    /// The source entries of `ids`, in that order; unknown ids are left out.
     /// The source files of `ids`, with their ids; unknown ids are left out.
     pub fn entries(&self, ids: &[u32]) -> Vec<(u32, SourceEntry)> {
         let files = lock(&self.files);
-        ids.iter().filter_map(|&id| Some((id, files.entries.get(id as usize)?.clone()))).collect()
+        ids.iter().filter_map(|&id| Some((id, files.entries.get(files.position(id)?)?.clone()))).collect()
     }
 
     fn entry(&self, id: u32) -> Option<(SourceEntry, &'static str)> {
         let files = lock(&self.files);
-        Some((files.entries.get(id as usize)?.clone(), files.items.get(id as usize)?.kind))
+        let i = files.position(id)?;
+        Some((files.entries.get(i)?.clone(), files.items.get(i)?.kind))
+    }
+
+    /// Where file `id` is on this computer, for a folder or the archive.
+    pub fn local_path(&self, id: u32) -> Option<PathBuf> {
+        let local = self.handle.local()?;
+        Some(local.root().join(photocoop_core::paths::local_relative_path(&self.entry(id)?.0.path)))
+    }
+
+    /// The files of the archive that have a place.
+    pub fn places(&self) -> Vec<Place> {
+        let files = lock(&self.files);
+        files
+            .items
+            .iter()
+            .zip(&files.known)
+            .filter_map(|(item, known)| {
+                let d = &known.details;
+                Some(Place { id: item.id, lat: d.latitude?, lon: d.longitude? })
+            })
+            .collect()
+    }
+
+    /// Reads the files of the archive from the index.
+    pub fn load_gallery(&self, index: &Index) -> Result<(), UiError> {
+        let archive = self.archive().ok_or_else(|| UiError::new("other", "not the archive"))?;
+        let photos = index.gallery(index.archive_id(archive)?)?;
+        let mut files = Files { listed: true, ..Files::default() };
+        for (i, p) in photos.iter().enumerate() {
+            let item = items::archived(p);
+            files.positions.insert(item.id, i);
+            files.items.push(item);
+            files.entries.push(SourceEntry {
+                path: p.photo.rel_path.clone(),
+                size: p.photo.size,
+                modified: None,
+                locator: None,
+            });
+            files.known.push(Known { details: archived_details(p), hash: p.photo.hash.to_hex().to_string() });
+        }
+        *lock(&self.files) = files;
+        Ok(())
+    }
+
+    /// Checks the archive folder in the background for files added, changed or removed by
+    /// hand, and reads the list again from the index when something changed.
+    pub fn start_check(self: &Arc<Session>, index_path: PathBuf, write_lock: Arc<Mutex<()>>, emit: Emit) {
+        let session = self.clone();
+        thread::Builder::new()
+            .name("photocoop-check".into())
+            .spawn(move || {
+                let send = |event: Event| {
+                    if !session.is_closed() {
+                        emit(event);
+                    }
+                };
+                let generation = session.generation;
+                let mut last = Instant::now() - PROGRESS_EVERY;
+                let checked = (|| {
+                    let archive =
+                        session.archive().ok_or_else(|| UiError::new("other", "not the archive"))?;
+                    let _writing = lock(&write_lock);
+                    let index = Index::open(&index_path)?;
+                    let report = index.rescan(archive, &mut |checked| {
+                        if last.elapsed() >= PROGRESS_EVERY {
+                            last = Instant::now();
+                            send(Event::ArchiveChecking { session: generation, checked });
+                        }
+                    })?;
+                    let changed = report.added + report.removed > 0;
+                    if changed {
+                        session.load_gallery(&index)?;
+                    }
+                    Ok::<_, UiError>(changed)
+                })();
+                send(match checked {
+                    Ok(changed) => Event::ArchiveChecked { session: generation, changed, warning: None },
+                    Err(err) => {
+                        Event::ArchiveChecked { session: generation, changed: false, warning: Some(err) }
+                    }
+                });
+            })
+            .expect("cannot start the archive check thread");
     }
 
     /// Looks the files up again on the source: their ids change when a phone reconnects.
@@ -298,6 +432,7 @@ impl Session {
                 result
             }
             Handle::Folder(folder) => listing::list_folder(folder.as_ref(), &mut visit),
+            Handle::Archive(..) => Err(SourceError::new(ErrorKind::Unsupported, "the archive is not listed")),
             Handle::Other(source) => listing::list_phone(source.as_ref(), &options, &mut visit),
         };
         if let Err(err) = result {
@@ -333,7 +468,7 @@ impl Session {
             .map(|(i, (l, archived))| items::item(i as u32, l, archived))
             .collect();
         let count = items.len();
-        *lock(&self.files) = Files { items, entries, listed: true };
+        *lock(&self.files) = Files { items, entries, listed: true, ..Files::default() };
         send(Event::ListingDone { session, count, warning });
     }
 
@@ -429,8 +564,14 @@ impl Session {
         Ok(bytes)
     }
 
-    /// Date, camera, size and place, read from the file.
+    /// Date, camera, size and place, read from the file or, in the archive, from the index.
     pub fn details(&self, id: u32) -> Result<Details, UiError> {
+        {
+            let files = lock(&self.files);
+            if let Some(known) = files.position(id).and_then(|i| files.known.get(i)) {
+                return Ok(known.details.clone());
+            }
+        }
         let (entry, kind) =
             self.entry(id).ok_or_else(|| UiError::new("notFound", format!("no file {id}")))?;
         let meta = if kind == MediaKind::Photo.as_str() {
@@ -440,11 +581,8 @@ impl Session {
             };
             metadata::read_bytes(bytes).ok()
         } else {
-            match &self.handle {
-                // A video from the phone would have to be read whole: not for a preview.
-                Handle::Folder(folder) => metadata::read(&folder.root().join(&entry.path)).ok(),
-                _ => None,
-            }
+            // A video from the phone would have to be read whole: not for a preview.
+            self.local_path(id).and_then(|path| metadata::read(&path).ok())
         };
         Ok(details(&entry, meta.as_ref(), self.source()))
     }
@@ -499,13 +637,37 @@ fn details(entry: &SourceEntry, meta: Option<&Metadata>, source: &dyn Source) ->
         offset: taken.as_ref().and_then(|t| t.offset),
         has_time: taken.as_ref().is_some_and(|t| t.has_time),
         date_source: taken.as_ref().map(|t| t.source.as_str()),
+        ..described(meta)
+    }
+}
+
+fn archived_details(p: &ArchivedPhoto) -> Details {
+    let taken = p.photo.taken.as_ref();
+    Details {
+        taken: taken.map(|t| t.local.seconds()),
+        offset: taken.and_then(|t| t.offset),
+        has_time: taken.is_some_and(|t| t.has_time),
+        date_source: taken.map(|t| t.source.as_str()),
+        ..described(Some(&p.meta))
+    }
+}
+
+/// The details found in the metadata, apart from the date.
+fn described(meta: Option<&Metadata>) -> Details {
+    let (mut width, mut height) = (meta.and_then(|m| m.width), meta.and_then(|m| m.height));
+    // Orientations 5 to 8 turn the photo a quarter.
+    if meta.and_then(|m| m.orientation).is_some_and(|o| (5..=8).contains(&o)) {
+        (width, height) = (height, width);
+    }
+    Details {
         make: meta.and_then(|m| m.make.clone()),
         model: meta.and_then(|m| m.model.clone()),
-        width: meta.and_then(|m| m.width),
-        height: meta.and_then(|m| m.height),
+        width,
+        height,
         latitude: meta.and_then(|m| m.location).map(|l| l.0),
         longitude: meta.and_then(|m| m.location).map(|l| l.1),
         duration_ms: meta.and_then(|m| m.duration_ms),
+        ..Details::default()
     }
 }
 
