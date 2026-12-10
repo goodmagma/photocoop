@@ -29,7 +29,7 @@ pub struct MtpArgs {
 }
 
 #[derive(Args)]
-struct ConnArgs {
+pub struct ConnArgs {
     /// Which device: its number in `photocoop mtp devices`, or part of its name. Needed only
     /// when several devices are connected.
     #[arg(long, short, global = true)]
@@ -106,6 +106,18 @@ enum MtpCommand {
         #[arg(long, default_value_t = 1024)]
         chunk_kb: usize,
     },
+    /// Read the thumbnails the phone keeps for the newest files under PATH, and time them.
+    Thumbs {
+        /// Folder path from the storage root.
+        #[arg(default_value = "DCIM/Camera")]
+        path: String,
+        /// How many files, newest first.
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+        /// Save the thumbnails in this folder, to look at them.
+        #[arg(long)]
+        save: Option<PathBuf>,
+    },
 }
 
 pub fn run(args: MtpArgs) -> Result<()> {
@@ -136,6 +148,7 @@ pub fn run(args: MtpArgs) -> Result<()> {
             };
             pull(&source, &path, &dest, &options)
         }
+        MtpCommand::Thumbs { path, limit, save } => thumbs(&open(conn, None)?, &path, limit, save.as_deref()),
     }
 }
 
@@ -215,7 +228,7 @@ fn select_device(conn: &ConnArgs) -> Result<DeviceInfo> {
     pick.context("no device matches --device; see `photocoop mtp devices`")
 }
 
-fn open(conn: &ConnArgs, chunk_size: Option<usize>) -> Result<MtpSource> {
+pub fn open(conn: &ConnArgs, chunk_size: Option<usize>) -> Result<MtpSource> {
     let device = select_device(conn)?;
     let start = Instant::now();
     let source = MtpSource::open(&device.pnp_id, options(conn, chunk_size))
@@ -419,6 +432,101 @@ fn list_all(source: &MtpSource, path: &str, rules: &ScanRules) -> Result<Vec<Sou
     let mut entries = Vec::new();
     source.walk(path, rules, &mut |e| entries.push(e))?;
     Ok(entries)
+}
+
+fn thumbs(source: &MtpSource, path: &str, limit: usize, save: Option<&Path>) -> Result<()> {
+    let start = Instant::now();
+    let mut entries = list_all(source, path, &ScanRules::default())?;
+    println!("{} file(s) listed in {}", entries.len(), fmt::secs(start.elapsed()));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.modified));
+    entries.truncate(limit);
+    if let Some(dir) = save {
+        fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    }
+
+    let mut times: BTreeMap<&str, Vec<Duration>> = BTreeMap::new();
+    let (mut bytes, mut not_jpeg) = (0usize, 0usize);
+    let mut sizes: BTreeMap<(u16, u16), usize> = BTreeMap::new();
+    let mut failures: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    let start = Instant::now();
+    for entry in &entries {
+        let kind = match media_kind(entry.name()) {
+            Some(MediaKind::Video) => "videos",
+            _ => "photos",
+        };
+        let t = Instant::now();
+        match source.thumbnail(entry) {
+            Ok(data) => {
+                times.entry(kind).or_default().push(t.elapsed());
+                bytes += data.len();
+                match jpeg_size(&data) {
+                    Some(size) => *sizes.entry(size).or_default() += 1,
+                    None => not_jpeg += 1,
+                }
+                if let Some(dir) = save {
+                    fs::write(dir.join(format!("{}.thumb.jpg", entry.name())), &data)?;
+                }
+            }
+            Err(e) => {
+                let slot = failures.entry(format!("{:?}", e.kind)).or_insert((0, e.to_string()));
+                slot.0 += 1;
+                if e.kind.is_transient() {
+                    bail!("the connection was lost: {e}{}", hint(&e));
+                }
+            }
+        }
+    }
+    let total = start.elapsed();
+    let ok: usize = times.values().map(Vec::len).sum();
+    println!(
+        "\n{ok} of {} thumbnail(s) in {} ({}), {} on average",
+        entries.len(),
+        fmt::secs(total),
+        fmt::rate(ok, total),
+        bytes.checked_div(ok).map_or("-".into(), |b| fmt::bytes(b as u64))
+    );
+    for (kind, list) in &mut times {
+        list.sort();
+        let ms = |d: Duration| format!("{} ms", d.as_millis());
+        println!(
+            "  {kind}: {}, median {}, slowest {}",
+            list.len(),
+            ms(list[list.len() / 2]),
+            ms(*list.last().unwrap_or(&Duration::ZERO))
+        );
+    }
+    for ((w, h), n) in &sizes {
+        println!("  {w}x{h}: {n}");
+    }
+    if not_jpeg > 0 {
+        println!("  not JPEG: {not_jpeg}");
+    }
+    for (kind, (n, example)) in &failures {
+        println!("  failed, {kind}: {n} (e.g. {example})");
+    }
+    Ok(())
+}
+
+/// Width and height of a JPEG, from its first frame header.
+fn jpeg_size(data: &[u8]) -> Option<(u16, u16)> {
+    if !data.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut i = 2;
+    while i + 9 < data.len() {
+        if data[i] != 0xFF {
+            return None;
+        }
+        let marker = data[i + 1];
+        let len = usize::from(u16::from_be_bytes([data[i + 2], data[i + 3]]));
+        if matches!(marker, 0xC0..=0xC3) {
+            let h = u16::from_be_bytes([data[i + 5], data[i + 6]]);
+            let w = u16::from_be_bytes([data[i + 7], data[i + 8]]);
+            return Some((w, h));
+        }
+        i += 2 + len;
+    }
+    None
 }
 
 /// Removes temporary files left by an interrupted run.

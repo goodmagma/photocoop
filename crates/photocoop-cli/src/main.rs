@@ -1,9 +1,13 @@
 //! `photocoop`: command-line tool for prototypes and debugging.
 //!
-//! M0 adds `photocoop mtp …`, to explore a phone over USB and measure how fast and how
-//! reliable MTP is. The phone is opened read-only: no command writes to it or deletes from it.
+//! - `photocoop mtp …` (M0): explore a phone over USB, measure how fast and reliable MTP is.
+//! - `photocoop import` (M1): the app's import, from the phone or a folder into the archive
+//!   or another folder. `photocoop rescan` rebuilds the index of an archive.
+//!
+//! The phone is opened read-only: no command writes to it or deletes from it.
 
 mod fmt;
+mod import;
 mod mtp;
 
 use clap::{Parser, Subcommand};
@@ -19,10 +23,16 @@ struct Cli {
 enum Command {
     /// Phones connected over USB (MTP). Read-only.
     Mtp(mtp::MtpArgs),
+    /// Copy photos from the phone (or a folder) into the archive or another folder.
+    Import(import::ImportArgs),
+    /// Bring the index in line with an archive folder.
+    Rescan(import::RescanArgs),
 }
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Mtp(args) => mtp::run(args),
+        Command::Import(args) => import::run(args),
+        Command::Rescan(args) => import::rescan(args),
     }
 }
