@@ -4,6 +4,11 @@
 //! also keeps files that must not be imported: hidden folders and files (thumbnail caches,
 //! photos in the trash, files still being written), folders marked with `.nomedia`, and
 //! WhatsApp statuses.
+//!
+//! WhatsApp needs two exceptions. Its `Private` folders hold the photos received while
+//! "media visibility" is off, most of them on many phones: they are imported despite their
+//! `.nomedia`. Its `Sent` folders hold recompressed copies of photos the user sent: they are
+//! left out unless asked for.
 
 /// Where a file comes from, for filtering in the gallery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -96,6 +101,8 @@ pub enum SkipReason {
     WhatsAppStatuses,
     /// A hidden folder (its name starts with a dot), e.g. `.thumbnails` or `.trashed`.
     Hidden,
+    /// A WhatsApp `Sent` folder: copies of photos the user sent, recompressed by WhatsApp.
+    WhatsAppSent,
 }
 
 /// The name of the marker file that hides a folder from Android galleries.
@@ -114,6 +121,10 @@ pub struct ScanRules {
     pub include_hidden: bool,
     /// List only photos and videos (see [`media_kind`]).
     pub media_only: bool,
+    /// Scan WhatsApp `Private` folders even though they contain a `.nomedia` file.
+    pub whatsapp_private: bool,
+    /// Scan WhatsApp `Sent` folders.
+    pub whatsapp_sent: bool,
 }
 
 impl Default for ScanRules {
@@ -123,6 +134,8 @@ impl Default for ScanRules {
             include_whatsapp_statuses: false,
             include_hidden: false,
             media_only: true,
+            whatsapp_private: true,
+            whatsapp_sent: false,
         }
     }
 }
@@ -135,7 +148,15 @@ impl ScanRules {
             include_whatsapp_statuses: true,
             include_hidden: true,
             media_only: false,
+            whatsapp_private: true,
+            whatsapp_sent: true,
         }
+    }
+
+    /// For a folder on the computer: the WhatsApp exceptions do not apply, so a folder named
+    /// `Sent` is scanned like any other.
+    pub fn folder() -> Self {
+        ScanRules { whatsapp_private: false, whatsapp_sent: true, ..ScanRules::default() }
     }
 
     /// Whether to skip the folder `name`, given whether it contains a `.nomedia` file.
@@ -145,6 +166,12 @@ impl ScanRules {
         }
         if name.starts_with('.') && !self.include_hidden {
             return Some(SkipReason::Hidden);
+        }
+        if name == "Sent" && !self.whatsapp_sent {
+            return Some(SkipReason::WhatsAppSent);
+        }
+        if name == "Private" && self.whatsapp_private {
+            return None;
         }
         if has_nomedia && !self.include_nomedia_dirs {
             return Some(SkipReason::NoMedia);
@@ -182,8 +209,7 @@ mod tests {
         let rules = ScanRules::default();
         assert_eq!(rules.skip_dir(".Statuses", false), Some(SkipReason::WhatsAppStatuses));
         assert_eq!(rules.skip_dir(".thumbnails", false), Some(SkipReason::Hidden));
-        assert_eq!(rules.skip_dir("Private", true), Some(SkipReason::NoMedia));
-        assert_eq!(rules.skip_dir("Sent", false), None);
+        assert_eq!(rules.skip_dir("Stickers", true), Some(SkipReason::NoMedia));
         assert_eq!(rules.skip_dir("Camera", false), None);
     }
 
@@ -195,6 +221,19 @@ mod tests {
         let hidden = ScanRules { include_hidden: true, ..ScanRules::default() };
         assert_eq!(hidden.skip_dir(".Statuses", false), Some(SkipReason::WhatsAppStatuses));
         assert_eq!(hidden.skip_dir(".thumbnails", false), None);
+    }
+
+    #[test]
+    fn whatsapp_private_is_in_and_sent_is_out() {
+        let rules = ScanRules::default();
+        assert_eq!(rules.skip_dir("Private", true), None);
+        assert_eq!(rules.skip_dir("Sent", true), Some(SkipReason::WhatsAppSent));
+        assert_eq!(rules.skip_dir("Sent", false), Some(SkipReason::WhatsAppSent));
+        let with_sent = ScanRules { whatsapp_sent: true, ..ScanRules::default() };
+        assert_eq!(with_sent.skip_dir("Sent", true), Some(SkipReason::NoMedia));
+        let folder = ScanRules::folder();
+        assert_eq!(folder.skip_dir("Sent", false), None);
+        assert_eq!(folder.skip_dir("Private", true), Some(SkipReason::NoMedia));
     }
 
     #[test]

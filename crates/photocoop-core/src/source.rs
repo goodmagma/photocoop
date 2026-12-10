@@ -4,6 +4,7 @@
 
 use std::fmt;
 use std::io::{self, Read};
+use std::time::Duration;
 
 use crate::scan::ScanRules;
 use crate::walk::WalkStats;
@@ -123,6 +124,15 @@ impl From<SourceError> for io::Error {
     }
 }
 
+/// How to read the [`SourceEntry::modified`] times of a source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    /// Real Unix time, e.g. a local file system.
+    Utc,
+    /// The device's local wall-clock time stored as if it were UTC, e.g. a phone over MTP.
+    WallClock,
+}
+
 /// A place files can be imported from.
 ///
 /// Implementations never modify the files they list. Deleting is a separate, explicit call that
@@ -146,6 +156,23 @@ pub trait Source {
     /// Opens a file for reading. Read errors carry a [`SourceError`] (see
     /// [`SourceError::from_io`]).
     fn open(&self, entry: &SourceEntry) -> Result<Box<dyn Read + Send + '_>, SourceError>;
+
+    /// How this source reports modification times.
+    fn clock(&self) -> Clock {
+        Clock::Utc
+    }
+
+    /// Waits up to `wait` for the source to be reachable again after a transient error.
+    /// Sources that cannot come back answer [`ErrorKind::Unsupported`].
+    fn reconnect(&self, _wait: Duration) -> Result<(), SourceError> {
+        Err(SourceError::new(ErrorKind::Unsupported, "this source cannot reconnect"))
+    }
+
+    /// Updates the [`SourceEntry::locator`] of `entries` after a reconnection, listing only
+    /// the folders that hold them. Entries that are gone get no locator.
+    fn refresh(&self, _entries: &mut [SourceEntry]) -> Result<(), SourceError> {
+        Ok(())
+    }
 
     /// Whether [`Source::delete`] is supported by this source as it was opened.
     fn can_delete(&self) -> bool {

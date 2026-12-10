@@ -197,18 +197,27 @@ mod tests {
             "Media/WhatsApp Images/IMG-20260806-WA0012.jpg",
             "Media/WhatsApp Images/Sent/.nomedia",
             "Media/WhatsApp Images/Sent/IMG-20260806-WA0013.jpg",
+            "Media/WhatsApp Images/Private/.nomedia",
+            "Media/WhatsApp Images/Private/IMG-20260806-WA0014.jpg",
+            "Media/Stickers/.nomedia",
+            "Media/Stickers/s.webp",
             "Media/.Statuses/abc.jpg",
             "Media/.trash/old.jpg",
             "Media/WhatsApp Images/.trashed-1-IMG.jpg",
             "Media/WhatsApp Images/notes.txt",
         ]);
         let (seen, stats) = tree.walk("Media", &ScanRules::default());
-        assert_eq!(seen, ["Media/WhatsApp Images/IMG-20260806-WA0012.jpg"]);
-        assert_eq!(stats.skipped_files, 2);
+        assert_eq!(
+            seen,
+            ["Media/WhatsApp Images/IMG-20260806-WA0012.jpg", "Media/WhatsApp Images/Private/IMG-20260806-WA0014.jpg"]
+        );
+        // `Private/.nomedia`, the file in the trash and `notes.txt`.
+        assert_eq!(stats.skipped_files, 3);
         let skipped: Vec<_> = stats.skipped_dirs.iter().map(|(p, r)| (p.as_str(), *r)).collect();
         assert!(skipped.contains(&("Media/.Statuses", SkipReason::WhatsAppStatuses)));
         assert!(skipped.contains(&("Media/.trash", SkipReason::Hidden)));
-        assert!(skipped.contains(&("Media/WhatsApp Images/Sent", SkipReason::NoMedia)));
+        assert!(skipped.contains(&("Media/WhatsApp Images/Sent", SkipReason::WhatsAppSent)));
+        assert!(skipped.contains(&("Media/Stickers", SkipReason::NoMedia)));
     }
 
     #[test]
