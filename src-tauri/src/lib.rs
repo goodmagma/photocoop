@@ -17,6 +17,51 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State, UriSchemeContext, UriSc
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+/// A phone in memory, made from a folder, for trying the app in development without a real
+/// one: `PHOTOCOOP_DEMO_PHONE=<folder>`, whose subfolders play the phone's (`DCIM/Camera`…).
+/// `PHOTOCOOP_DEMO_UNPLUG=<path in it>` pulls its cable while that file is being deleted, for
+/// a few seconds. Debug builds only.
+#[cfg(debug_assertions)]
+mod demo {
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use photocoop_core::mock::{Fault, MockSource};
+    use photocoop_core::{ErrorKind, platform};
+    use photocoop_session::Engine;
+
+    pub fn setup(engine: &Engine) {
+        let Some(dir) = std::env::var_os("PHOTOCOOP_DEMO_PHONE") else { return };
+        let phone = MockSource::new("demo:phone", "Telefono di prova");
+        add(&phone, Path::new(&dir), "");
+        if let Ok(path) = std::env::var("PHOTOCOOP_DEMO_UNPLUG") {
+            phone.add_fault(Fault::Delete { path, kind: ErrorKind::Disconnected });
+            phone.fail_reconnects(4);
+            phone.slow_reconnects(Duration::from_secs(1));
+        }
+        engine.use_demo_phone(Arc::new(phone));
+    }
+
+    fn add(phone: &MockSource, dir: &Path, prefix: &str) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                add(phone, &entry.path(), &path);
+            } else if let Ok(data) = std::fs::read(entry.path()) {
+                // Phones give their own wall-clock time.
+                let utc = meta.modified().ok().and_then(|m| m.duration_since(UNIX_EPOCH).ok());
+                let modified =
+                    utc.map(|d| d.as_secs() as i64).map(|s| s + i64::from(platform::local_offset_at(s)));
+                phone.add_file(&path, data, modified);
+            }
+        }
+    }
+}
+
 /// The window event that carries every [`photocoop_session::Event`].
 const EVENT: &str = "engine";
 
@@ -409,7 +454,10 @@ pub fn run() {
             let emit = Arc::new(move |event| {
                 let _ = handle.emit(EVENT, event);
             });
-            app.manage(Engine::new(data_dir(app.handle()), cache_dir(app.handle()), emit));
+            let engine = Engine::new(data_dir(app.handle()), cache_dir(app.handle()), emit);
+            #[cfg(debug_assertions)]
+            demo::setup(&engine);
+            app.manage(engine);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

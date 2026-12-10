@@ -52,8 +52,7 @@ pub(crate) enum Handle {
     Folder(Arc<LocalSource>),
     /// The archive, as the gallery shows it: its files come from the index.
     Archive(Arc<LocalSource>, Archive),
-    /// Any other source: the mock phone of the tests.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Any other source, as a phone: the mock phone of the tests and of the demo.
     Other(Arc<dyn Source + Send + Sync>),
 }
 

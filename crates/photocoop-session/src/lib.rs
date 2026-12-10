@@ -25,6 +25,7 @@ use photocoop_core::archive::Archive;
 use photocoop_core::import::{self, Cancel, ImportOptions};
 use photocoop_core::index::Index;
 use photocoop_core::local::LocalSource;
+use photocoop_core::mock::MockSource;
 use photocoop_core::platform;
 use photocoop_core::source::SourceEntry;
 use serde::Serialize;
@@ -182,6 +183,8 @@ struct Inner {
     write_lock: Arc<Mutex<()>>,
     /// The log of the last deletion.
     free_log: Mutex<Option<PathBuf>>,
+    /// A phone in memory used instead of the USB ones, to try the app.
+    demo_phone: Mutex<Option<Arc<MockSource>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -211,6 +214,7 @@ impl Engine {
                 copy: Mutex::default(),
                 write_lock: Arc::default(),
                 free_log: Mutex::default(),
+                demo_phone: Mutex::default(),
             }),
         }
     }
@@ -295,14 +299,29 @@ impl Engine {
     }
 
     pub fn phone_status(&self) -> PhoneState {
+        if let Some(demo) = lock(&self.inner.demo_phone).as_ref() {
+            return PhoneState::Ready { label: photocoop_core::Source::label(demo.as_ref()).to_string() };
+        }
         lock(&self.inner.phone).check()
     }
 
     /// Opens the phone found by [`Engine::phone_status`] and starts listing its files.
     pub fn open_phone(&self, options: PhoneOptions) -> Result<SessionInfo, UiError> {
-        let phone = lock(&self.inner.phone).source().ok_or_else(|| UiError::new("noPhone", "no phone"))?;
+        let demo = lock(&self.inner.demo_phone).clone();
+        let handle = match demo {
+            Some(demo) => Handle::Other(demo),
+            None => Handle::Phone(
+                lock(&self.inner.phone).source().ok_or_else(|| UiError::new("noPhone", "no phone"))?,
+            ),
+        };
         self.update_settings(|s| s.whatsapp = options.whatsapp)?;
-        Ok(self.open(Handle::Phone(phone), options))
+        Ok(self.open(handle, options))
+    }
+
+    /// Uses `phone` instead of the phones connected over USB: to try the app, or show it,
+    /// without touching a real phone.
+    pub fn use_demo_phone(&self, phone: Arc<MockSource>) {
+        *lock(&self.inner.demo_phone) = Some(phone);
     }
 
     /// Opens a folder of the computer and starts listing its files.

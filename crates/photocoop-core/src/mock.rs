@@ -55,8 +55,9 @@ struct State {
     connected: bool,
     /// Bumped at every reconnection: locators from before stop working.
     generation: u32,
-    /// Reconnection attempts that fail before one succeeds.
+    /// Reconnection attempts that fail before one succeeds, and how long each one takes.
     failing_reconnects: u32,
+    reconnect_delay: Duration,
     opened: Vec<String>,
     reconnects: u32,
     deleted: Vec<String>,
@@ -103,6 +104,12 @@ impl MockSource {
     /// The next `n` reconnection attempts fail.
     pub fn fail_reconnects(&self, n: u32) {
         self.state().failing_reconnects = n;
+    }
+
+    /// Each failing reconnection attempt waits `delay` (at most its own wait), like a phone
+    /// that is really gone: to show the waiting in a demo.
+    pub fn slow_reconnects(&self, delay: Duration) {
+        self.state().reconnect_delay = delay;
     }
 
     /// Pulls the cable now.
@@ -257,10 +264,13 @@ impl Source for MockSource {
         Clock::WallClock
     }
 
-    fn reconnect(&self, _wait: Duration) -> Result<(), SourceError> {
+    fn reconnect(&self, wait: Duration) -> Result<(), SourceError> {
         let mut state = self.state();
         if state.failing_reconnects > 0 {
             state.failing_reconnects -= 1;
+            let delay = state.reconnect_delay.min(wait);
+            drop(state);
+            std::thread::sleep(delay);
             return Err(SourceError::new(ErrorKind::Disconnected, "the mock phone is still unplugged"));
         }
         state.connected = true;
