@@ -26,12 +26,18 @@ mod wpd;
 #[cfg(not(windows))]
 mod unsupported;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(windows)]
 pub use source::{MtpSource, list_devices};
 #[cfg(not(windows))]
 pub use unsupported::{MtpSource, list_devices};
+
+/// Called while a folder is listed, with the number of files whose details were read so far
+/// and the number of files found in the folder. The first listing of a big folder can take
+/// minutes: this lets the user see that it moves.
+pub type ListProgress = Arc<dyn Fn(usize, usize) + Send + Sync>;
 
 /// A portable device as Windows lists it, before opening it.
 #[derive(Clone, Debug, PartialEq, Eq)]

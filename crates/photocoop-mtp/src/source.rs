@@ -12,12 +12,12 @@ use photocoop_core::{Clock, ErrorKind, Source, SourceEntry, SourceError};
 
 use crate::worker::Worker;
 use crate::wpd::{self, Com, Device};
-use crate::{DeviceDetails, DeviceInfo, ListedObject, MtpOptions, StorageInfo};
+use crate::{DeviceDetails, DeviceInfo, ListProgress, ListedObject, MtpOptions, StorageInfo};
 
 /// Object ids per properties request. Each request has its own timeout, so a folder with
 /// thousands of files does not need one huge timeout.
 const PER_OBJECT_BATCH: usize = 100;
-const BULK_BATCH: usize = 500;
+const BULK_BATCH: usize = 250;
 /// How often [`MtpSource::reconnect`] looks for the phone.
 const RECONNECT_POLL: Duration = Duration::from_secs(2);
 
@@ -41,6 +41,7 @@ pub struct MtpSource {
     details: DeviceDetails,
     options: MtpOptions,
     connection: Mutex<Connection>,
+    list_progress: Mutex<Option<ListProgress>>,
 }
 
 fn spawn_device(pnp_id: &str, options: &MtpOptions) -> Result<Arc<Worker<Device>>, SourceError> {
@@ -86,6 +87,7 @@ impl MtpSource {
             connection: Mutex::new(Connection { worker, pnp_id: pnp_id.to_string(), storage }),
             details,
             options,
+            list_progress: Mutex::new(None),
         })
     }
 
@@ -175,13 +177,28 @@ impl MtpSource {
         Err(last_err)
     }
 
-    /// The children of the object `parent_id`.
-    fn children(&self, parent_id: &str) -> Result<Vec<ListedObject>, SourceError> {
+    /// Sets the function told about the progress of each folder listing.
+    pub fn set_list_progress(&self, progress: Option<ListProgress>) {
+        *self.list_progress.lock().unwrap_or_else(|p| p.into_inner()) = progress;
+    }
+
+    fn report_list_progress(&self, done: usize, found: usize) {
+        let progress = self.list_progress.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let Some(progress) = progress {
+            progress(done, found);
+        }
+    }
+
+    /// The children of the object `parent_id`. `report` tells the progress function about it.
+    fn children(&self, parent_id: &str, report: bool) -> Result<Vec<ListedObject>, SourceError> {
         let worker = self.worker();
         let timeouts = self.options.timeouts;
         let mode = self.options.props;
         let parent = parent_id.to_string();
         let ids = worker.call(timeouts.list, "listing a folder", move |d| d.child_ids(&parent))?;
+        if report {
+            self.report_list_progress(0, ids.len());
+        }
         let batch = if self.details.bulk_properties && mode == crate::PropsMode::Bulk {
             BULK_BATCH
         } else {
@@ -196,6 +213,9 @@ impl MtpSource {
                     d.infos(&chunk, mode, timeouts.list)
                 })?;
             out.extend(infos);
+            if report {
+                self.report_list_progress(out.len(), ids.len());
+            }
         }
         Ok(out)
     }
@@ -206,7 +226,7 @@ impl MtpSource {
         let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
         for (i, part) in parts.iter().enumerate() {
             let is_last = i + 1 == parts.len();
-            let children = self.children(&id)?;
+            let children = self.children(&id, false)?;
             let fits = |c: &&ListedObject| if is_last { c.is_dir == want_dir } else { c.is_dir };
             let found = children
                 .iter()
@@ -230,7 +250,7 @@ impl MtpSource {
     /// Lists one folder (not recursive), with every object, hidden ones included.
     pub fn list(&self, path: &str) -> Result<Vec<ListedObject>, SourceError> {
         let id = self.resolve(path, true)?;
-        let mut children = self.children(&id)?;
+        let mut children = self.children(&id, true)?;
         children.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
         Ok(children)
     }
@@ -269,7 +289,7 @@ impl Source for MtpSource {
             rules,
             &mut |id: &String, _| {
                 Ok(self
-                    .children(id)?
+                    .children(id, true)?
                     .into_iter()
                     .map(|o| {
                         if o.is_dir {

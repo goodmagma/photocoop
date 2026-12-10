@@ -280,6 +280,9 @@ fn devices(conn: &ConnArgs) -> Result<()> {
 
 fn ls(source: &MtpSource, path: &str) -> Result<()> {
     let start = Instant::now();
+    source.set_list_progress(Some(std::sync::Arc::new(move |done, found| {
+        eprintln!("  {:>8}  details read: {done} of {found}", fmt::secs(start.elapsed()));
+    })));
     let items = source.list(path)?;
     let elapsed = start.elapsed();
     for o in &items {
