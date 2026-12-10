@@ -1,0 +1,340 @@
+//! [`MtpSource`]: one storage of a phone, as a [`Source`].
+
+use std::io::{self, Read};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use photocoop_core::scan::ScanRules;
+use photocoop_core::walk::{Node, WalkStats, walk_tree};
+use photocoop_core::{ErrorKind, Source, SourceEntry, SourceError};
+
+use crate::worker::Worker;
+use crate::wpd::{self, Com, Device};
+use crate::{DeviceDetails, DeviceInfo, ListedObject, MtpOptions, StorageInfo};
+
+/// Object ids per properties request. Each request has its own timeout, so a folder with
+/// thousands of files does not need one huge timeout.
+const PER_OBJECT_BATCH: usize = 100;
+const BULK_BATCH: usize = 500;
+/// How often [`MtpSource::reconnect`] looks for the phone.
+const RECONNECT_POLL: Duration = Duration::from_secs(2);
+
+/// Lists the portable devices connected now (phones, cameras, some music players).
+pub fn list_devices(timeout: Duration) -> Result<Vec<DeviceInfo>, SourceError> {
+    let worker = Worker::spawn("photocoop-wpd-list", timeout, Com::init)?;
+    worker.call(timeout, "listing devices", |_| wpd::list_devices())
+}
+
+/// The connection state that changes on reconnection.
+struct Connection {
+    worker: Arc<Worker<Device>>,
+    pnp_id: String,
+    storage: StorageInfo,
+}
+
+/// One storage of a phone connected over USB, opened read-only.
+pub struct MtpSource {
+    id: String,
+    label: String,
+    details: DeviceDetails,
+    options: MtpOptions,
+    connection: Mutex<Connection>,
+}
+
+fn spawn_device(pnp_id: &str, options: &MtpOptions) -> Result<Arc<Worker<Device>>, SourceError> {
+    let id = pnp_id.to_string();
+    Ok(Arc::new(Worker::spawn("photocoop-wpd", options.timeouts.connect, move || Device::open(&id))?))
+}
+
+fn choose_storage(storages: &[StorageInfo], wanted: Option<&str>) -> Result<StorageInfo, SourceError> {
+    if storages.is_empty() {
+        return Err(SourceError::new(
+            ErrorKind::AccessDenied,
+            "the phone shows no storage: unlock it and choose \"File transfer\" in the USB notification \
+             (or tap \"Allow\" on the access prompt)",
+        ));
+    }
+    let Some(wanted) = wanted else { return Ok(storages[0].clone()) };
+    let wanted = wanted.to_lowercase();
+    storages.iter().find(|s| s.description.to_lowercase().starts_with(&wanted)).cloned().ok_or_else(|| {
+        let names: Vec<_> = storages.iter().map(|s| s.description.as_str()).collect();
+        SourceError::new(
+            ErrorKind::NotFound,
+            format!("no storage matches \"{wanted}\"; the phone has: {}", names.join(", ")),
+        )
+    })
+}
+
+impl MtpSource {
+    /// Opens the device `pnp_id` (from [`list_devices`]) read-only and picks a storage.
+    pub fn open(pnp_id: &str, options: MtpOptions) -> Result<MtpSource, SourceError> {
+        let worker = spawn_device(pnp_id, &options)?;
+        let details = worker.call(options.timeouts.list, "reading the device properties", |d| d.details())?;
+        let storage = choose_storage(&details.storages, options.storage.as_deref())?;
+        let key = if details.serial.is_empty() { pnp_id } else { details.serial.as_str() };
+        let label = [details.manufacturer.as_str(), details.model.as_str()]
+            .iter()
+            .filter(|s| !s.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ");
+        Ok(MtpSource {
+            id: format!("mtp:{key}"),
+            label: if label.is_empty() { details.friendly_name.clone() } else { label },
+            connection: Mutex::new(Connection { worker, pnp_id: pnp_id.to_string(), storage }),
+            details,
+            options,
+        })
+    }
+
+    /// What the device said about itself when it was opened.
+    pub fn details(&self) -> &DeviceDetails {
+        &self.details
+    }
+
+    /// The storage in use.
+    pub fn storage(&self) -> StorageInfo {
+        self.connection().storage.clone()
+    }
+
+    fn connection(&self) -> MutexGuard<'_, Connection> {
+        self.connection.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn worker(&self) -> Arc<Worker<Device>> {
+        self.connection().worker.clone()
+    }
+
+    /// Waits up to `wait` for the same phone (same serial number) to be connected and
+    /// unlocked again, then uses the new connection. Object ids from before may no longer be
+    /// valid: walk again to refresh them.
+    pub fn reconnect(&self, wait: Duration) -> Result<(), SourceError> {
+        let deadline = Instant::now() + wait;
+        let old_pnp = self.connection().pnp_id.clone();
+        let old_storage = self.storage();
+        loop {
+            let err = match self.try_reconnect(&old_pnp, &old_storage) {
+                Ok(()) => return Ok(()),
+                Err(err) => err,
+            };
+            if Instant::now() + RECONNECT_POLL > deadline {
+                return Err(err);
+            }
+            thread::sleep(RECONNECT_POLL);
+        }
+    }
+
+    fn try_reconnect(&self, old_pnp: &str, old_storage: &StorageInfo) -> Result<(), SourceError> {
+        let mut devices = list_devices(self.options.timeouts.connect)?;
+        // The same PnP id first: it is the same phone on the same port.
+        devices.sort_by_key(|d| d.pnp_id != old_pnp);
+        let mut last_err = SourceError::new(ErrorKind::Disconnected, "the phone is not connected");
+        for device in devices {
+            let worker = match spawn_device(&device.pnp_id, &self.options) {
+                Ok(w) => w,
+                Err(e) => {
+                    last_err = e;
+                    continue;
+                }
+            };
+            let details =
+                match worker
+                    .call(self.options.timeouts.list, "reading the device properties", |d| d.details())
+                {
+                    Ok(d) => d,
+                    Err(e) => {
+                        last_err = e;
+                        continue;
+                    }
+                };
+            let same_phone = if self.details.serial.is_empty() {
+                device.pnp_id == old_pnp
+            } else {
+                details.serial == self.details.serial
+            };
+            if !same_phone {
+                continue;
+            }
+            let storage = details
+                .storages
+                .iter()
+                .find(|s| s.id == old_storage.id)
+                .or_else(|| details.storages.iter().find(|s| s.description == old_storage.description))
+                .cloned();
+            let Some(storage) = storage else {
+                last_err = choose_storage(&details.storages, Some(&old_storage.description))
+                    .err()
+                    .unwrap_or(last_err);
+                continue;
+            };
+            *self.connection() = Connection { worker, pnp_id: device.pnp_id, storage };
+            return Ok(());
+        }
+        Err(last_err)
+    }
+
+    /// The children of the object `parent_id`.
+    fn children(&self, parent_id: &str) -> Result<Vec<ListedObject>, SourceError> {
+        let worker = self.worker();
+        let timeouts = self.options.timeouts;
+        let mode = self.options.props;
+        let parent = parent_id.to_string();
+        let ids = worker.call(timeouts.list, "listing a folder", move |d| d.child_ids(&parent))?;
+        let batch = if self.details.bulk_properties && mode == crate::PropsMode::Bulk {
+            BULK_BATCH
+        } else {
+            PER_OBJECT_BATCH
+        };
+        let mut out = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(batch) {
+            let chunk = chunk.to_vec();
+            // The bulk request has its own timeout inside; leave it room to report it first.
+            let infos =
+                worker.call(timeouts.list + Duration::from_secs(5), "reading file properties", move |d| {
+                    d.infos(&chunk, mode, timeouts.list)
+                })?;
+            out.extend(infos);
+        }
+        Ok(out)
+    }
+
+    /// Finds the object id of a path relative to the storage root.
+    fn resolve(&self, path: &str, want_dir: bool) -> Result<String, SourceError> {
+        let mut id = self.storage().id;
+        let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+        for (i, part) in parts.iter().enumerate() {
+            let is_last = i + 1 == parts.len();
+            let children = self.children(&id)?;
+            let fits = |c: &&ListedObject| if is_last { c.is_dir == want_dir } else { c.is_dir };
+            let found = children
+                .iter()
+                .filter(fits)
+                .find(|c| c.name == *part)
+                .or_else(|| children.iter().filter(fits).find(|c| c.name.eq_ignore_ascii_case(part)));
+            id = match found {
+                Some(c) => c.id.clone(),
+                None => {
+                    let so_far = parts[..=i].join("/");
+                    return Err(SourceError::new(
+                        ErrorKind::NotFound,
+                        format!("\"{so_far}\" not found on the phone"),
+                    ));
+                }
+            };
+        }
+        Ok(id)
+    }
+
+    /// Lists one folder (not recursive), with every object, hidden ones included.
+    pub fn list(&self, path: &str) -> Result<Vec<ListedObject>, SourceError> {
+        let id = self.resolve(path, true)?;
+        let mut children = self.children(&id)?;
+        children.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
+        Ok(children)
+    }
+}
+
+impl Source for MtpSource {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn label(&self) -> &str {
+        &self.label
+    }
+
+    fn walk(
+        &self,
+        root: &str,
+        rules: &ScanRules,
+        visit: &mut dyn FnMut(SourceEntry),
+    ) -> Result<WalkStats, SourceError> {
+        let root = root.trim_matches('/');
+        let root_id = self.resolve(root, true)?;
+        walk_tree(
+            root,
+            root_id,
+            rules,
+            &mut |id: &String, _| {
+                Ok(self
+                    .children(id)?
+                    .into_iter()
+                    .map(|o| {
+                        if o.is_dir {
+                            Node::Dir { name: o.name, handle: o.id }
+                        } else {
+                            Node::File { name: o.name, size: o.size, modified: o.modified, handle: o.id }
+                        }
+                    })
+                    .collect())
+            },
+            &|id| Some(id.clone()),
+            visit,
+        )
+    }
+
+    fn open(&self, entry: &SourceEntry) -> Result<Box<dyn Read + Send + '_>, SourceError> {
+        let object_id = match &entry.locator {
+            Some(id) => id.clone(),
+            None => self.resolve(&entry.path, false)?,
+        };
+        let worker = self.worker();
+        let (handle, optimal) =
+            worker.call(self.options.timeouts.read, "opening a file", move |d| d.open_stream(&object_id))?;
+        // Read whole multiples of the driver's buffer.
+        let optimal = (optimal as usize).max(64 * 1024);
+        let chunk = self.options.chunk_size.max(optimal).div_ceil(optimal) * optimal;
+        Ok(Box::new(MtpReader {
+            worker,
+            handle,
+            chunk,
+            timeout: self.options.timeouts.read,
+            buf: Vec::new(),
+            pos: 0,
+            eof: false,
+        }))
+    }
+}
+
+/// A file being read from the phone, one chunk per worker call.
+struct MtpReader {
+    worker: Arc<Worker<Device>>,
+    handle: u64,
+    chunk: usize,
+    timeout: Duration,
+    buf: Vec<u8>,
+    pos: usize,
+    eof: bool,
+}
+
+impl Read for MtpReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.pos >= self.buf.len() {
+            if self.eof {
+                return Ok(0);
+            }
+            let (handle, chunk) = (self.handle, self.chunk);
+            let data =
+                self.worker.call(self.timeout, "reading from the phone", move |d| d.read(handle, chunk))?;
+            // `Device::read` returns less than asked only at the end of the file.
+            self.eof = data.len() < chunk;
+            self.buf = data;
+            self.pos = 0;
+            if self.buf.is_empty() {
+                return Ok(0);
+            }
+        }
+        let n = out.len().min(self.buf.len() - self.pos);
+        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
+    }
+}
+
+impl Drop for MtpReader {
+    fn drop(&mut self) {
+        let handle = self.handle;
+        self.worker.post(move |d| d.close_stream(handle));
+    }
+}
