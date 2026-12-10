@@ -1,5 +1,5 @@
 /** Small pieces shared by the screens. */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert } from "lucide-react";
 import { errorDetail, errorText } from "./api";
 import { t, type Key } from "./i18n";
@@ -49,11 +49,12 @@ export function ErrorBox(props: { error: unknown; title?: string; children?: Rea
 export function useToast(): [ReactNode, (text: string) => void] {
   const [text, setText] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const show = (value: string) => {
+  // The same function at every render: callers list it among the dependencies of effects.
+  const show = useCallback((value: string) => {
     window.clearTimeout(timer.current);
     setText(value);
     timer.current = window.setTimeout(() => setText(null), 4000);
-  };
+  }, []);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   return [
     text ? (

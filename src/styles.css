@@ -284,13 +284,13 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ov-info.vw { width: 320px; border-radius: 0; max-height: none; overflow: auto; padding: 22px 20px; }
 .ov-info.vw .actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ov-info code { word-break: break-all; }
-.minimap { position: relative; height: 150px; margin: 0 0 14px; border-radius: 10px; overflow: hidden; cursor: pointer; border: 1px solid var(--border); background: #aad3df; }
+.minimap { position: relative; isolation: isolate; height: 150px; margin: 0 0 14px; border-radius: 10px; overflow: hidden; cursor: pointer; border: 1px solid var(--border); background: #aad3df; }
 .map-host { position: absolute; inset: 0; background: #aad3df; }
 .mm-catch { position: absolute; inset: 0; z-index: 1000; }
 .mm-pin { color: var(--accent); filter: drop-shadow(0 1px 1px rgb(0 0 0 / 40%)); }
 .osm { position: absolute; right: 0; bottom: 0; z-index: 1001; padding: 0 6px; font-size: 10px; color: #333; background: rgb(255 255 255 / 80%); }
 .mapscreen { flex: 1; min-height: 0; display: flex; }
-.map { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #aad3df; }
+.map { position: relative; isolation: isolate; flex: 1; min-width: 0; overflow: hidden; background: #aad3df; }
 .pin { position: relative; width: 52px; height: 52px; border-radius: 10px; border: 3px solid #fff; background: #e6e0d4; box-shadow: 0 3px 10px rgb(0 0 0 / 35%); cursor: pointer; transition: transform 0.1s; }
 .pin:hover { transform: scale(1.08); }
 .pin img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; display: block; }
