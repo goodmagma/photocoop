@@ -10,7 +10,7 @@ the manual test on the real phone (Xiaomi POCO X6 Pro 5G) on 10 December
 | Test | Result |
 |---|---|
 | Phone found, "Trasferimento file" on | shown as connected within 2 s |
-| Listing, WhatsApp received included | 13,984 photos and videos; about 1 s when the phone had listed them already (a cold listing of `DCIM/Camera` takes about 2 minutes, see `docs/m1-report.md`) |
+| Listing, WhatsApp received included | 13,984 photos and videos; about 1 s when the phone had listed them already. Cold, right after plugging in, `DCIM/Camera` (6,057 files) took 124 s: the count after 8 s, then the details at about 50 files/s, shown as they come |
 | Grid by years, months, days; filters; zoom; pinned group header | works; a screen of thumbnails appears in about 3 s |
 | Click, shift-click, a whole group, "Solo da copiare" | works; the group checkbox shows "some" |
 | Preview of a camera photo | whole photo, with date, pixels, camera and place |
