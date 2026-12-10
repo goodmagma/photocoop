@@ -468,7 +468,7 @@ fn thumbs(source: &MtpSource, path: &str, limit: usize, save: Option<&Path>) -> 
                 }
             }
             Err(e) => {
-                let slot = failures.entry(format!("{:?}", e.kind)).or_insert((0, e.to_string()));
+                let slot = failures.entry(format!("{kind}, {:?}", e.kind)).or_insert((0, e.to_string()));
                 slot.0 += 1;
                 if e.kind.is_transient() {
                     bail!("the connection was lost: {e}{}", hint(&e));

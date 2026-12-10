@@ -159,6 +159,8 @@ pub struct Summary {
     pub already: usize,
     pub failed: Vec<(SourceEntry, FailReason, String)>,
     pub reconnections: u32,
+    /// Time spent waiting for the source and listing its folders again.
+    pub waited: Duration,
     /// Set when the import stopped before the end.
     pub stopped: Option<Stop>,
 }
@@ -174,7 +176,10 @@ pub enum Event<'a> {
     Done { index: usize, entry: &'a SourceEntry, result: &'a FileResult },
     /// The source went away: waiting for it.
     Waiting { error: &'a SourceError },
-    /// The source is back.
+    /// The source is back; listing again the folders of the files left. On a phone this can
+    /// take minutes for a big folder.
+    Relisting,
+    /// Copying again.
     Resumed,
 }
 
@@ -311,7 +316,10 @@ pub fn run(
             Ok(result) => result,
             Err(Failure::Transient(error)) if reconnects < RECONNECTS_PER_FILE => {
                 events(Event::Bytes { done: done_bytes, total: total_bytes });
-                match wait_for_source(source, &error, &mut entries[i..], options, cancel, events) {
+                let waiting = Instant::now();
+                let waited = wait_for_source(source, &error, &mut entries[i..], options, cancel, events);
+                summary.waited += waiting.elapsed();
+                match waited {
                     Ok(()) => {
                         summary.reconnections += 1;
                         reconnects += 1;
@@ -486,10 +494,14 @@ fn wait_for_source(
         if cancel.is_cancelled() {
             return Err(Stop::Cancelled);
         }
-        match source.reconnect(RECONNECT_STEP).and_then(|()| source.refresh(remaining)) {
+        match source.reconnect(RECONNECT_STEP) {
             Ok(()) => {
-                events(Event::Resumed);
-                return Ok(());
+                events(Event::Relisting);
+                // A failure here means the source went away again: wait for it again.
+                if source.refresh(remaining).is_ok() {
+                    events(Event::Resumed);
+                    return Ok(());
+                }
             }
             Err(err) if err.kind == ErrorKind::Unsupported => return Err(Stop::SourceGone(error.clone())),
             Err(_) => {}
@@ -744,6 +756,7 @@ mod tests {
             &Cancel::new(),
             &mut |e| match e {
                 Event::Waiting { error } => log.borrow_mut().push(format!("waiting {:?}", error.kind)),
+                Event::Relisting => log.borrow_mut().push("relisting".into()),
                 Event::Resumed => log.borrow_mut().push("resumed".into()),
                 Event::Done { entry, .. } => log.borrow_mut().push(entry.name().to_string()),
                 _ => {}
@@ -757,6 +770,7 @@ mod tests {
                 "IMG_20200101_000000.jpg",
                 "VID_20250102_101010.mp4",
                 "waiting Disconnected",
+                "relisting",
                 "resumed",
                 "big.jpg",
             ]

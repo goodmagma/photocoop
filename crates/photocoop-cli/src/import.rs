@@ -178,21 +178,23 @@ pub fn run(args: ImportArgs) -> Result<()> {
             _ => {}
         },
         Event::Waiting { error } => println!("  waiting for the phone: {error}"),
-        Event::Resumed => println!("  the phone is back, resuming"),
+        Event::Relisting => println!("  the phone is back, listing its folders again"),
+        Event::Resumed => println!("  resuming"),
         _ => {}
     })?;
 
     let elapsed = start.elapsed();
+    let copying = elapsed.saturating_sub(summary.waited);
     println!(
-        "\ncopied: {} ({}) in {}, {}",
+        "\ncopied: {} ({}) in {}, {} (waiting for the phone not counted)",
         summary.copied,
         fmt::bytes(summary.bytes_copied),
-        fmt::secs(elapsed),
-        fmt::speed(summary.bytes_copied, elapsed)
+        fmt::secs(copying),
+        fmt::speed(summary.bytes_copied, copying)
     );
     println!("already there: {}", summary.already);
     println!("failed: {}", summary.failed.len());
-    println!("reconnections: {}", summary.reconnections);
+    println!("reconnections: {} ({} waiting)", summary.reconnections, fmt::secs(summary.waited));
     if let Some(stop) = &summary.stopped {
         println!("STOPPED: {stop:?}");
     }
