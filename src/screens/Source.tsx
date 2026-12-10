@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, HardDrive, ShieldCheck, Smartphone } from "lucide-react";
+import { FolderOpen, HardDrive, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
 import { api, type ArchiveStatus, type PhoneState, type UiError } from "../api";
 import { bytes } from "../format";
 import { t } from "../i18n";
@@ -13,6 +13,8 @@ interface Props {
   whatsapp: { received: boolean; sent: boolean };
   setWhatsapp: (w: { received: boolean; sent: boolean }) => void;
   onPhone: () => Promise<UiError | null>;
+  /** Opens the phone to free space on it. */
+  onFree: () => Promise<UiError | null>;
   onFolder: () => Promise<UiError | null>;
   onArchive: () => Promise<boolean>;
 }
@@ -24,10 +26,10 @@ export function SourceScreen(props: Props) {
   const ready = phone?.state === "ready";
   const { received, sent } = props.whatsapp;
 
-  const open = async (card: "phone" | "folder") => {
+  const open = async (card: "phone" | "folder", free = false) => {
     setBusy(true);
     setError(null);
-    const failed = await (card === "phone" ? props.onPhone() : props.onFolder());
+    const failed = await (card === "folder" ? props.onFolder() : free ? props.onFree() : props.onPhone());
     setBusy(false);
     if (failed) setError({ card, error: failed });
   };
@@ -80,10 +82,16 @@ export function SourceScreen(props: Props) {
             )
           )}
           {error?.card === "phone" && <ErrorBox error={error.error} />}
-          <div className="actions">
+          <div className="actions stack">
             <button className="big" disabled={!ready || busy} onClick={() => open("phone")}>
               {t("source.goPhone")}
             </button>
+            {ready && props.archive?.state === "ready" && (
+              <button className="ghost small" disabled={busy} onClick={() => open("phone", true)}>
+                <Trash2 size={15} />
+                {t("source.free")}
+              </button>
+            )}
           </div>
         </section>
         <section className="card">

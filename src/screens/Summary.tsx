@@ -1,4 +1,4 @@
-import { Check, Pause } from "lucide-react";
+import { Check, Pause, Trash2 } from "lucide-react";
 import { api, errorText, type CopySummary } from "../api";
 import { items as itemsLabel } from "../format";
 import { num, t, type Key } from "../i18n";
@@ -12,9 +12,11 @@ interface Props {
   onBack: () => void;
   /** Shows the archive gallery, when there is one. */
   onArchive?: () => void;
+  /** Frees space on the phone the files were copied from. */
+  onFree?: () => void;
 }
 
-export function SummaryScreen({ summary, run, onResume, onBack, onArchive }: Props) {
+export function SummaryScreen({ summary, run, onResume, onBack, onArchive, onFree }: Props) {
   const stopped = summary.stopped !== null;
   const toArchive = run.dest.kind === "archive";
   const split = run.dest.kind === "archive" && run.dest.splitByDate;
@@ -91,6 +93,18 @@ export function SummaryScreen({ summary, run, onResume, onBack, onArchive }: Pro
           {t("summary.open")}
         </button>
       </div>
+      {onFree && toArchive && !stopped && safe > 0 && (
+        <section className="card free">
+          <Trash2 size={26} className="ic" />
+          <div>
+            <h2>{t("summary.freeTitle")}</h2>
+            <p className="muted">{t("summary.freeText")}</p>
+          </div>
+          <button className="secondary" onClick={onFree}>
+            {t("summary.free")}
+          </button>
+        </section>
+      )}
     </div>
   );
 }

@@ -10,6 +10,8 @@ import {
   type CopySummary,
   type DestRequest,
   type EngineEvent,
+  type FreeInfo,
+  type FreeRequest,
   type Item,
   type PlanInfo,
   type SessionInfo,
@@ -25,6 +27,7 @@ import { CopyDialog } from "./screens/CopyDialog";
 import { CopyScreen, type CopyRun } from "./screens/Copying";
 import { SummaryScreen } from "./screens/Summary";
 import { MapScreen } from "./screens/MapView";
+import { FreeScreen, NEW_RUN, type FreeRun } from "./screens/Free";
 import {
   AddToAlbumDialog,
   AlbumActions,
@@ -39,10 +42,21 @@ import {
 } from "./screens/Albums";
 
 /**
- * `archive`, `albums`, `album` and `map` show the archive; the others add photos to it.
- * `start` until the app knows whether there is an archive to show.
+ * `archive`, `albums`, `album` and `map` show the archive; the others add photos to it, and
+ * `free` frees space on the phone. `start` until the app knows whether there is an archive.
  */
-type Screen = "start" | "archive" | "albums" | "album" | "map" | "source" | "reading" | "grid" | "copy" | "summary";
+type Screen =
+  | "start"
+  | "archive"
+  | "albums"
+  | "album"
+  | "map"
+  | "source"
+  | "reading"
+  | "grid"
+  | "copy"
+  | "summary"
+  | "free";
 
 /** The dialogs about albums. */
 type AlbumDialog =
@@ -105,6 +119,15 @@ export function App() {
   const [albumDialog, setAlbumDialog] = useState<AlbumDialog | null>(null);
   /** Galleries whose check is over, even before they are known here. */
   const checked = useRef(new Set<number>());
+  // Freeing space on the phone: what stays on it, the deletion under way, where to go back.
+  const [freeRequest, setFreeRequest] = useState<FreeRequest>({ keepDays: 30, whatsapp: false });
+  const [freeRun, setFreeRun] = useState<FreeRun | null>(null);
+  const freeBack = useRef<Screen>("source");
+  /** Whether the phone open now was read with its WhatsApp files. */
+  const [listedWhatsapp, setListedWhatsapp] = useState(false);
+  /** Where the listing of the source leads once done. */
+  const afterReading = useRef<Screen>("grid");
+  const deleting = screen === "free" && freeRun !== null && !freeRun.report && !freeRun.error;
 
   // Listing events can arrive before `open_phone` answers: they wait here for their session.
   const sessionRef = useRef<number | null>(null);
@@ -226,13 +249,14 @@ export function App() {
         break;
       case "listingDone":
         if (e.warning) showToast(errorText(e.warning));
-        reloadItems(() => setScreen((s) => (s === "reading" ? "grid" : s)));
+        reloadItems(() => setScreen((s) => (s === "reading" ? afterReading.current : s)));
         break;
       case "listingFailed":
         setListing((l) => ({ ...l, error: e.error }));
         break;
       case "itemsChanged":
-        reloadItems(() => showToast(t("grid.marksChanged")));
+        // Files deleted to free space leave the list: nothing to tell.
+        reloadItems(() => screen !== "free" && showToast(t("grid.marksChanged")));
         break;
       case "copyFile":
         setCopy((c) => c && { ...c, index: e.index, files: e.total, currentId: e.id, currentName: e.name });
@@ -271,6 +295,24 @@ export function App() {
       case "copyFailed":
         setCopy((c) => c && { ...c, error: e.error });
         break;
+      case "freeFile":
+        setFreeRun((r) => r && { ...r, files: e.total, index: e.index, currentId: e.id, currentName: e.name });
+        break;
+      case "freeProgress":
+        setFreeRun((r) => r && { ...r, files: e.total, done: e.done, freed: e.freed });
+        break;
+      case "freeWaiting":
+        setFreeRun((r) => r && { ...r, waiting: e.error });
+        break;
+      case "freeResumed":
+        setFreeRun((r) => r && { ...r, waiting: null });
+        break;
+      case "freeDone":
+        setFreeRun((r) => r && { ...r, waiting: null, report: e.summary });
+        break;
+      case "freeFailed":
+        setFreeRun((r) => r && { ...r, error: e.error });
+        break;
     }
   };
   const handler = useRef(handle);
@@ -286,7 +328,8 @@ export function App() {
     };
   }, []);
 
-  const startReading = (info: SessionInfo) => {
+  const startReading = (info: SessionInfo, then: Screen = "grid") => {
+    afterReading.current = then;
     sessionRef.current = info.session;
     setSession(info);
     setListing(NO_LISTING);
@@ -331,10 +374,49 @@ export function App() {
   const openPhone = async (): Promise<UiError | null> => {
     try {
       startReading(await api.openPhone(whatsapp.received, whatsapp.received && whatsapp.sent));
+      setListedWhatsapp(whatsapp.received);
       return null;
     } catch (e) {
       return e as UiError;
     }
+  };
+
+  /** Reads the phone with its WhatsApp files, then shows what freeing space would delete. */
+  const openPhoneToFree = async (): Promise<UiError | null> => {
+    try {
+      const info = await api.openPhone(true, whatsapp.received && whatsapp.sent);
+      setListedWhatsapp(true);
+      setFreeRun(null);
+      freeBack.current = "source";
+      startReading(info, "free");
+      return null;
+    } catch (e) {
+      return e as UiError;
+    }
+  };
+
+  /** Frees space on the phone open now, from the end of a copy. */
+  const freeAfterCopy = () => {
+    setFreeRun(null);
+    freeBack.current = "summary";
+    setScreen("free");
+  };
+
+  const startFree = async (info: FreeInfo) => {
+    // Before asking: its first events may come before the answer.
+    setFreeRun(NEW_RUN(info.files));
+    try {
+      await api.startFree(freeRequest);
+    } catch (e) {
+      setFreeRun(null);
+      showToast(errorText(e));
+    }
+  };
+
+  const leaveFree = () => {
+    setFreeRun(null);
+    if (freeBack.current === "source") closeSource();
+    else setScreen(freeBack.current);
   };
 
   const openFolder = async (): Promise<UiError | null> => {
@@ -518,7 +600,7 @@ export function App() {
             </button>
           </nav>
         )}
-        {!home && gallery && screen !== "copy" && screen !== "start" && (
+        {!home && gallery && screen !== "copy" && screen !== "start" && !deleting && (
           <button className="ghost small" title={t("home.backTitle")} onClick={toArchive}>
             <ChevronLeft size={16} />
             {t("home.back")}
@@ -536,13 +618,19 @@ export function App() {
                 {t("common.change")}
               </button>
             )}
+            {screen === "free" && (
+              <>
+                <span className="crumb">/</span>
+                <span className="where">{t("free.crumb")}</span>
+              </>
+            )}
           </>
         )}
         <span className="spacer" />
         <button
           className="archive-chip"
           title={t("archive.chipTitle")}
-          disabled={screen === "copy" || screen === "reading"}
+          disabled={screen === "copy" || screen === "reading" || screen === "free"}
           onClick={pickArchive}
         >
           <HardDrive size={16} />
@@ -655,12 +743,13 @@ export function App() {
             whatsapp={whatsapp}
             setWhatsapp={setWhatsapp}
             onPhone={openPhone}
+            onFree={openPhoneToFree}
             onFolder={openFolder}
             onArchive={pickArchive}
           />
         )}
         {screen === "reading" && session && (
-          <ReadingScreen session={session} listing={listing} whatsapp={whatsapp.received} onCancel={() => closeSource()} />
+          <ReadingScreen session={session} listing={listing} whatsapp={listedWhatsapp} onCancel={() => closeSource()} />
         )}
         {screen === "grid" && session && (
           <GridScreen
@@ -693,6 +782,34 @@ export function App() {
             onResume={() => startCopy(copy.ids, copy.dest, { files: copy.files, bytes: copy.total, destination: copy.destination }).catch((e) => showToast(errorText(e)))}
             onBack={() => setScreen("grid")}
             onArchive={gallery ? toArchive : undefined}
+            onFree={session?.kind === "phone" ? freeAfterCopy : undefined}
+          />
+        )}
+        {screen === "free" && session && (
+          <FreeScreen
+            session={session}
+            items={items}
+            request={freeRequest}
+            setRequest={setFreeRequest}
+            whatsappListed={listedWhatsapp}
+            run={freeRun}
+            onStart={startFree}
+            onStop={() => {
+              setFreeRun((r) => r && { ...r, stopping: true });
+              api.cancelFree();
+            }}
+            onCopyFirst={() => {
+              setView((v) => ({ ...DEFAULT_VIEW, zoom: v.zoom, onlyNew: true }));
+              gridScrolled.current = 0;
+              setScreen("grid");
+            }}
+            onCancel={leaveFree}
+            onHome={() => {
+              setFreeRun(null);
+              if (gallery) toArchive();
+              else closeSource();
+            }}
+            onContinue={() => setFreeRun(null)}
           />
         )}
       </main>

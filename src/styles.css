@@ -355,3 +355,22 @@ button.map-off { position: absolute; left: 12px; bottom: 10px; z-index: 1000; }
 .space.no { color: var(--danger); }
 .marks-note { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6; }
 .dialog-back { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 30px; background: rgb(24 22 20 / 55%); }
+
+/* --- freeing space on the phone ---------------------------------------------------------- */
+.card .actions.stack { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.free-card { max-width: 620px; }
+.free-sum { display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; border-radius: 12px; background: var(--accent-soft); }
+.free-big { font-size: 34px; line-height: 1.1; color: #7a3f00; }
+.keep { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.keep select { font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); }
+.keep-list { color: var(--muted); font-size: 13px; }
+.keep-list ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.6; }
+.free-months summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+.free-months .wrap { max-height: 220px; overflow: auto; margin-top: 8px; }
+.free-months table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.free-months td { padding: 6px 4px; border-top: 1px solid var(--border); }
+.free-months td:nth-child(n+2) { text-align: right; color: var(--muted); }
+.stats li.warn-li { background: var(--warn-soft); border-color: #f0d58a; }
+.dialog .check { margin: 0 0 14px; }
+.dialog p { overflow-wrap: anywhere; }
+.free-log { max-width: 620px; overflow-wrap: anywhere; text-align: center; }

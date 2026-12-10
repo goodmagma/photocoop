@@ -162,6 +162,51 @@ export interface CopySummary {
   destination: string;
 }
 
+/** What stays on the phone when freeing space: the files of the last days, WhatsApp. */
+export interface FreeRequest {
+  /** 0 keeps none. */
+  keepDays: number;
+  whatsapp: boolean;
+}
+
+export interface FreeCount {
+  files: number;
+  bytes: number;
+}
+
+/** What freeing space would delete, and what stays on the phone. */
+export interface FreeInfo {
+  files: number;
+  bytes: number;
+  /** `2025-03`, or null for files without a date; oldest first. */
+  months: { month: string | null; files: number; bytes: number }[];
+  recent: FreeCount;
+  whatsapp: FreeCount;
+  notArchived: FreeCount;
+  archive: string;
+}
+
+export interface KeptFile {
+  name: string;
+  folder: string;
+  reason: "copyMissing" | "copyDamaged" | "changed" | "failed";
+  detail: string;
+}
+
+export interface FreeReport {
+  deleted: number;
+  bytes: number;
+  /** No longer on the phone. */
+  gone: number;
+  kept: KeptFile[];
+  /** Still to do when it stopped early. */
+  left: number;
+  stopped: UiError | null;
+  /** The text file listing what was deleted. */
+  log: string;
+  archive: string;
+}
+
 /** Mirrors `Event` in crates/photocoop-session/src/lib.rs. */
 export type EngineEvent =
   | {
@@ -184,7 +229,13 @@ export type EngineEvent =
   | { type: "copyRelisting" }
   | { type: "copyResumed" }
   | { type: "copyDone"; summary: CopySummary }
-  | { type: "copyFailed"; error: UiError };
+  | { type: "copyFailed"; error: UiError }
+  | { type: "freeFile"; index: number; total: number; id: number | null; name: string }
+  | { type: "freeProgress"; done: number; total: number; freed: number }
+  | { type: "freeWaiting"; error: UiError }
+  | { type: "freeResumed" }
+  | { type: "freeDone"; summary: FreeReport }
+  | { type: "freeFailed"; error: UiError };
 
 export const onEngine = (handler: (e: EngineEvent) => void): Promise<UnlistenFn> =>
   listen<EngineEvent>("engine", (e) => handler(e.payload));
@@ -221,6 +272,10 @@ export const api = {
   renameAlbum: (session: number, album: number, name: string) => invoke<void>("rename_album", { session, album, name }),
   deleteAlbum: (session: number, album: number) => invoke<AlbumRemoved>("delete_album", { session, album }),
   openAlbumFolder: (session: number, album: number) => invoke<void>("open_album_folder", { session, album }),
+  planFree: (request: FreeRequest) => invoke<FreeInfo>("plan_free", { request }),
+  startFree: (request: FreeRequest) => invoke<void>("start_free", { request }),
+  cancelFree: () => invoke<void>("cancel_free"),
+  openFreeLog: () => invoke<void>("open_free_log"),
 };
 
 const thumbBase = convertFileSrc("", "thumb");

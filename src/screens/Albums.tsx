@@ -210,7 +210,7 @@ function useDialogKeys(onClose: () => void) {
   }, []);
 }
 
-function Dialog(props: { wide?: boolean; onClose: () => void; children: ReactNode }) {
+export function Dialog(props: { wide?: boolean; onClose: () => void; children: ReactNode }) {
   useDialogKeys(props.onClose);
   return (
     <div className="dialog-back top" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
