@@ -7,9 +7,9 @@ a gallery by date, a detail view with the place on a map, and albums.
 The name comes from the chicken coop, the safe place where the hens come home. It also reads
 as *co-op*, which suits an open-source project.
 
-> **Status: early development.** Nothing here is ready for everyday use yet. The current
-> milestone (M0) is a command-line prototype that reads files from a phone over USB (MTP)
-> on Windows, to measure speed and stability.
+> **Status: early development.** Nothing here is ready for everyday use yet. The import
+> engine works and is tested (milestone M1), but only from the command line, on Windows. The
+> app comes with M2.
 
 ## Privacy and data safety
 
@@ -38,7 +38,7 @@ See [`docs/design.md`](docs/design.md) for the design and the milestones.
 
 ```
 crates/
-  photocoop-core/   pure logic: models, sources, verified copy (no Tauri)
+  photocoop-core/   pure logic: sources, dates and metadata, archive, index, import (no Tauri)
   photocoop-mtp/    MTP backend behind a common trait (Windows: WPD)
   photocoop-cli/    command-line tool for prototypes and debugging
 ```
@@ -52,16 +52,21 @@ cargo build --release
 cargo test
 ```
 
-The MTP prototype (Windows only):
+The command-line tool, for tests and debugging (phones: Windows only for now):
 
 ```sh
 photocoop mtp devices                       # phones connected over USB
 photocoop mtp scan                          # count files in the usual Android folders
 photocoop mtp ls DCIM/Camera                # list a folder
-photocoop mtp pull DCIM/Camera --dest D:\test --limit 50
+photocoop mtp thumbs DCIM/Camera            # time the phone's thumbnails
+photocoop import --archive D:\Photos --plan # what an import from the phone would copy
+photocoop import --archive D:\Photos        # copy into the archive, by year and month
+photocoop import --from E:\DCIM --to F:\Copy # copy a folder into another folder
+photocoop rescan D:\Photos                  # rebuild the index of an archive
 ```
 
-The phone is opened read-only: the prototype never writes to it or deletes from it.
+The phone is opened read-only: the tool never writes to it or deletes from it. The index of
+the archives is a SQLite file in the user profile (`%APPDATA%\PhotoCoop` on Windows).
 
 ## License
 

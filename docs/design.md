@@ -85,7 +85,10 @@ the app runs imports on worker threads.
 Android folders scanned by default (configurable): `DCIM/Camera`, `Pictures/Screenshots`,
 `DCIM/Screenshots`, WhatsApp media (`Android/media/com.whatsapp/WhatsApp/Media/`, the older
 `WhatsApp/Media/`, and WhatsApp Business `Android/media/com.whatsapp.w4b/WhatsApp Business/Media/`).
-`.Statuses` folders and folders containing `.nomedia` are skipped unless configured otherwise.
+`.Statuses` folders and folders containing `.nomedia` are skipped unless configured otherwise,
+with two WhatsApp exceptions: `Private` folders (photos received while "media visibility" is
+off, most of them on many phones) are scanned despite their `.nomedia`; `Sent` folders
+(recompressed copies of the photos sent) are left out unless the user asks for them.
 
 ## Metadata and dates
 
@@ -93,10 +96,15 @@ Android folders scanned by default (configurable): `DCIM/Camera`, `Pictures/Scre
   dimensions, orientation.
 - WhatsApp strips most EXIF: the date comes from the file name (`IMG-20260806-WA0012.jpg`).
   It is the date the file was received, not taken.
-- Other name patterns: `IMG_20260806_143012.jpg`, `PXL_20260806_143012345.jpg`,
-  `Screenshot_20260806-143012.png`.
-- Fallback order: EXIF, file name, video container metadata, file mtime.
-- Always store the date source (`exif`, `filename`, `video`, `mtime`) and the origin
+  It gives the day only: the time comes from the file's modification time when that falls on
+  the same day.
+- Other name patterns: `IMG_20260806_143012.jpg`, `20260806_143012.jpg` (Samsung),
+  `PXL_20260806_143012345.jpg` (Pixel, in UTC), `Screenshot_20260806-143012.png`,
+  `Screenshot_2026-08-06-14-30-12-345_app.jpg`, Unix milliseconds (`FB_IMG_1786026612000.jpg`).
+- Fallback order: EXIF, file name, video container metadata, file modification time.
+- Dates are kept as the local wall-clock time of the photo, with its UTC offset when known: the
+  year and month folder is where the photo was taken, not where the computer is.
+- Always store the date source (`exif`, `filename`, `video`, `modified`) and the origin
   (`camera`, `whatsapp`, `screenshot`, `other`).
 
 ## Import pipeline
@@ -118,9 +126,9 @@ Freeing space on the phone is a separate, explicit action. It lists the files to
 (only indexed and verified ones), checks again that each archived copy exists and has the
 right hash, and logs everything.
 
-## Index (draft)
+## Index
 
-The index is a SQLite file in the user profile, in the app data folder that Tauri provides
+The index is a SQLite file in the user profile, in the application data folder
 (Windows `%APPDATA%\PhotoCoop`, Linux `~/.local/share/photocoop`, macOS
 `~/Library/Application Support/PhotoCoop`), not inside the archive. So the archive can live on
 an external disk or a NAS without putting SQLite on a network share. A small marker file at
@@ -128,21 +136,28 @@ the archive root (`.photocoop-archive`, with the archive id) lets the app recogn
 when its drive letter or path changes. The index is a cache: it can be rebuilt by reading the
 archive again.
 
-- `media`: id, hash, archive_path, size, mime, kind, taken_at, tz_offset, date_source, origin,
-  gps_lat, gps_lon, camera, width, height, orientation, imported_at
-- `source_files`: source_id, source_path, size, mtime, media_id
-- `sources`: id, type, device id or path, label
-- `albums`, `album_media`
+- `archive`: one row per archive, by the id in its marker, with its last known path.
+- `photo`: every file of an archive: path relative to the archive root, BLAKE3 hash, size, kind,
+  origin, capture time (local, offset, source), dimensions, orientation, duration, GPS, camera.
+- `source_file`: the files of a source (a phone by serial number, a folder by path) already
+  archived: path, size, modification time and hash. A phone file with the same size and time
+  is "already in the archive" without reading it. It is joined to `photo` by hash, so rebuilding
+  `photo` from the folder keeps it valid.
+- Later: `album`, `album_photo`.
+
+Schema changes go through numbered migrations (`PRAGMA user_version`).
 
 ## Milestones
 
 - **M0**: MTP prototype on Windows (CLI): list the phone's files and copy some via WPD, to
   measure speed and stability. Results in `docs/m0-mtp-report.md`.
-- **M1**: core: local folder source, metadata and dates, SQLite index, import pipeline with
-  verification and de-duplication. Fully tested.
-- **M2**: Tauri app: gallery, viewer with details and mini map, global map.
-- **M3**: albums and filters.
-- **M4**: MTP import in the app with phone detection, and freeing space on the phone.
+- **M1**: core: local folder source, metadata and dates, SQLite index, import into the archive
+  or another folder with verification, de-duplication and resume. Tested with a mock phone and
+  on the real phone through `photocoop import`.
+- **M2**: Tauri app with the import flow of the mockup: choose the source (phone or folder),
+  photos grouped by period with thumbnails, selection, copy into the archive or another folder.
+- **M3**: gallery of the archive, viewer with details and mini map, global map.
+- **M4**: albums and filters, freeing space on the phone.
 - **M5**: Linux and macOS, signed binaries, release CI.
 
 ## Open questions
