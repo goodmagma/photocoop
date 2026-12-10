@@ -1,0 +1,18 @@
+[package]
+name = "photocoop-cli"
+description = "PhotoCoop command-line tool, for prototypes and debugging"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "photocoop"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+clap.workspace = true
+photocoop-core.workspace = true
+photocoop-mtp.workspace = true
