@@ -7,8 +7,8 @@
 <!--
   Clickable mockup of the app. Import flow (M2): choose a source, read the files, browse them
   grouped by period, select and copy. Archive (M3): gallery of the archive, viewer with details
-  and mini map, map of all the photos. Self-contained: no network, fake photos and a fake map,
-  accelerated timings.
+  and mini map, map of all the photos. Albums and filters, freeing space on the phone (M4).
+  Self-contained: no network, fake photos and a fake map, accelerated timings.
 -->
 <style>
 :root {
@@ -338,6 +338,36 @@ button.map-off { position: absolute; left: 12px; bottom: 10px; z-index: 3; }
 .map-intro { max-width: 520px; margin: auto 0; align-items: center; text-align: center; }
 .map-intro p { max-width: 420px; line-height: 1.5; }
 
+/* --- M4: albums, place filter, freeing space on the phone --------------------------------- */
+.chip .ic { margin: -2px 2px 0 -4px; }
+.tb-title { font-size: 18px; margin: 0 4px 0 0; }
+.archive-view .scroll.selecting .tile { cursor: pointer; }
+.album .mosaic-empty { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; place-items: center; background: #eee9df; color: #b9b2a5; }
+.empty-state { display: flex; flex-direction: column; align-items: center; padding: 50px 24px; }
+.done-icon.soft { background: var(--accent-soft); color: var(--accent); }
+.album-pick { max-height: 46vh; overflow: auto; margin: 4px -4px 10px; padding: 2px 4px; }
+.ab-cover { width: 44px; height: 44px; border-radius: 6px; flex: none; }
+.name-input { font: inherit; width: 100%; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); }
+.name-input:focus { outline: 2px solid #e9c48f; border-color: #e9c48f; }
+.err { color: var(--danger); margin: 0 0 10px !important; }
+.dialog .name-input + .err { margin-top: 8px !important; }
+.card .actions.stack { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+button.danger-text { color: var(--danger); }
+.free-card { max-width: 620px; }
+.free-sum { display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; border-radius: 12px; background: var(--accent-soft); }
+.free-big { font-size: 34px; line-height: 1.1; color: #7a3f00; }
+.keep { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.keep select { font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); }
+.keep-list { color: var(--muted); font-size: 13px; }
+.keep-list ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.6; }
+.free-months summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+.free-months .wrap { max-height: 220px; overflow: auto; margin-top: 8px; }
+.free-months table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.free-months td { padding: 6px 4px; border-top: 1px solid var(--border); }
+.free-months td:nth-child(n+2) { text-align: right; color: var(--muted); }
+.free-card .actions-row { justify-content: flex-end; }
+.stats li.warn-li { background: var(--warn-soft); border-color: #f0d58a; }
+
 @media (max-width: 760px) {
   .mapscreen, .overlay.viewer { flex-direction: column; }
   .map-side { width: auto; height: 42%; border-left: none; border-top: 1px solid var(--border); }
@@ -398,6 +428,8 @@ const PATHS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  album: '<rect x="3" y="7" width="14" height="13" rx="2"/><path d="M7 4h12a2 2 0 0 1 2 2v12"/><path d="M3 17l4-4 3 3 2-2 5 5"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
 };
 const icon = (n, s = 20) =>
   `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[n]}</svg>`;
@@ -485,7 +517,10 @@ const ITEMS = [];
 // Pretend the last import happened on 30 September 2026.
 const CUTOFF = new Date(2026, 9, 1);
 function resetCopied() {
-  for (const it of ITEMS) it.copied = it.date < CUTOFF;
+  for (const it of ITEMS) {
+    it.copied = it.date < CUTOFF;
+    it.gone = false; // deleted from the phone (M4): still in the archive
+  }
 }
 resetCopied();
 
@@ -520,6 +555,30 @@ const TOWNS = [
     }
   }
 })();
+
+// Albums (M4) are real folders, <archive>\Album\<name>. Their files are hard links to the files
+// of the months: no extra space, and the folder is readable without PhotoCoop. On disks without
+// hard links (exFAT, FAT, some NAS) they are copies.
+const ALBUMS = [];
+let albumSeq = 0;
+function makeAlbum(name, items) {
+  const a = { id: ++albumSeq, name, ids: new Set(items.map((i) => i.id)) };
+  ALBUMS.push(a);
+  return a;
+}
+function sampleAlbums() {
+  ALBUMS.length = 0;
+  const cam = ITEMS.filter((i) => i.origin === "camera" && i.date < CUTOFF);
+  const y25 = (i) => i.date.getFullYear() === 2025;
+  makeAlbum("Mare 2025", cam.filter((i) => y25(i) && i.date.getMonth() >= 5 && i.date.getMonth() <= 7 && i.x !== undefined && i.x < 420));
+  makeAlbum("Natale 2025", cam.filter((i) => y25(i) && i.date.getMonth() === 11 && i.date.getDate() >= 20));
+  makeAlbum("Gite a Siena", cam.filter((i) => i.x !== undefined && Math.abs(i.x - 660) < 20 && Math.abs(i.y - 420) < 20));
+}
+sampleAlbums();
+const albumItems = (a) => (a ? ITEMS.filter((i) => i.copied && a.ids.has(i.id)) : []);
+const albumsOf = (it) => ALBUMS.filter((a) => a.ids.has(it.id)).sort((a, b) => a.name.localeCompare(b.name, "it"));
+const curAlbum = () => ALBUMS.find((a) => a.id === S.album);
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // The fake map. Stroke widths do not grow with the zoom, as on a real map.
 function mapSvg(labels) {
@@ -589,6 +648,17 @@ const S = {
   vzoom: 1,
   vpos: 0, // video position, seconds
   vtimer: null,
+  place: "any", // gallery filter (M4): any | with | without
+  selecting: false, // the gallery is choosing photos, for an album
+  addTo: null, // album the photos chosen go to, when "Nuovo album" came first
+  album: null, // album shown
+  lastAlbum: null, // the album chosen last time, proposed first
+  albumDlg: null,
+  renaming: null,
+  removing: [],
+  linksOK: true, // the archive disk has hard links (NTFS)
+  free: null, // freeing space on the phone
+  badCopies: false, // pretend two copies in the archive are damaged
 };
 
 const later = (fn, ms) => S.timers.push(setTimeout(fn, ms));
@@ -629,13 +699,17 @@ function toast(msg) {
 
 function sourceItems() {
   if (S.source && S.source.kind === "folder") return ITEMS;
-  return ITEMS.filter((it) => it.origin !== "whatsapp" || (S.includeWA && (!it.sent || S.includeSent)));
+  return ITEMS.filter((it) => !it.gone && (it.origin !== "whatsapp" || (S.includeWA && (!it.sent || S.includeSent))));
 }
+
+const inGallery = () => S.screen === "archive" || S.screen === "album";
 
 function visibleItems() {
   const archive = S.screen === "archive";
+  if (S.screen === "album") return albumItems(curAlbum());
   return (archive ? archiveItems() : sourceItems()).filter((it) => {
     if (!archive && S.onlyNew && it.copied) return false;
+    if (archive && S.place !== "any" && (it.x !== undefined) !== (S.place === "with")) return false;
     switch (S.filter) {
       case "camera": return it.origin === "camera";
       case "video": return it.kind === "video";
@@ -650,7 +724,10 @@ function visibleItems() {
 
 const SCREENS = {
   archive: screenArchive,
+  albums: screenAlbums,
+  album: screenAlbum,
   map: screenMap,
+  free: screenFree,
   source: screenSource,
   reading: screenReading,
   grid: screenGrid,
@@ -674,38 +751,52 @@ function render() {
 function renderMockbar() {
   const screens = [["source", "1 Sorgente"], ["reading", "2 Lettura"], ["grid", "3 Foto"], ["copy", "4 Copia"], ["summary", "5 Fatto"]];
   const c = S.copy;
-  const cableOn = S.screen === "copy" && c && (c.phase === "copying" || c.phase === "lost");
-  const home = [["archive", "Galleria"], ["map", "Mappa"], ["viewer", "Visore"]];
+  const fr = S.screen === "free" && S.free;
+  const cableOn = (S.screen === "copy" && c && (c.phase === "copying" || c.phase === "lost")) || (fr && (fr.phase === "deleting" || fr.phase === "lost"));
+  const lost = (S.screen === "copy" && c && c.phase === "lost") || (fr && fr.phase === "lost");
+  const home = [["archive", "Galleria"], ["albums", "Album"], ["map", "Mappa"], ["viewer", "Visore"]];
   const btn = ([s, l]) => `<button data-scr="${s}" class="${S.screen === s ? "on" : ""}">${l}</button>`;
   $("#mockbar").innerHTML = `<b>MOCKUP</b><span class="mb-label">Archivio</span>${home.map(btn).join("")}
     <span class="mb-sep"></span><span class="mb-label">Aggiungi foto</span>${screens.map(btn).join("")}
+    <span class="mb-sep"></span><span class="mb-label">Telefono</span>${btn(["free", "Libera spazio"])}
     <span class="mb-sep"></span><span class="mb-label">Simula</span>
     <button data-sim="first">${S.archive ? "Primo avvio (nessun archivio)" : "Archivio già scelto"}</button>
     <button data-sim="phone">${S.phoneConnected ? "Scollega il telefono" : "Collega il telefono"}</button>
-    <button data-sim="cable" ${cableOn ? "" : "disabled"}>${c && c.phase === "lost" ? "Ricollega il cavo" : "Stacca il cavo durante la copia"}</button>
+    <button data-sim="cable" ${cableOn ? "" : "disabled"}>${lost ? "Ricollega il cavo" : fr ? "Stacca il cavo mentre cancella" : "Stacca il cavo durante la copia"}</button>
     <button data-sim="maps">Mappa: chiedi di nuovo</button>
+    <button data-sim="links">${S.linksOK ? "Archivio su disco exFAT (album con copie)" : "Archivio su disco NTFS"}</button>
+    <button data-sim="bad">${S.badCopies ? "Copie nell'archivio integre" : "Due copie rovinate nell'archivio"}</button>
     <span class="mb-sep"></span><span class="mb-label">Foto e mappa finte, tempi accelerati</span>`;
 }
 
 function renderTopbar() {
   const chip = `<button class="archive-chip" id="archive-chip" title="Cambia la cartella dell'archivio">${icon("disk", 16)}${S.archive ? `Archivio: ${S.archive}` : "Archivio non ancora scelto"}</button>`;
-  if (S.screen === "archive" || S.screen === "map") {
+  if (["archive", "albums", "album", "map"].includes(S.screen)) {
+    const tab = S.screen === "album" ? "albums" : S.screen;
     $("#topbar").innerHTML = `<div class="brand">${LOGO}<span>PhotoCoop</span></div>
       <nav class="tabs">
-        <button data-tab="archive" class="${S.screen === "archive" ? "on" : ""}">${icon("photos", 17)}Foto</button>
-        <button data-tab="map" class="${S.screen === "map" ? "on" : ""}">${icon("map", 17)}Mappa</button>
+        <button data-tab="archive" class="${tab === "archive" ? "on" : ""}">${icon("photos", 17)}Foto</button>
+        <button data-tab="albums" class="${tab === "albums" ? "on" : ""}">${icon("album", 17)}Album</button>
+        <button data-tab="map" class="${tab === "map" ? "on" : ""}">${icon("map", 17)}Mappa</button>
       </nav>
       <span class="spacer"></span>${chip}
       <button id="add-photos">${icon("plus", 17)}Aggiungi foto</button>`;
-    for (const b of $$("[data-tab]")) b.onclick = () => go(b.dataset.tab);
+    for (const b of $$("[data-tab]")) {
+      b.onclick = () => {
+        endSelecting();
+        go(b.dataset.tab);
+      };
+    }
     $("#add-photos").onclick = () => go("source");
   } else {
     const src = S.source && S.screen !== "source";
-    const back = S.archive && S.screen !== "copy";
+    const busy = S.screen === "free" && S.free && (S.free.phase === "deleting" || S.free.phase === "lost");
+    const back = S.archive && S.screen !== "copy" && !busy;
     $("#topbar").innerHTML = `<div class="brand">${LOGO}<span>PhotoCoop</span></div>
       ${back ? `<button class="ghost small" id="to-archive" title="Torna alla galleria dell'archivio">${icon("back", 16)}Archivio</button>` : ""}
       ${src ? `<span class="crumb">/</span><span class="where">${icon(S.source.kind === "phone" ? "phone" : "folder", 16)}${S.source.label}</span>` : ""}
       ${src && S.screen === "grid" ? `<button class="ghost small" id="change-src">Cambia</button>` : ""}
+      ${S.screen === "free" ? `<span class="crumb">/</span><span class="where">Libera spazio</span>` : ""}
       <span class="spacer"></span>${chip}`;
     const cs = $("#change-src");
     if (cs) cs.onclick = () => go("source");
@@ -721,7 +812,14 @@ function renderTopbar() {
 function resetView() {
   S.view = "months";
   S.filter = "all";
+  S.place = "any";
   S.onlyNew = false;
+  endSelecting();
+}
+
+function endSelecting() {
+  S.selecting = false;
+  S.addTo = null;
   S.selected.clear();
   S.lastIdx = null;
 }
@@ -750,7 +848,8 @@ function screenSource() {
                <li>Sblocca il telefono</li>
                <li>Tocca la notifica <b>USB</b> e scegli <b>Trasferimento file</b></li>
              </ol>`}
-        <div class="actions"><button class="big" id="go-phone" ${on ? "" : "disabled"}>Guarda le foto del telefono</button></div>
+        <div class="actions stack"><button class="big" id="go-phone" ${on ? "" : "disabled"}>Guarda le foto del telefono</button>
+          ${on && S.archive ? `<button class="ghost small" id="go-free">${icon("trash", 15)}Libera spazio sul telefono…</button>` : ""}</div>
       </section>
       <section class="card">
         <div class="icon">${icon("folder", 26)}</div>
@@ -771,6 +870,8 @@ function screenSource() {
     resetView();
     go("reading");
   };
+  const gf = $("#go-free");
+  if (gf) gf.onclick = openFree;
   $("#go-folder").onclick = () => {
     S.source = { kind: "folder", label: "E:\\DCIM (scheda SD)" };
     resetView();
@@ -863,8 +964,10 @@ function bindToolbar() {
   $(".toolbar").onclick = (e) => {
     const v = e.target.closest("[data-view]");
     const f = e.target.closest("[data-filter]");
+    const p = e.target.closest("[data-place]");
     if (v) S.view = v.dataset.view;
     else if (f) S.filter = f.dataset.filter;
+    else if (p) S.place = S.place === p.dataset.place ? "any" : p.dataset.place;
     else if (e.target.closest("[data-onlynew]")) S.onlyNew = !S.onlyNew;
     else return;
     S.lastIdx = null;
@@ -909,24 +1012,25 @@ function groupHtml(list, from, to) {
   const fresh = g.filter((i) => !i.copied).length;
   const meta = [photos ? `${NF.format(photos)} foto` : "", videos ? `${NF.format(videos)} video` : ""].filter(Boolean).join(" · ");
   const status = fresh ? `<span class="new">${NF.format(fresh)} da copiare</span>` : `<span class="ok">${icon("check", 14)} nell'archivio</span>`;
-  const arch = S.screen === "archive";
+  const arch = inGallery();
   return `<div class="group-h" data-year="${d.getFullYear()}">
       <h3>${title}</h3><span class="meta">${meta}${arch ? "" : ` · ${status}`}</span>
-      ${arch ? "" : `<label class="gsel"><input type="checkbox" data-from="${from}" data-to="${to}"> Seleziona</label>`}
+      ${arch && !S.selecting ? "" : `<label class="gsel"><input type="checkbox" data-from="${from}" data-to="${to}"> Seleziona</label>`}
     </div>
     <div class="grid">${g.map((it, n) => tileHtml(it, from + n)).join("")}</div>`;
 }
 
 function tileHtml(it, idx) {
-  const arch = S.screen === "archive"; // in the archive gallery a click opens the photo
+  const arch = inGallery(); // in the archive gallery a click opens the photo, unless choosing
+  const pick = !arch || S.selecting;
   const cls = ["tile", !arch && it.copied ? "copied" : "", S.selected.has(it.id) ? "selected" : ""].join(" ");
   const badges = [
     it.origin === "whatsapp" ? `<span class="badge wa" title="WhatsApp">${icon("chat", 12)}</span>` : "",
     !arch && it.copied ? `<span class="badge done" title="Già nell'archivio">${icon("check", 13)}</span>` : "",
   ].join("");
   return `<div class="${cls}" data-idx="${idx}" style="background:${it.bg}" title="${it.name}">
-    ${arch ? "" : `<span class="sel">${icon("check", 14)}</span>
-    <button class="tile-zoom" data-zoom title="Ingrandisci">${icon("expand", 14)}</button>`}
+    ${pick ? `<span class="sel">${icon("check", 14)}</span>
+    <button class="tile-zoom" data-zoom title="Ingrandisci">${icon("expand", 14)}</button>` : ""}
     ${it.kind === "video" ? `<span class="badge-vid">${icon("play", 12)}${fmtDur(it.dur)}</span>` : ""}
     ${badges ? `<span class="badges">${badges}</span>` : ""}
   </div>`;
@@ -947,7 +1051,7 @@ function yearsHtml(list) {
       return `<button class="year" data-year="${y}">
         <span class="mosaic">${pick.map((it) => `<span style="background:${it.bg}"></span>`).join("")}</span>
         <span class="ytitle">${y}</span>
-        <span class="meta">${itemsLabel(items.length)}${S.screen === "archive" ? "" : ` · ${fresh ? `<span class="new">${NF.format(fresh)} da copiare</span>` : "tutto nell'archivio"}`}</span>
+        <span class="meta">${itemsLabel(items.length)}${inGallery() ? "" : ` · ${fresh ? `<span class="new">${NF.format(fresh)} da copiare</span>` : "tutto nell'archivio"}`}</span>
       </button>`;
     })
     .join("")}</div>`;
@@ -962,7 +1066,7 @@ function onGridClick(e) {
     if (h) h.scrollIntoView({ block: "start" });
     return;
   }
-  if (S.screen === "archive") {
+  if (inGallery() && !S.selecting) {
     const t = e.target.closest(".tile");
     if (t) openViewer(S.list, +t.dataset.idx);
     return;
@@ -979,7 +1083,8 @@ function onGridClick(e) {
   const idx = +tile.dataset.idx;
   const it = S.list[idx];
   if (e.target.closest("[data-zoom]")) {
-    openPreview(idx);
+    if (inGallery()) openViewer(S.list, idx);
+    else openPreview(idx);
     return;
   }
   if (e.shiftKey && S.lastIdx !== null) {
@@ -1012,13 +1117,14 @@ function updateSelectionUI() {
     cb.checked = s === n;
     cb.indeterminate = s > 0 && s < n;
   }
-  scroll.classList.toggle("selecting", S.selected.size > 0);
+  scroll.classList.toggle("selecting", S.selected.size > 0 || (inGallery() && S.selecting));
   renderBottomBar();
 }
 
 function renderBottomBar() {
   const bb = $("#bottombar");
   if (!bb) return;
+  if (inGallery()) return renderGalleryBar(bb);
   if (S.selected.size) {
     const sel = ITEMS.filter((i) => S.selected.has(i.id));
     const inArchive = sel.filter((i) => i.copied).length;
@@ -1038,9 +1144,35 @@ function renderBottomBar() {
     : `<div class="bb-text"><span>${icon("check", 18)} Tutto quello che vedi è già nell'archivio.</span></div>`;
 }
 
+// In the gallery the bar shows only while choosing photos.
+function renderGalleryBar(bb) {
+  bb.hidden = !S.selecting;
+  if (!S.selecting) return (bb.innerHTML = "");
+  const n = S.selected.size;
+  const target = S.addTo && ALBUMS.find((a) => a.id === S.addTo);
+  const sel = ITEMS.filter((i) => S.selected.has(i.id));
+  bb.innerHTML = `<div class="bb-text"><span><b>${n ? `${NF.format(n)} ${n === 1 ? "selezionata" : "selezionate"}` : "Scegli le foto"}</b>${n ? ` · ${fmtBytes(sum(sel))}` : ""}</span>
+      <span class="bb-hint">${target ? `Per l'album «${esc(target.name)}» · ` : ""}Clicca sulle foto, o su Seleziona accanto a un mese</span></div>
+    <span class="spacer"></span>
+    <button class="ghost" data-act="done">Annulla</button>
+    ${S.screen === "album"
+      ? `<button data-act="remove" ${n ? "" : "disabled"}>Togli dall'album</button>`
+      : `<button data-act="to-album" ${n ? "" : "disabled"}>${icon("album", 16)}${target ? `Aggiungi a «${esc(target.name)}»` : "Aggiungi all'album…"}</button>`}`;
+}
+
 function onBottomClick(e) {
   const a = e.target.closest("[data-act]");
   if (!a) return;
+  const ids = [...S.selected];
+  if (a.dataset.act === "done") {
+    endSelecting();
+    return SCREENS[S.screen]();
+  }
+  if (a.dataset.act === "to-album") {
+    const target = S.addTo && ALBUMS.find((x) => x.id === S.addTo);
+    return target ? addToAlbum(target, ids, false) : openAlbumDialog(ids, false);
+  }
+  if (a.dataset.act === "remove") return openRemoveDialog(ids);
   if (a.dataset.act === "clear") {
     S.selected.clear();
     updateSelectionUI();
@@ -1217,7 +1349,7 @@ function screenSummary() {
   const open = $("#open");
   if (open) open.onclick = () => toast("Mockup: qui si apre la cartella in Esplora file");
   const free = $("#free");
-  if (free) free.onclick = () => openFreeDialog(safe);
+  if (free) free.onclick = openFree;
 }
 
 // --- M3: the archive gallery ---------------------------------------------------------------------
@@ -1243,14 +1375,25 @@ function screenArchive() {
   $("#main").innerHTML = `<div class="gridscreen archive-view">
     <div class="toolbar">
       <div class="seg" role="group" aria-label="Raggruppa per">${views.map(([v, l]) => `<button data-view="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</div>
-      <div class="chips">${filters.map(([f, l]) => `<button class="chip ${S.filter === f ? "on" : ""}" data-filter="${f}">${l}</button>`).join("")}</div>
+      <div class="chips">${filters.map(([f, l]) => `<button class="chip ${S.filter === f ? "on" : ""}" data-filter="${f}">${l}</button>`).join("")}
+        <span class="chip-sep"></span>
+        <button class="chip ${S.place === "with" ? "on" : ""}" data-place="with">${icon("pin", 14)}Con luogo</button>
+        <button class="chip ${S.place === "without" ? "on" : ""}" data-place="without">Senza luogo</button></div>
       <span class="spacer"></span>
+      ${S.selecting ? "" : `<button class="secondary small" id="select">Seleziona</button>`}
       <span class="astats">${S.checked ? "" : `<span class="checking" id="checking"><span class="spinner small"></span>Controllo l'archivio…</span>`}${itemsLabel(all.length)} · ${fmtBytes(sum(all))}</span>
       <label class="zoom" title="Dimensione delle anteprime">${icon("grid", 16)}<input type="range" id="zoom" min="90" max="240" step="10" value="${S.tile}"></label>
     </div>
     <div class="scroll" id="scroll" style="--tile:${S.tile}px"></div>
+    <div class="bottombar" id="bottombar" hidden></div>
   </div>`;
   bindToolbar();
+  $("#bottombar").onclick = onBottomClick;
+  const sb = $("#select");
+  if (sb) sb.onclick = () => {
+    S.selecting = true;
+    screenArchive();
+  };
   if (!S.checked) {
     later(() => {
       S.checked = true;
@@ -1462,11 +1605,13 @@ function renderViewer() {
         <dt>Pixel</dt><dd>${pixels(it)}</dd>
         <dt>Dimensione</dt><dd>${fmtBytes(it.size)}</dd>
         <dt>Da</dt><dd>${origin}</dd>
+        <dt>Album</dt><dd>${albumsOf(it).map((a) => `<a href="#" data-goalbum="${a.id}">${esc(a.name)}</a>`).join(", ") || `<span class="muted">nessuno</span>`}</dd>
       </dl>
       ${place}
       ${it.origin === "whatsapp" ? `<p class="muted small">WhatsApp non conserva la data dello scatto: questa è la data in cui ${it.sent ? "è stata inviata" : "è arrivata"}.</p>` : ""}
       <p class="muted small">Nell'archivio:<br><code>${rel}</code></p>
-      <div class="actions"><button class="secondary" data-reveal>${icon("folder", 16)}Mostra nella cartella</button></div>
+      <div class="actions"><button class="secondary" data-addalbum>${icon("album", 16)}Aggiungi all'album…</button>
+        <button class="secondary" data-reveal>${icon("folder", 16)}Mostra nella cartella</button></div>
     </aside>`;
   ov.hidden = false;
   if (video) return;
@@ -1570,21 +1715,6 @@ function renderPreview() {
     </aside>`;
   ov.hidden = false;
   S.overlay = "preview";
-}
-
-function openFreeDialog(n) {
-  const ov = $("#overlay");
-  ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
-    <h2>Cancellare ${itemsLabel(n)} dal telefono?</h2>
-    <p>Sono già nell'archivio sul computer e sono state ricontrollate una per una. Prima di cancellarle dal telefono, ricontrollo ancora che ogni copia sia integra.</p>
-    <p class="danger-text">Dal telefono non si potranno più recuperare: resteranno solo nell'archivio.</p>
-    <div class="actions-row end">
-      <button class="secondary" data-close>Annulla</button>
-      <button class="danger" id="confirm-del">${icon("trash", 16)}Cancella dal telefono</button>
-    </div>
-  </div>`;
-  ov.hidden = false;
-  S.overlay = "dialog";
 }
 
 // Copy dialog: shows where the files go before anything is copied.
@@ -1817,8 +1947,17 @@ $("#overlay").onclick = (e) => {
       return go("map");
     }
     if (e.target.closest("[data-reveal]")) toast("Mockup: qui si apre Esplora file con il file già selezionato");
+    if (e.target.closest("[data-addalbum]")) return openAlbumDialog([S.vlist[S.vidx].id], true);
+    const ga = e.target.closest("[data-goalbum]");
+    if (ga) {
+      e.preventDefault();
+      endSelecting();
+      S.album = +ga.dataset.goalbum;
+      return go("album");
+    }
     return;
   }
+  if (S.overlay === "album") return onAlbumDialogClick(e);
   if (S.overlay === "browse") {
     if (e.target === e.currentTarget || e.target.closest("[data-back]")) return backFromBrowser();
     if (e.target.closest(".tname")) return;
@@ -1856,10 +1995,10 @@ $("#overlay").onclick = (e) => {
     updateSelectionUI();
     return;
   }
-  if (e.target.closest("#confirm-del")) {
-    closeOverlay();
-    toast("Mockup: qui il programma cancellerebbe le foto dal telefono (milestone M4)");
-  }
+  if (e.target.closest("#confirm-free")) return startFree();
+  if (e.target.closest("#do-rename")) return doRename();
+  if (e.target.closest("#do-del-album")) return doDeleteAlbum();
+  if (e.target.closest("#do-remove")) return doRemove();
 };
 
 document.addEventListener("keydown", (e) => {
@@ -1881,11 +2020,554 @@ document.addEventListener("keydown", (e) => {
   else if (S.overlay === "preview" && e.key === "ArrowRight") stepPreview(1);
 });
 
+// --- M4: albums --------------------------------------------------------------------------------------
+
+function albumRange(items) {
+  if (!items.length) return "";
+  const a = F_MONTH.format(items[items.length - 1].date);
+  const b = F_MONTH.format(items[0].date);
+  return a === b ? a : `${a} – ${b}`;
+}
+
+function albumCard(a) {
+  const items = albumItems(a);
+  const pick = items.length ? [0, 1, 2].map((k) => items[Math.floor((k * items.length) / 3)]) : [];
+  return `<button class="year album" data-album="${a.id}">
+    <span class="mosaic">${pick.length ? pick.map((it) => `<span style="background:${it.bg}"></span>`).join("") : `<span class="mosaic-empty">${icon("album", 34)}</span>`}</span>
+    <span class="ytitle">${esc(a.name)}</span>
+    <span class="meta">${items.length ? `${itemsLabel(items.length)} · ${albumRange(items)}` : "vuoto"}</span>
+  </button>`;
+}
+
+function screenAlbums() {
+  const list = ALBUMS.slice().sort((a, b) => a.name.localeCompare(b.name, "it"));
+  $("#main").innerHTML = `<div class="gridscreen archive-view">
+    <div class="toolbar">
+      <h2 class="tb-title">Album</h2>
+      ${list.length ? `<span class="muted small">Sono cartelle vere, in <code>${S.archive}\\Album</code></span>` : ""}
+      <span class="spacer"></span>
+      ${list.length ? `<button class="secondary" id="new-album">${icon("plus", 16)}Nuovo album</button>` : ""}
+    </div>
+    <div class="scroll" id="scroll">${list.length
+      ? `<div class="years">${list.map(albumCard).join("")}</div>`
+      : `<div class="empty-state">
+          <div class="done-icon soft">${icon("album", 40)}</div>
+          <h1>Ancora nessun album</h1>
+          <p class="lead">Un album raccoglie le foto di un momento, per esempio una vacanza. Le foto restano anche nelle cartelle dei mesi e non occupano spazio in più.</p>
+          <button class="big" id="new-album">${icon("plus", 18)}Nuovo album</button>
+        </div>`}</div>
+  </div>`;
+  $("#new-album").onclick = () => openNameDialog(null);
+  $("#scroll").onclick = (e) => {
+    const c = e.target.closest("[data-album]");
+    if (!c) return;
+    endSelecting();
+    S.album = +c.dataset.album;
+    go("album");
+  };
+}
+
+function screenAlbum() {
+  const a = curAlbum();
+  if (!a) return go("albums");
+  const items = albumItems(a);
+  $("#main").innerHTML = `<div class="gridscreen archive-view">
+    <div class="toolbar">
+      <button class="ghost small" id="all-albums">${icon("back", 16)}Album</button>
+      <h2 class="tb-title">${esc(a.name)}</h2>
+      <span class="muted">${items.length ? `${itemsLabel(items.length)} · ${fmtBytes(sum(items))}` : "vuoto"}</span>
+      <span class="spacer"></span>
+      ${items.length && !S.selecting ? `<button class="secondary small" id="select">Seleziona</button>` : ""}
+      <button class="ghost small" id="rename">${icon("pencil", 15)}Rinomina</button>
+      <button class="ghost small" id="reveal-album">${icon("folder", 15)}Mostra nella cartella</button>
+      <button class="ghost small danger-text" id="del-album">${icon("trash", 15)}Elimina album</button>
+      ${items.length ? `<label class="zoom" title="Dimensione delle anteprime">${icon("grid", 16)}<input type="range" id="zoom" min="90" max="240" step="10" value="${S.tile}"></label>` : ""}
+    </div>
+    <div class="scroll" id="scroll" style="--tile:${S.tile}px"></div>
+    <div class="bottombar" id="bottombar" hidden></div>
+  </div>`;
+  $("#all-albums").onclick = () => {
+    endSelecting();
+    go("albums");
+  };
+  $("#rename").onclick = () => openNameDialog(a);
+  $("#reveal-album").onclick = () => toast(`Mockup: qui si apre Esplora file su ${S.archive}\\Album\\${a.name}`);
+  $("#del-album").onclick = () => openDeleteAlbumDialog(a);
+  if (!items.length) {
+    $("#scroll").innerHTML = `<div class="empty-state">
+      <div class="done-icon soft">${icon("album", 40)}</div>
+      <h1>L'album è vuoto</h1>
+      <p class="lead">Scegli le foto nella galleria: le aggiungo a «${esc(a.name)}».</p>
+      <button class="big" id="choose">${icon("photos", 18)}Scegli le foto</button>
+    </div>`;
+    $("#choose").onclick = () => {
+      resetView();
+      S.selecting = true;
+      S.addTo = a.id;
+      go("archive");
+    };
+    return;
+  }
+  bindToolbar();
+  $("#bottombar").onclick = onBottomClick;
+  const sb = $("#select");
+  if (sb) sb.onclick = () => {
+    S.selecting = true;
+    screenAlbum();
+  };
+  renderGrid();
+}
+
+// Folder names: Windows refuses some characters and names.
+function albumNameError(name, except) {
+  const n = name.trim();
+  if (!n) return "Scrivi il nome dell'album.";
+  if (/[\\/:*?"<>|]/.test(n)) return 'Il nome non può contenere \\ / : * ? " < > |';
+  if (n.endsWith(".")) return "Il nome non può finire con un punto.";
+  if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n)) return "Questo nome è riservato da Windows: scegline un altro.";
+  if (ALBUMS.some((a) => a !== except && a.name.toLowerCase() === n.toLowerCase())) return "C'è già un album con questo nome.";
+  return null;
+}
+
+function addToAlbum(a, ids, fromViewer) {
+  const before = a.ids.size;
+  for (const id of ids) a.ids.add(id);
+  const added = a.ids.size - before;
+  S.lastAlbum = a.id;
+  const msg = added
+    ? `${added === 1 ? "Aggiunta 1 foto" : `Aggiunte ${NF.format(added)} foto`} all'album «${a.name}»${S.linksOK ? "" : `: ${fmtBytes(sum(ITEMS.filter((i) => ids.includes(i.id))))} in più sul disco`}`
+    : ids.length === 1 ? "La foto era già nell'album" : "Erano già tutte nell'album";
+  const back = S.addTo === a.id; // chosen for an album just made: back to it
+  if (fromViewer) {
+    S.overlay = "viewer";
+    renderViewer();
+  } else {
+    closeOverlay();
+    endSelecting();
+    if (back) {
+      S.album = a.id;
+      go("album");
+    } else SCREENS[S.screen]();
+  }
+  toast(msg);
+}
+
+function openAlbumDialog(ids, fromViewer) {
+  const sorted = ALBUMS.slice().sort((a, b) => a.name.localeCompare(b.name, "it"));
+  const first = sorted.find((a) => a.id === S.lastAlbum) || sorted[0];
+  S.albumDlg = { ids, fromViewer, pick: first ? first.id : "new", name: "" };
+  renderAlbumDialog();
+}
+
+function renderAlbumDialog() {
+  const d = S.albumDlg;
+  const n = d.ids.length;
+  const already = (a) => {
+    const k = d.ids.filter((id) => a.ids.has(id)).length;
+    if (!k) return "";
+    return ` · ${k === n ? (n === 1 ? "c'è già" : "ci sono già tutte") : `${NF.format(k)} ci sono già`}`;
+  };
+  const opt = (a) => {
+    const items = albumItems(a);
+    return `<div class="dest-opt ${d.pick === a.id ? "on" : ""}" data-alb="${a.id}"><span class="radio"></span>
+      <span class="ab-cover" style="background:${items[0] ? items[0].bg : "#eee9df"}"></span>
+      <div class="dest-text"><b>${esc(a.name)}</b><span class="muted small">${items.length ? itemsLabel(items.length) : "vuoto"}${already(a)}</span></div></div>`;
+  };
+  const extra = fmtBytes(sum(ITEMS.filter((i) => d.ids.includes(i.id))));
+  const ov = $("#overlay");
+  ov.className = "overlay";
+  ov.innerHTML = `<div class="dialog wide" role="dialog" aria-modal="true">
+    <h2>${n === 1 ? "Aggiungi la foto a un album" : `Aggiungi ${NF.format(n)} foto a un album`}</h2>
+    <div class="album-pick">${ALBUMS.slice().sort((a, b) => a.name.localeCompare(b.name, "it")).map(opt).join("")}
+      <div class="dest-opt ${d.pick === "new" ? "on" : ""}" data-alb="new"><span class="radio"></span>
+        <div class="dest-text"><b>Nuovo album</b><input class="name-input" id="alb-name" placeholder="Per esempio: Mare 2026" maxlength="80" value="${esc(d.name)}"></div></div>
+    </div>
+    <p class="err" id="alb-err" hidden></p>
+    <p class="muted small">${S.linksOK
+      ? "Le foto restano anche nelle cartelle dei mesi: nell'album non occupano spazio in più."
+      : `Su questo disco l'album contiene copie delle foto: occupano ${extra} in più.`}</p>
+    <div class="actions-row end"><button class="secondary" data-alb-cancel>Annulla</button><button id="do-album">Aggiungi</button></div>
+  </div>`;
+  ov.hidden = false;
+  S.overlay = "album";
+  const input = $("#alb-name");
+  input.oninput = () => {
+    d.name = input.value;
+    if (d.pick !== "new") pickAlbumOption("new");
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") confirmAlbum();
+  };
+  if (d.pick === "new") input.focus();
+}
+
+function pickAlbumOption(pick) {
+  S.albumDlg.pick = pick;
+  for (const o of $$("[data-alb]")) o.classList.toggle("on", o.dataset.alb === String(pick));
+  $("#alb-err").hidden = true;
+}
+
+function endAlbumDialog() {
+  if (S.albumDlg.fromViewer) {
+    S.overlay = "viewer";
+    renderViewer();
+  } else closeOverlay();
+}
+
+function onAlbumDialogClick(e) {
+  if (e.target === e.currentTarget || e.target.closest("[data-alb-cancel]")) return endAlbumDialog();
+  if (e.target.closest("#do-album")) return confirmAlbum();
+  const o = e.target.closest("[data-alb]");
+  if (o) {
+    pickAlbumOption(o.dataset.alb === "new" ? "new" : +o.dataset.alb);
+    if (o.dataset.alb === "new" && !e.target.closest("input")) $("#alb-name").focus();
+  }
+}
+
+function confirmAlbum() {
+  const d = S.albumDlg;
+  let a = ALBUMS.find((x) => x.id === d.pick);
+  if (d.pick === "new") {
+    const err = albumNameError(d.name, null);
+    if (err) {
+      $("#alb-err").textContent = err;
+      $("#alb-err").hidden = false;
+      return;
+    }
+    a = makeAlbum(d.name.trim(), []);
+  }
+  addToAlbum(a, d.ids, d.fromViewer);
+}
+
+// A new album (a === null) or a new name for one.
+function openNameDialog(a) {
+  const ov = $("#overlay");
+  ov.className = "overlay";
+  ov.innerHTML = `<div class="dialog wide" role="dialog" aria-modal="true">
+    <h2>${a ? "Rinomina l'album" : "Nuovo album"}</h2>
+    <input class="name-input" id="ren-name" maxlength="80" placeholder="Per esempio: Mare 2026" value="${a ? esc(a.name) : ""}">
+    <p class="err" id="ren-err" hidden></p>
+    <p class="muted small">${a ? `Cambia anche il nome della cartella <code>Album\\${esc(a.name)}</code>.` : `Diventa la cartella <code>${S.archive}\\Album\\…</code>. Poi scegli le foto da metterci.`}</p>
+    <div class="actions-row end"><button class="secondary" data-close>Annulla</button><button id="do-rename">${a ? "Rinomina" : "Crea l'album"}</button></div>
+  </div>`;
+  ov.hidden = false;
+  S.overlay = "rename";
+  S.renaming = a;
+  const input = $("#ren-name");
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") doRename();
+  };
+  input.focus();
+  input.select();
+}
+
+function doRename() {
+  const a = S.renaming;
+  const name = $("#ren-name").value;
+  const err = albumNameError(name, a);
+  if (err) {
+    $("#ren-err").textContent = err;
+    $("#ren-err").hidden = false;
+    return;
+  }
+  closeOverlay();
+  if (a) {
+    a.name = name.trim();
+    return screenAlbum();
+  }
+  S.album = makeAlbum(name.trim(), []).id;
+  go("album");
+}
+
+function openDeleteAlbumDialog(a) {
+  const n = albumItems(a).length;
+  const ov = $("#overlay");
+  ov.className = "overlay";
+  ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
+    <h2>Eliminare l'album «${esc(a.name)}»?</h2>
+    <p>${n === 0 ? "" : n === 1 ? "La foto resta nell'archivio, nella cartella del suo mese. " : `Le ${NF.format(n)} foto e video restano nell'archivio, nelle cartelle dei mesi. `}Si cancella solo la cartella <code>Album\\${esc(a.name)}</code>.</p>
+    <div class="actions-row end"><button class="secondary" data-close>Annulla</button><button class="danger" id="do-del-album">${icon("trash", 16)}Elimina l'album</button></div>
+  </div>`;
+  ov.hidden = false;
+  S.overlay = "dialog";
+}
+
+function doDeleteAlbum() {
+  const a = curAlbum();
+  ALBUMS.splice(ALBUMS.indexOf(a), 1);
+  closeOverlay();
+  endSelecting();
+  go("albums");
+  toast(`Album «${a.name}» eliminato: le foto sono ancora nell'archivio`);
+}
+
+function openRemoveDialog(ids) {
+  const a = curAlbum();
+  const n = ids.length;
+  S.removing = ids;
+  const ov = $("#overlay");
+  ov.className = "overlay";
+  ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
+    <h2>${n === 1 ? "Togliere la foto" : `Togliere ${NF.format(n)} foto`} dall'album «${esc(a.name)}»?</h2>
+    <p>${n === 1 ? "Resta" : "Restano"} nell'archivio, nella cartella del mese. ${n === 1 ? "Si toglie" : "Si tolgono"} solo dall'album.</p>
+    <div class="actions-row end"><button class="secondary" data-close>Annulla</button><button id="do-remove">Togli dall'album</button></div>
+  </div>`;
+  ov.hidden = false;
+  S.overlay = "dialog";
+}
+
+function doRemove() {
+  const a = curAlbum();
+  for (const id of S.removing) a.ids.delete(id);
+  closeOverlay();
+  endSelecting();
+  screenAlbum();
+  toast(S.removing.length === 1 ? "Foto tolta dall'album" : `${NF.format(S.removing.length)} foto tolte dall'album`);
+}
+
+// --- M4: freeing space on the phone ---------------------------------------------------------------
+
+const TODAY = new Date(2026, 11, 10);
+const KEEP = [[7, "degli ultimi 7 giorni"], [30, "degli ultimi 30 giorni"], [90, "degli ultimi 3 mesi"], [365, "degli ultimi 12 mesi"], [0, "nessuna"]];
+
+function openFree() {
+  S.source = { kind: "phone", label: PHONE };
+  S.free = { phase: "looking", keep: 30, wa: false };
+  go("free");
+}
+
+// Only files already in the archive, as they were copied, are proposed. Recent photos and WhatsApp
+// stay on the phone unless the user says otherwise.
+function freePlan() {
+  const f = S.free;
+  const since = new Date(TODAY);
+  since.setDate(since.getDate() - f.keep);
+  const p = { go: [], recent: [], wa: [], notYet: [] };
+  for (const it of ITEMS) {
+    if (it.gone) continue;
+    if (!it.copied) p.notYet.push(it);
+    else if (f.keep && it.date >= since) p.recent.push(it);
+    else if (it.origin === "whatsapp" && !f.wa) p.wa.push(it);
+    else p.go.push(it);
+  }
+  return p;
+}
+
+function monthRows(list) {
+  const rows = [];
+  for (let i = 0; i < list.length; ) {
+    const k = monthKey(list[i].date);
+    let j = i;
+    while (j < list.length && monthKey(list[j].date) === k) j++;
+    const g = list.slice(i, j);
+    rows.push(`<tr><td>${cap(F_MONTH.format(g[0].date))}</td><td>${itemsLabel(g.length)}</td><td>${fmtBytes(sum(g))}</td></tr>`);
+    i = j;
+  }
+  return rows.join("");
+}
+
+function screenFree() {
+  renderMockbar();
+  renderTopbar();
+  const f = S.free;
+  if (!f) return openFree();
+  if (f.phase === "deleting" || f.phase === "lost") return renderFreeProgress();
+  if (f.phase === "done") return renderFreeDone();
+  if (!S.phoneConnected) {
+    $("#main").innerHTML = `<div class="center reading">
+      <div class="done-icon warn">${icon("phone", 40)}</div>
+      <h1>Collega il telefono</h1>
+      <ol class="steps">
+        <li>Collega il telefono al computer con il cavo USB</li>
+        <li>Sblocca il telefono</li>
+        <li>Tocca la notifica <b>USB</b> e scegli <b>Trasferimento file</b></li>
+      </ol>
+    </div>`;
+    return;
+  }
+  if (f.phase === "looking") {
+    $("#main").innerHTML = `<div class="center reading">
+      <span class="spinner"></span>
+      <h1>Guardo cosa c'è sul telefono…</h1>
+      <p class="lead">Cerco le foto e i video che sono già al sicuro nell'archivio.</p>
+    </div>`;
+    later(() => {
+      f.phase = "plan";
+      screenFree();
+    }, 1200);
+    return;
+  }
+  const p = freePlan();
+  const keepText = KEEP.find(([d]) => d === f.keep)[1];
+  $("#main").innerHTML = `<div class="center"><div class="copy-card free-card">
+    <h1>Libera spazio sul telefono</h1>
+    <p class="muted">Cancello dal telefono solo foto e video che sono già nell'archivio, ricontrollati. Subito prima di cancellarne uno, ricontrollo ancora la sua copia.</p>
+    <div class="free-sum">${p.go.length
+      ? `<b class="free-big">${fmtBytes(sum(p.go))}</b><span>si possono liberare cancellando <b>${itemsLabel(p.go.length)}</b></span>`
+      : `<b class="free-big">0 MB</b><span>Con queste scelte non c'è niente da cancellare.</span>`}</div>
+    <label class="keep">Tieni sul telefono le foto
+      <select id="keep">${KEEP.map(([d, l]) => `<option value="${d}" ${d === f.keep ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="check"><input type="checkbox" id="free-wa" ${f.wa ? "checked" : ""}>
+      <span>Cancella anche foto e video di WhatsApp<small>Nelle chat di WhatsApp non si vedranno più: resteranno solo nell'archivio.</small></span></label>
+    <div class="keep-list"><b>Restano sul telefono</b><ul>
+      ${p.recent.length ? `<li>${itemsLabel(p.recent.length)} ${keepText}</li>` : ""}
+      ${p.wa.length ? `<li>${itemsLabel(p.wa.length)} di WhatsApp</li>` : ""}
+      ${p.notYet.length ? `<li>${itemsLabel(p.notYet.length)} non ancora nell'archivio · <a href="#" id="copy-first">copiali</a></li>` : ""}
+    </ul></div>
+    ${p.go.length ? `<details class="free-months"><summary>Vedi quali, mese per mese</summary><div class="wrap"><table>${monthRows(p.go)}</table></div></details>` : ""}
+    <div class="actions-row"><button class="secondary" id="free-cancel">Annulla</button>
+      <button class="danger" id="free-go" ${p.go.length ? "" : "disabled"}>${icon("trash", 16)}Cancella dal telefono…</button></div>
+  </div></div>`;
+  $("#keep").onchange = (e) => {
+    f.keep = +e.target.value;
+    screenFree();
+  };
+  $("#free-wa").onchange = (e) => {
+    f.wa = e.target.checked;
+    screenFree();
+  };
+  const cf = $("#copy-first");
+  if (cf) cf.onclick = (e) => {
+    e.preventDefault();
+    resetView();
+    S.onlyNew = true;
+    go("reading");
+  };
+  $("#free-cancel").onclick = () => go(S.archive ? "archive" : "source");
+  $("#free-go").onclick = () => openFreeConfirm(p.go);
+}
+
+function openFreeConfirm(list) {
+  S.free.list = list.slice().sort((a, b) => a.date - b.date);
+  const ov = $("#overlay");
+  ov.className = "overlay";
+  ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
+    <h2>Cancellare ${itemsLabel(list.length)} dal telefono?</h2>
+    <p>Si liberano ${fmtBytes(sum(list))}. Prima di cancellare ogni file ricontrollo la sua copia nell'archivio: se non è integra, lo lascio sul telefono.</p>
+    <p class="danger-text">Dal telefono non si potranno più recuperare, neanche dal cestino della Galleria. Resteranno solo nell'archivio, in <b>${S.archive}</b>.</p>
+    <label class="check"><input type="checkbox" id="understand"><span>Ho capito</span></label>
+    <div class="actions-row end"><button class="secondary" data-close>Annulla</button>
+      <button class="danger" id="confirm-free" disabled>${icon("trash", 16)}Cancella dal telefono</button></div>
+  </div>`;
+  ov.hidden = false;
+  S.overlay = "dialog";
+  $("#understand").onchange = (e) => ($("#confirm-free").disabled = !e.target.checked);
+}
+
+function startFree() {
+  closeOverlay();
+  const f = S.free;
+  const l = f.list;
+  Object.assign(f, { idx: 0, done: 0, freed: 0, skipped: [], stopped: false, phase: "deleting" });
+  f.bad = new Set(S.badCopies && l.length > 10 ? [l[5].id, l[Math.floor(l.length / 2)].id] : []);
+  screenFree();
+}
+
+function renderFreeProgress() {
+  const f = S.free;
+  const lost = f.phase === "lost";
+  const n = f.list.length;
+  const it = f.list[Math.min(f.idx, n - 1)];
+  $("#main").innerHTML = `<div class="center"><div class="copy-card">
+    <h1>${lost ? "In pausa" : "Cancello dal telefono…"}</h1>
+    <div class="bar"><div id="fbar" class="${lost ? "paused" : ""}" style="width:${(100 * f.idx) / n}%"></div></div>
+    <div class="cp-row"><span id="fcount">${NF.format(f.idx)} di ${NF.format(n)}</span><span id="ffreed">${fmtBytes(f.freed)} liberati</span></div>
+    ${lost
+      ? `<div class="alert">${icon("warn", 22)}<div><b>Il telefono si è scollegato</b><br>Niente è stato cancellato a metà. Ricollega il cavo e sblocca il telefono: continuo da dove ero rimasto.</div></div>`
+      : `<div class="current"><span class="thumb" id="fthumb" style="background:${it.bg}"></span>
+          <div><div id="fname">${it.name}</div><span class="muted small">copia ricontrollata: la cancello dal telefono</span></div></div>`}
+    <p class="safe">${icon("shield", 16)}Ricontrollo ogni copia prima di cancellare. Se ti fermi, quello che resta rimane sul telefono.</p>
+    <div class="actions-row"><button class="secondary" id="free-stop">Ferma</button></div>
+  </div></div>`;
+  $("#free-stop").onclick = () => finishFree(true);
+  if (!lost) every(freeTick, 60);
+}
+
+function freeTick() {
+  const f = S.free;
+  if (f.phase !== "deleting") return;
+  for (let k = 0; k < Math.max(3, Math.ceil(f.list.length / 120)) && f.idx < f.list.length; k++) {
+    const it = f.list[f.idx++];
+    if (f.bad.has(it.id)) {
+      f.skipped.push(it);
+      continue;
+    }
+    it.gone = true;
+    f.done++;
+    f.freed += it.size;
+  }
+  if (f.idx >= f.list.length) return finishFree(false);
+  const it = f.list[f.idx];
+  $("#fbar").style.width = `${(100 * f.idx) / f.list.length}%`;
+  $("#fcount").textContent = `${NF.format(f.idx)} di ${NF.format(f.list.length)}`;
+  $("#ffreed").textContent = `${fmtBytes(f.freed)} liberati`;
+  $("#fthumb").style.background = it.bg;
+  $("#fname").textContent = it.name;
+}
+
+function simCableFree() {
+  const f = S.free;
+  clearTimers();
+  f.phase = f.phase === "deleting" ? "lost" : "deleting";
+  screenFree();
+}
+
+function finishFree(stopped) {
+  clearTimers();
+  const f = S.free;
+  f.stopped = stopped && f.idx < f.list.length;
+  f.phase = "done";
+  screenFree();
+}
+
+function renderFreeDone() {
+  const f = S.free;
+  const rest = f.list.length - f.idx;
+  $("#main").innerHTML = `<div class="center">
+    <div class="done-icon ${f.stopped ? "warn" : ""}">${icon(f.stopped ? "pause" : "check", 40)}</div>
+    <h1>${f.stopped ? "Cancellazione interrotta" : `Fatto! Liberati ${fmtBytes(f.freed)} sul telefono`}</h1>
+    <p class="lead">${f.stopped
+      ? `Ho cancellato ${itemsLabel(f.done)}; ${NF.format(rest)} sono ancora sul telefono. Puoi continuare quando vuoi.`
+      : `Le foto e i video cancellati sono al sicuro nell'archivio, in <b>${S.archive}</b>.`}</p>
+    <ul class="stats">
+      <li><b>${NF.format(f.done)}</b><span>cancellati dal telefono, dopo aver ricontrollato la copia</span></li>
+      ${f.skipped.length ? `<li class="warn-li"><b>${NF.format(f.skipped.length)}</b><span>lasciati sul telefono: la loro copia nell'archivio non era integra. Copiali di nuovo da «Aggiungi foto».</span></li>` : ""}
+    </ul>
+    <p class="muted small">L'elenco di quello che ho cancellato è in <code>%APPDATA%\\PhotoCoop\\logs\\2026-12-10 spazio liberato.txt</code></p>
+    <div class="actions-row">
+      ${f.stopped ? `<button class="big" id="free-resume">Continua</button>` : ""}
+      <button class="big ${f.stopped ? "secondary" : ""}" id="free-home">Torna all'archivio</button>
+      <button class="big secondary" id="free-log">Apri l'elenco</button>
+    </div>
+  </div>`;
+  const r = $("#free-resume");
+  if (r) r.onclick = () => {
+    f.phase = "deleting";
+    f.stopped = false;
+    screenFree();
+  };
+  $("#free-home").onclick = () => {
+    resetView();
+    go("archive");
+  };
+  $("#free-log").onclick = () => toast("Mockup: qui si apre l'elenco nel Blocco note");
+}
+
 // --- mockup controls ------------------------------------------------------------------------------
 
 function jump(screen) {
   if (!S.source && screen !== "source") S.source = { kind: "phone", label: PHONE };
-  if (screen === "archive" || screen === "map" || screen === "viewer") {
+  if (screen === "free") {
+    if (!S.archive) {
+      S.archive = DEFAULT_ARCHIVE;
+      S.archiveKind = "archive";
+      S.archiveFree = "1,2 TB";
+    }
+    if (!archiveItems().length) resetCopied();
+    S.phoneConnected = true;
+    return openFree();
+  }
+  if (screen === "archive" || screen === "albums" || screen === "map" || screen === "viewer") {
     if (!S.archive) {
       S.archive = DEFAULT_ARCHIVE;
       S.archiveKind = "archive";
@@ -1928,7 +2610,20 @@ $("#mockbar").onclick = (e) => {
       toast("Lo stato del telefono si vede nella schermata 1");
     }
   }
-  if (b.dataset.sim === "cable") simCable();
+  if (b.dataset.sim === "cable") {
+    if (S.screen === "free") simCableFree();
+    else simCable();
+  }
+  if (b.dataset.sim === "links") {
+    S.linksOK = !S.linksOK;
+    renderMockbar();
+    toast(S.linksOK ? "Disco NTFS: le foto degli album non occupano spazio in più" : "Disco exFAT: gli album contengono copie delle foto");
+  }
+  if (b.dataset.sim === "bad") {
+    S.badCopies = !S.badCopies;
+    renderMockbar();
+    toast(S.badCopies ? "Due copie nell'archivio sono rovinate: quelle foto restano sul telefono" : "Tutte le copie nell'archivio sono integre");
+  }
   if (b.dataset.sim === "maps") {
     S.mapOn = false;
     S.mapView = null;
@@ -1945,7 +2640,7 @@ $("#mockbar").onclick = (e) => {
       S.archiveFree = "1,2 TB";
       resetCopied();
     }
-    const home = S.screen === "archive" || S.screen === "map";
+    const home = ["archive", "albums", "album", "map"].includes(S.screen);
     go(home ? (S.archive ? S.screen : "source") : S.screen === "copy" || S.screen === "summary" ? "grid" : S.screen);
   }
 };
