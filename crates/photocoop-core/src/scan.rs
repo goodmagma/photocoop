@@ -1,0 +1,225 @@
+//! Which folders and files to look at.
+//!
+//! Android keeps photos in a few well-known folders (the camera, screenshots, WhatsApp). It
+//! also keeps files that must not be imported: hidden folders and files (thumbnail caches,
+//! photos in the trash, files still being written), folders marked with `.nomedia`, and
+//! WhatsApp statuses.
+
+/// Where a file comes from, for filtering in the gallery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Origin {
+    Camera,
+    WhatsApp,
+    Screenshot,
+    Other,
+}
+
+impl Origin {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Origin::Camera => "camera",
+            Origin::WhatsApp => "whatsapp",
+            Origin::Screenshot => "screenshot",
+            Origin::Other => "other",
+        }
+    }
+}
+
+/// A folder to scan on an Android phone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FolderPreset {
+    /// Path from the root of the phone's storage.
+    pub path: &'static str,
+    pub origin: Origin,
+}
+
+const fn preset(path: &'static str, origin: Origin) -> FolderPreset {
+    FolderPreset { path, origin }
+}
+
+/// The folders scanned by default. Missing ones are skipped: each phone has only some of them.
+///
+/// WhatsApp media sit under `Android/media/com.whatsapp/` since Android 11, under `WhatsApp/`
+/// on older phones; WhatsApp Business uses `com.whatsapp.w4b` and `WhatsApp Business`. Each
+/// media folder has a `Sent` subfolder with the files the user sent.
+pub const ANDROID_FOLDERS: &[FolderPreset] = &[
+    preset("DCIM/Camera", Origin::Camera),
+    preset("Pictures/Screenshots", Origin::Screenshot),
+    preset("DCIM/Screenshots", Origin::Screenshot),
+    preset("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images", Origin::WhatsApp),
+    preset("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video", Origin::WhatsApp),
+    preset("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Animated Gifs", Origin::WhatsApp),
+    preset("WhatsApp/Media/WhatsApp Images", Origin::WhatsApp),
+    preset("WhatsApp/Media/WhatsApp Video", Origin::WhatsApp),
+    preset("WhatsApp/Media/WhatsApp Animated Gifs", Origin::WhatsApp),
+    preset(
+        "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Images",
+        Origin::WhatsApp,
+    ),
+    preset(
+        "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Video",
+        Origin::WhatsApp,
+    ),
+    preset("WhatsApp Business/Media/WhatsApp Business Images", Origin::WhatsApp),
+    preset("WhatsApp Business/Media/WhatsApp Business Video", Origin::WhatsApp),
+];
+
+/// Whether a file is a photo or a video, by its extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MediaKind {
+    Photo,
+    Video,
+}
+
+const PHOTO_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "dng", "avif"];
+const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "3gp", "mkv", "webm", "m4v"];
+
+/// The media kind of a file name, `None` for anything that is not a photo or a video.
+pub fn media_kind(file_name: &str) -> Option<MediaKind> {
+    let (_, ext) = file_name.rsplit_once('.')?;
+    let ext = ext.to_ascii_lowercase();
+    if PHOTO_EXTENSIONS.contains(&ext.as_str()) {
+        Some(MediaKind::Photo)
+    } else if VIDEO_EXTENSIONS.contains(&ext.as_str()) {
+        Some(MediaKind::Video)
+    } else {
+        None
+    }
+}
+
+/// Why a folder was not scanned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipReason {
+    /// The folder contains a `.nomedia` file: Android galleries ignore it too.
+    NoMedia,
+    /// A WhatsApp `.Statuses` folder: other people's statuses, deleted after 24 hours.
+    WhatsAppStatuses,
+    /// A hidden folder (its name starts with a dot), e.g. `.thumbnails` or `.trashed`.
+    Hidden,
+}
+
+/// The name of the marker file that hides a folder from Android galleries.
+pub const NOMEDIA: &str = ".nomedia";
+
+/// Which folders and files a scan includes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScanRules {
+    /// Scan folders that contain a `.nomedia` file.
+    pub include_nomedia_dirs: bool,
+    /// Scan WhatsApp `.Statuses` folders.
+    pub include_whatsapp_statuses: bool,
+    /// Scan hidden folders and list hidden files (names starting with a dot). Off by default:
+    /// Android 11+ moves deleted photos to `.trashed-…` files and writes `.pending-…` ones
+    /// while saving.
+    pub include_hidden: bool,
+    /// List only photos and videos (see [`media_kind`]).
+    pub media_only: bool,
+}
+
+impl Default for ScanRules {
+    fn default() -> Self {
+        ScanRules {
+            include_nomedia_dirs: false,
+            include_whatsapp_statuses: false,
+            include_hidden: false,
+            media_only: true,
+        }
+    }
+}
+
+impl ScanRules {
+    /// Lists everything: used to explore a phone.
+    pub fn everything() -> Self {
+        ScanRules {
+            include_nomedia_dirs: true,
+            include_whatsapp_statuses: true,
+            include_hidden: true,
+            media_only: false,
+        }
+    }
+
+    /// Whether to skip the folder `name`, given whether it contains a `.nomedia` file.
+    pub fn skip_dir(&self, name: &str, has_nomedia: bool) -> Option<SkipReason> {
+        if name == ".Statuses" {
+            return (!self.include_whatsapp_statuses).then_some(SkipReason::WhatsAppStatuses);
+        }
+        if name.starts_with('.') && !self.include_hidden {
+            return Some(SkipReason::Hidden);
+        }
+        if has_nomedia && !self.include_nomedia_dirs {
+            return Some(SkipReason::NoMedia);
+        }
+        None
+    }
+
+    /// Whether to list the file `name`.
+    pub fn include_file(&self, name: &str) -> bool {
+        if name.starts_with('.') && !self.include_hidden {
+            return false;
+        }
+        !self.media_only || media_kind(name).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_kind_by_extension() {
+        assert_eq!(media_kind("IMG_20260806_143012.jpg"), Some(MediaKind::Photo));
+        assert_eq!(media_kind("PXL_20260806_143012345.JPG"), Some(MediaKind::Photo));
+        assert_eq!(media_kind("photo.HEIC"), Some(MediaKind::Photo));
+        assert_eq!(media_kind("VID-20260806-WA0003.mp4"), Some(MediaKind::Video));
+        assert_eq!(media_kind("clip.MOV"), Some(MediaKind::Video));
+        assert_eq!(media_kind("voice.opus"), None);
+        assert_eq!(media_kind("no_extension"), None);
+        assert_eq!(media_kind(".nomedia"), None);
+    }
+
+    #[test]
+    fn default_rules_skip_statuses_hidden_and_nomedia() {
+        let rules = ScanRules::default();
+        assert_eq!(rules.skip_dir(".Statuses", false), Some(SkipReason::WhatsAppStatuses));
+        assert_eq!(rules.skip_dir(".thumbnails", false), Some(SkipReason::Hidden));
+        assert_eq!(rules.skip_dir("Private", true), Some(SkipReason::NoMedia));
+        assert_eq!(rules.skip_dir("Sent", false), None);
+        assert_eq!(rules.skip_dir("Camera", false), None);
+    }
+
+    #[test]
+    fn statuses_follow_their_own_flag() {
+        let rules = ScanRules { include_whatsapp_statuses: true, ..ScanRules::default() };
+        assert_eq!(rules.skip_dir(".Statuses", false), None);
+        assert_eq!(rules.skip_dir(".thumbnails", false), Some(SkipReason::Hidden));
+        let hidden = ScanRules { include_hidden: true, ..ScanRules::default() };
+        assert_eq!(hidden.skip_dir(".Statuses", false), Some(SkipReason::WhatsAppStatuses));
+        assert_eq!(hidden.skip_dir(".thumbnails", false), None);
+    }
+
+    #[test]
+    fn default_rules_list_only_visible_media() {
+        let rules = ScanRules::default();
+        assert!(rules.include_file("IMG-20260806-WA0012.jpg"));
+        assert!(!rules.include_file(".trashed-1786000000-IMG_1.jpg"));
+        assert!(!rules.include_file(".pending-1786000000-IMG_2.jpg"));
+        assert!(!rules.include_file(".nomedia"));
+        assert!(!rules.include_file("notes.txt"));
+    }
+
+    #[test]
+    fn everything_lists_everything() {
+        let rules = ScanRules::everything();
+        assert!(rules.include_file(".nomedia"));
+        assert!(rules.include_file("notes.txt"));
+        assert_eq!(rules.skip_dir(".Statuses", true), None);
+    }
+
+    #[test]
+    fn presets_are_relative_and_unique() {
+        for (i, p) in ANDROID_FOLDERS.iter().enumerate() {
+            assert!(!p.path.starts_with('/') && !p.path.ends_with('/'), "{}", p.path);
+            assert!(!ANDROID_FOLDERS[..i].iter().any(|q| q.path == p.path), "duplicate {}", p.path);
+        }
+    }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "photocoop-core"
+description = "PhotoCoop core: sources, scan rules and verified copies, with no UI dependency"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+blake3.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
