@@ -19,6 +19,7 @@ the manual test on the real phone (Xiaomi POCO X6 Pro 5G) on 10 December
 | Copy of a month: 295 files, 1.8 GB, stopped after 22, resumed | 273 copied, 22 "erano già nell'archivio" |
 | Copy of 6 photos into another folder | flat in that folder; the archive unchanged |
 | Folder as source: the 6 photos above, copied into the archive | 0 copied, 6 already there (same content) |
+| Cable pulled during a copy of 512 files (3.4 GB), after 101 | "Copia in pausa", no half-written file in the archive; plugged back in: "Telefono ricollegato", the list made again (about 2 minutes, cold), then the copy went on by itself to 512 |
 
 ## Bugs found and fixed
 
@@ -34,13 +35,13 @@ the manual test on the real phone (Xiaomi POCO X6 Pro 5G) on 10 December
 
 ## Not tested on the phone
 
-- Pulling the cable during a copy started from the app: tested with the mock phone (the copy
-  waits, can be stopped, and resumes with the file ids looked up again) and on the real phone
-  from the command line in M1.
 - The states "phone locked" and "no phone", the reading screen during a cold listing, and the
   English texts.
 
 ## Known limits
+
+- When the phone is plugged back in, Windows may open a File Explorer window on it, in front
+  of the app.
 
 - Thumbnails from the phone are shown as the phone makes them (see "App (M2)" in
   `docs/design.md`).
