@@ -1,0 +1,213 @@
+//! The PhotoCoop window: Tauri commands over `photocoop-session`, its events forwarded to the
+//! page, and the `thumb:` and `preview:` schemes that serve images to it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use photocoop_session::{
+    ArchiveStatus, DestRequest, Details, Engine, Image, Item, PhoneOptions, PhoneState, PlanInfo,
+    SessionInfo, UiError,
+};
+use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use tauri::http::{Request, Response};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+/// The window event that carries every [`photocoop_session::Event`].
+const EVENT: &str = "engine";
+
+type Result<T> = std::result::Result<T, UiError>;
+
+/// The language of the interface: the one in the settings, else the system's when the app
+/// has it, else English. Keep in sync with `Lang` in src/i18n.ts.
+#[tauri::command]
+async fn get_language(engine: State<'_, Engine>) -> Result<&'static str> {
+    let picked = engine.settings().language;
+    let supported = |code: &str| match code.get(..2).map(str::to_ascii_lowercase).as_deref() {
+        Some("it") => Some("it"),
+        Some("en") => Some("en"),
+        _ => None,
+    };
+    Ok(supported(&picked).or_else(|| sys_locale::get_locale().and_then(|l| supported(&l))).unwrap_or("en"))
+}
+
+#[tauri::command]
+async fn get_settings(engine: State<'_, Engine>) -> Result<photocoop_session::Settings> {
+    Ok(engine.settings())
+}
+
+#[tauri::command]
+async fn archive_status(engine: State<'_, Engine>) -> Result<ArchiveStatus> {
+    Ok(engine.archive_status())
+}
+
+#[tauri::command]
+async fn set_archive(engine: State<'_, Engine>, path: PathBuf) -> Result<ArchiveStatus> {
+    engine.set_archive(&path)
+}
+
+/// The standard folder dialog, which can also create folders. `None` when cancelled.
+#[tauri::command]
+async fn pick_folder(app: AppHandle, title: String, start: Option<PathBuf>) -> Result<Option<String>> {
+    let mut dialog = app.dialog().file().set_title(title);
+    if let Some(start) = start.filter(|p| p.is_dir()) {
+        dialog = dialog.set_directory(start);
+    }
+    Ok(dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+#[tauri::command]
+async fn phone_status(engine: State<'_, Engine>) -> Result<PhoneState> {
+    Ok(engine.phone_status())
+}
+
+#[tauri::command]
+async fn open_phone(engine: State<'_, Engine>, whatsapp: bool, whatsapp_sent: bool) -> Result<SessionInfo> {
+    engine.open_phone(PhoneOptions { whatsapp, whatsapp_sent: whatsapp && whatsapp_sent })
+}
+
+#[tauri::command]
+async fn open_folder(engine: State<'_, Engine>, path: PathBuf) -> Result<SessionInfo> {
+    engine.open_folder(&path)
+}
+
+#[tauri::command]
+async fn close_session(engine: State<'_, Engine>) -> Result<()> {
+    engine.close_session();
+    Ok(())
+}
+
+#[tauri::command]
+async fn items(engine: State<'_, Engine>) -> Result<Vec<Item>> {
+    engine.items()
+}
+
+#[tauri::command]
+async fn details(engine: State<'_, Engine>, session: u64, id: u32) -> Result<Details> {
+    engine.details(session, id)
+}
+
+#[tauri::command]
+async fn plan_copy(engine: State<'_, Engine>, ids: Vec<u32>, dest: DestRequest) -> Result<PlanInfo> {
+    engine.plan_copy(&ids, &dest)
+}
+
+#[tauri::command]
+async fn start_copy(engine: State<'_, Engine>, ids: Vec<u32>, dest: DestRequest) -> Result<()> {
+    engine.start_copy(ids, dest)
+}
+
+#[tauri::command]
+async fn cancel_copy(engine: State<'_, Engine>) -> Result<()> {
+    engine.cancel_copy();
+    Ok(())
+}
+
+/// Opens a folder in the file manager.
+#[tauri::command]
+async fn open_path(app: AppHandle, path: PathBuf) -> Result<()> {
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|e| UiError::new("other", e.to_string()))
+}
+
+/// `<session>-<id>` from the path of a `thumb:` or `preview:` address.
+fn image_key(request: &Request<Vec<u8>>) -> Option<(u64, u32)> {
+    let (session, id) = request.uri().path().trim_start_matches('/').split_once('-')?;
+    Some((session.parse().ok()?, id.parse().ok()?))
+}
+
+fn image_response(image: Option<Image>) -> Response<Vec<u8>> {
+    let response = match image {
+        // The address changes with every source opened: the browser may keep it.
+        Some(image) => Response::builder()
+            .header(CONTENT_TYPE, image.mime)
+            .header(CACHE_CONTROL, "max-age=31536000, immutable")
+            .body(image.bytes.as_ref().clone()),
+        None => Response::builder().status(404).header(CACHE_CONTROL, "no-store").body(Vec::new()),
+    };
+    response.expect("valid image response")
+}
+
+/// `thumb://localhost/<session>-<id>` (`http://thumb.localhost/…` on Windows): the
+/// thumbnail of a file, made on the thumbnail thread.
+fn thumb_protocol<R: Runtime>(
+    ctx: UriSchemeContext<'_, R>,
+    request: Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let Some((session, id)) = image_key(&request) else {
+        return responder.respond(image_response(None));
+    };
+    ctx.app_handle().state::<Engine>().thumbnail(
+        session,
+        id,
+        Box::new(move |image| responder.respond(image_response(image))),
+    );
+}
+
+/// `preview://localhost/<session>-<id>`: the whole photo, read on its own thread.
+fn preview_protocol<R: Runtime>(
+    ctx: UriSchemeContext<'_, R>,
+    request: Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let app = ctx.app_handle().clone();
+    std::thread::spawn(move || {
+        let image = image_key(&request).and_then(|(s, id)| app.state::<Engine>().preview(s, id).ok());
+        responder.respond(image_response(image));
+    });
+}
+
+/// Where the settings and the index live: `%APPDATA%\PhotoCoop` on Windows.
+fn data_dir(app: &AppHandle) -> PathBuf {
+    photocoop_core::platform::default_index_path()
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .or_else(|| app.path().app_data_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        // Must be registered first: a second launch only brings the window forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol("thumb", thumb_protocol)
+        .register_asynchronous_uri_scheme_protocol("preview", preview_protocol)
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let emit = Arc::new(move |event| {
+                let _ = handle.emit(EVENT, event);
+            });
+            app.manage(Engine::new(data_dir(app.handle()), emit));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_language,
+            get_settings,
+            archive_status,
+            set_archive,
+            pick_folder,
+            phone_status,
+            open_phone,
+            open_folder,
+            close_session,
+            items,
+            details,
+            plan_copy,
+            start_copy,
+            cancel_copy,
+            open_path,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running PhotoCoop");
+}

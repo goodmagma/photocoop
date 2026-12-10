@@ -1,0 +1,24 @@
+[package]
+name = "photocoop-app"
+description = "PhotoCoop: back up and browse the photos of a phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "photocoop_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+photocoop-core.workspace = true
+photocoop-session.workspace = true
+serde.workspace = true
+sys-locale = "0.3"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
