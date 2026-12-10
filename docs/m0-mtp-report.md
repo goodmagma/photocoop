@@ -101,9 +101,10 @@ so object ids built in a Rust buffer were freed twice. Ids are now allocated wit
    reconnection. The import wizard must show it is working (a growing count, "the phone is
    preparing the list of photos") rather than look frozen.
 3. After a reconnection, list again only the folders that still have files to copy.
-4. WhatsApp `Private` and `Sent`: decide whether to import them despite `.nomedia`. Proposal:
-   a WhatsApp-specific exception, since `Private` holds most received photos; de-duplication
-   by hash handles the `Sent` copies of camera photos.
+4. WhatsApp `Private` and `Sent`: decide whether to import them despite `.nomedia`.
+   `Private` holds most received photos. `Sent` holds copies of photos the user sent, which
+   WhatsApp recompresses: they differ byte by byte from the camera originals, so
+   de-duplication by hash does not catch them.
 5. Keep collecting HRESULTs per scenario on more phones; `0x8007001F` is the one seen on
    disconnection.
 
