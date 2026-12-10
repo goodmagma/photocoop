@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Check, Expand, Film, Image as ImageIcon, LayoutGrid, MessageCircle, Play } from "lucide-react";
+import { Check, Expand, Film, Image as ImageIcon, Images, LayoutGrid, MessageCircle, Play, Plus } from "lucide-react";
 import { thumbUrl, type Item, type SessionInfo } from "../api";
 import { bytes, dayTitle, eta, items as itemsLabel, monthTitle, wallClock } from "../format";
 import { num, t, tn, type Key } from "../i18n";
-import { TriCheck } from "../ui";
+import { rich, TriCheck } from "../ui";
 import { Preview } from "./Preview";
+import { Viewer } from "./Viewer";
 
 export type Filter = "all" | "camera" | "video" | "screenshot" | "whatsapp";
 
@@ -28,18 +29,31 @@ interface Props {
   onCopy: (ids: number[]) => void;
   /** Where the grid was scrolled to, kept while the copy screens are shown. */
   scrolled: { current: number };
+  /** For the archive gallery, where nothing is selected and a click opens the viewer. */
+  gallery?: Gallery;
+}
+
+export interface Gallery {
+  /** The archive folder is being checked for changes made by hand. */
+  checking: boolean;
+  path: string;
+  onAdd: () => void;
+  mapOn: boolean;
+  /** Shows the place of a file on the map. */
+  onMap: (item: Item) => void;
 }
 
 const GAP = 4;
 const PAD = 18;
 const HEADER = 52;
 const GROUP_SPACE = 8;
-/** Room for the bar at the bottom. */
+/** Room for the bar at the bottom; the gallery has none. */
 const BOTTOM = 110;
+const GALLERY_BOTTOM = 24;
 /** Rows drawn beyond the visible area, in pixels. */
 const OVERSCAN = 900;
 /** Rough copy speeds, verification included, for the time estimate. */
-const SPEED = { phone: 30e6, folder: 100e6 };
+const SPEED = { phone: 30e6, folder: 100e6, archive: 100e6 };
 
 interface Group {
   key: string;
@@ -92,10 +106,11 @@ function groupsOf(list: Item[], view: GridView["view"]): Group[] {
   return groups;
 }
 
-export function GridScreen({ session, items, selected, setSelected, view, setView, onCopy, scrolled }: Props) {
+export function GridScreen({ session, items, selected, setSelected, view, setView, onCopy, scrolled, gallery }: Props) {
+  const onlyNew = view.onlyNew && !gallery;
   const list = useMemo(
-    () => items.filter((i) => matches(i, view.filter) && !(view.onlyNew && i.archived)),
-    [items, view.filter, view.onlyNew],
+    () => items.filter((i) => matches(i, view.filter) && !(onlyNew && i.archived)),
+    [items, view.filter, onlyNew],
   );
   const [preview, setPreview] = useState<number | null>(null);
   const listRef = useRef(list);
@@ -104,6 +119,10 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
 
   const onTile = useCallback(
     (idx: number, shift: boolean) => {
+      if (gallery) {
+        setPreview(idx);
+        return;
+      }
       const list = listRef.current;
       const from = lastClicked.current;
       setSelected((sel) => {
@@ -119,7 +138,7 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
       });
       lastClicked.current = idx;
     },
-    [setSelected],
+    [setSelected, gallery !== undefined],
   );
 
   const setGroup = (from: number, to: number, on: boolean) =>
@@ -146,7 +165,7 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
   };
 
   return (
-    <div className="gridscreen">
+    <div className={`gridscreen ${gallery ? "archive-view" : ""}`}>
       <div className="toolbar">
         <div className="seg" role="group" aria-label={t("grid.groupBy")}>
           {(["years", "months", "days"] as const).map((v) => (
@@ -161,12 +180,27 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
               {t(key)}
             </button>
           ))}
-          <span className="chip-sep" />
-          <button className={`chip ${view.onlyNew ? "on" : ""}`} onClick={() => pick({ onlyNew: !view.onlyNew })}>
-            {t("filter.onlyNew")}
-          </button>
+          {!gallery && (
+            <>
+              <span className="chip-sep" />
+              <button className={`chip ${view.onlyNew ? "on" : ""}`} onClick={() => pick({ onlyNew: !view.onlyNew })}>
+                {t("filter.onlyNew")}
+              </button>
+            </>
+          )}
         </div>
         <span className="spacer" />
+        {gallery && (
+          <span className="astats">
+            {gallery.checking && (
+              <span className="checking">
+                <span className="spinner small" />
+                {t("gallery.checking")}
+              </span>
+            )}
+            {items.length > 0 && `${itemsLabel(items.length)} · ${bytes(items.reduce((s, i) => s + i.size, 0))}`}
+          </span>
+        )}
         <label className="zoom" title={t("grid.zoom")}>
           <LayoutGrid size={16} />
           <input
@@ -180,12 +214,29 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           />
         </label>
       </div>
-      {items.length === 0 ? (
+      {items.length === 0 && gallery ? (
+        <div className="center reading">
+          <div className="done-icon">
+            <Images size={40} />
+          </div>
+          <h1>{t("gallery.emptyTitle")}</h1>
+          <p className="lead">{rich("gallery.emptyLead", "path", <b>{gallery.path}</b>)}</p>
+          <button className="big" onClick={gallery.onAdd}>
+            <Plus size={18} />
+            {t("home.add")}
+          </button>
+        </div>
+      ) : items.length === 0 ? (
         <div className="empty">{t("grid.nothing")}</div>
       ) : list.length === 0 ? (
         <div className="empty">{t("grid.empty")}</div>
       ) : view.view === "years" ? (
-        <Years session={session} list={list} onYear={(year) => pick({ view: "months", scrollTo: year })} />
+        <Years
+          session={session}
+          list={list}
+          gallery={!!gallery}
+          onYear={(year) => pick({ view: "months", scrollTo: year })}
+        />
       ) : (
         <Tiles
           session={session}
@@ -197,17 +248,34 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           onGroup={setGroup}
           onScrolled={() => setView((v) => (v.scrollTo ? { ...v, scrollTo: null } : v))}
           scrolled={scrolled}
+          gallery={!!gallery}
         />
       )}
-      <BottomBar
-        session={session}
-        list={list}
-        items={items}
-        selected={selected}
-        onClear={() => setSelected(() => new Set())}
-        onCopy={onCopy}
-      />
-      {preview !== null && list[preview] && (
+      {!gallery && (
+        <BottomBar
+          session={session}
+          list={list}
+          items={items}
+          selected={selected}
+          onClear={() => setSelected(() => new Set())}
+          onCopy={onCopy}
+        />
+      )}
+      {preview !== null && list[preview] && gallery && (
+        <Viewer
+          session={session}
+          list={list}
+          index={preview}
+          setIndex={setPreview}
+          onClose={() => setPreview(null)}
+          mapOn={gallery.mapOn}
+          onMap={(item) => {
+            setPreview(null);
+            gallery.onMap(item);
+          }}
+        />
+      )}
+      {preview !== null && list[preview] && !gallery && (
         <Preview
           session={session}
           list={list}
@@ -239,10 +307,12 @@ interface TilesProps {
   onGroup: (from: number, to: number, on: boolean) => void;
   onScrolled: () => void;
   scrolled: { current: number };
+  gallery: boolean;
 }
 
 /** The months or days: only the rows on screen are drawn. */
-function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled }: TilesProps) {
+function Tiles(props: TilesProps) {
+  const { session, list, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled, gallery } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [top, setTop] = useState(0);
@@ -274,8 +344,8 @@ function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrol
       }
       y += GROUP_SPACE;
     });
-    return { cols, tile, rows, height: y + BOTTOM };
-  }, [groups, box.width, view.zoom]);
+    return { cols, tile, rows, height: y + (gallery ? GALLERY_BOTTOM : BOTTOM) };
+  }, [groups, box.width, view.zoom, gallery]);
 
   // A new filter or grouping starts from the top; a year picked in the years view goes to it;
   // coming back from a copy goes back to where the grid was.
@@ -361,6 +431,7 @@ function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrol
       list={list}
       chosen={selectedIn[group]}
       onGroup={onGroup}
+      gallery={gallery}
     />
   );
 
@@ -392,6 +463,7 @@ function Tiles({ session, list, view, selected, onTile, onZoom, onGroup, onScrol
                 selected={selected.has(item.id)}
                 onTile={onTile}
                 onZoom={onZoom}
+                gallery={gallery}
               />
             ))}
           </div>
@@ -408,6 +480,7 @@ function GroupHeader(props: {
   list: Item[];
   chosen: number;
   onGroup: (from: number, to: number, on: boolean) => void;
+  gallery: boolean;
 }) {
   const { group, list, chosen } = props;
   const members = list.slice(group.from, group.to);
@@ -418,6 +491,14 @@ function GroupHeader(props: {
   const meta = [photos ? tn("grid.photos", photos) : "", videos ? tn("grid.videos", videos) : ""]
     .filter(Boolean)
     .join(" · ");
+  if (props.gallery) {
+    return (
+      <div className={`group-h ${props.className}`} style={props.style}>
+        <h3>{group.title}</h3>
+        <span className="meta">{meta}</span>
+      </div>
+    );
+  }
   return (
     <div className={`group-h ${props.className}`} style={props.style}>
       <h3>{group.title}</h3>
@@ -451,9 +532,10 @@ const Tile = memo(function Tile(props: {
   selected: boolean;
   onTile: (idx: number, shift: boolean) => void;
   onZoom: (idx: number) => void;
+  gallery: boolean;
 }) {
   const { item, idx } = props;
-  const archived = item.archived !== null;
+  const archived = item.archived !== null && !props.gallery;
   const whatsapp = item.origin === "whatsapp";
   return (
     <div
@@ -464,19 +546,23 @@ const Tile = memo(function Tile(props: {
       onDoubleClick={() => props.onZoom(idx)}
     >
       <Thumb session={props.session} item={item} />
-      <span className="sel">
-        <Check size={14} />
-      </span>
-      <button
-        className="tile-zoom"
-        title={t("grid.zoomIn")}
-        onClick={(e) => {
-          e.stopPropagation();
-          props.onZoom(idx);
-        }}
-      >
-        <Expand size={14} />
-      </button>
+      {!props.gallery && (
+        <>
+          <span className="sel">
+            <Check size={14} />
+          </span>
+          <button
+            className="tile-zoom"
+            title={t("grid.zoomIn")}
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onZoom(idx);
+            }}
+          >
+            <Expand size={14} />
+          </button>
+        </>
+      )}
       {item.kind === "video" && (
         <span className="badge-vid">
           <Play size={12} fill="currentColor" />
@@ -504,7 +590,7 @@ const Tile = memo(function Tile(props: {
 export function Thumb({ session, item }: { session: number; item: Item }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [session, item.id]);
-  if (item.kind !== "photo" || failed) {
+  if (failed) {
     return <span className="ph">{item.kind === "video" ? <Film size={22} /> : <ImageIcon size={22} />}</span>;
   }
   return (
@@ -518,7 +604,8 @@ export function Thumb({ session, item }: { session: number; item: Item }) {
   );
 }
 
-function Years({ session, list, onYear }: { session: SessionInfo; list: Item[]; onYear: (year: string) => void }) {
+function Years(props: { session: SessionInfo; list: Item[]; gallery: boolean; onYear: (year: string) => void }) {
+  const { session, list, onYear } = props;
   const years = useMemo(() => groupsOf(list, "years"), [list]);
   return (
     <div className="scroll">
@@ -540,8 +627,10 @@ function Years({ session, list, onYear }: { session: SessionInfo; list: Item[]; 
               </span>
               <span className="ytitle">{g.title}</span>
               <span className="meta">
-                {itemsLabel(members.length)} ·{" "}
-                {fresh ? <span className="new">{t("grid.toCopy", { n: num(fresh) })}</span> : t("grid.allInArchive")}
+                {itemsLabel(members.length)}
+                {!props.gallery && " · "}
+                {!props.gallery &&
+                  (fresh ? <span className="new">{t("grid.toCopy", { n: num(fresh) })}</span> : t("grid.allInArchive"))}
               </span>
             </button>
           );

@@ -1,14 +1,17 @@
 //! The PhotoCoop window: Tauri commands over `photocoop-session`, its events forwarded to the
-//! page, and the `thumb:` and `preview:` schemes that serve images to it.
+//! page, and the schemes that serve it images (`thumb:`, `preview:`), videos (`video:`) and
+//! map tiles (`tile:`).
 
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use photocoop_session::{
-    ArchiveStatus, DestRequest, Details, Engine, Image, Item, PhoneOptions, PhoneState, PlanInfo,
-    SessionInfo, UiError,
+    ArchiveStatus, DestRequest, Details, Engine, Image, Item, PhoneOptions, PhoneState, Place, PlanInfo,
+    SessionInfo, Settings, UiError,
 };
-use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 use tauri_plugin_dialog::DialogExt;
@@ -79,8 +82,23 @@ async fn close_session(engine: State<'_, Engine>) -> Result<()> {
 }
 
 #[tauri::command]
-async fn items(engine: State<'_, Engine>) -> Result<Vec<Item>> {
-    engine.items()
+async fn open_archive(engine: State<'_, Engine>) -> Result<SessionInfo> {
+    engine.open_archive()
+}
+
+#[tauri::command]
+async fn items(engine: State<'_, Engine>, session: u64) -> Result<Vec<Item>> {
+    engine.items_of(session)
+}
+
+#[tauri::command]
+async fn places(engine: State<'_, Engine>, session: u64) -> Result<Vec<Place>> {
+    engine.places(session)
+}
+
+#[tauri::command]
+async fn set_map(engine: State<'_, Engine>, on: bool) -> Result<Settings> {
+    engine.set_map(on)
 }
 
 #[tauri::command]
@@ -109,6 +127,31 @@ async fn cancel_copy(engine: State<'_, Engine>) -> Result<()> {
 async fn open_path(app: AppHandle, path: PathBuf) -> Result<()> {
     app.opener()
         .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|e| UiError::new("other", e.to_string()))
+}
+
+/// Opens a file of the gallery with the app the system uses for it, e.g. a video the window
+/// cannot play.
+#[tauri::command]
+async fn open_file(app: AppHandle, engine: State<'_, Engine>, session: u64, id: u32) -> Result<()> {
+    let path = engine.file_path(session, id)?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|e| UiError::new("other", e.to_string()))
+}
+
+/// Shows a file of the gallery in its folder, selected.
+#[tauri::command]
+async fn reveal_file(app: AppHandle, engine: State<'_, Engine>, session: u64, id: u32) -> Result<()> {
+    let path = engine.file_path(session, id)?;
+    app.opener().reveal_item_in_dir(path).map_err(|e| UiError::new("other", e.to_string()))
+}
+
+/// The page of the map's licence, in the browser.
+#[tauri::command]
+async fn open_map_copyright(app: AppHandle) -> Result<()> {
+    app.opener()
+        .open_url("https://www.openstreetmap.org/copyright", None::<&str>)
         .map_err(|e| UiError::new("other", e.to_string()))
 }
 
@@ -160,6 +203,90 @@ fn preview_protocol<R: Runtime>(
     });
 }
 
+/// `tile://localhost/<z>/<x>/<y>`: a tile of the map, from the disk or the provider.
+fn tile_protocol<R: Runtime>(
+    ctx: UriSchemeContext<'_, R>,
+    request: Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let numbers: Vec<u32> =
+        request.uri().path().trim_start_matches('/').split('/').filter_map(|n| n.parse().ok()).collect();
+    let &[z, x, y] = numbers.as_slice() else {
+        return responder.respond(image_response(None));
+    };
+    ctx.app_handle().state::<Engine>().tile(
+        z,
+        x,
+        y,
+        Box::new(move |image| responder.respond(image_response(image))),
+    );
+}
+
+/// Most of a video sent at once: the window asks for the rest as it plays.
+const VIDEO_CHUNK: u64 = 4 << 20;
+
+/// `video://localhost/<session>-<id>`: a video of the gallery, in the pieces the window asks
+/// for, so that it can be played and moved through without being read whole.
+fn video_protocol<R: Runtime>(
+    ctx: UriSchemeContext<'_, R>,
+    request: Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let app = ctx.app_handle().clone();
+    std::thread::spawn(move || {
+        let response = image_key(&request)
+            .and_then(|(session, id)| app.state::<Engine>().file_path(session, id).ok())
+            .and_then(|path| video_part(&path, request.headers().get(RANGE).and_then(|r| r.to_str().ok())));
+        responder.respond(response.unwrap_or_else(|| {
+            Response::builder().status(404).body(Vec::new()).expect("valid empty response")
+        }));
+    });
+}
+
+fn video_part(path: &Path, range: Option<&str>) -> Option<Response<Vec<u8>>> {
+    let mut file = File::open(path).ok()?;
+    let total = file.metadata().ok()?.len();
+    // `bytes=<start>-[<end>]`; without one, from the start.
+    let (start, end) = match range.and_then(|r| r.strip_prefix("bytes=")).and_then(|r| r.split_once('-')) {
+        _ if total == 0 => return None,
+        Some((start, end)) => {
+            let start: u64 = start.trim().parse().ok()?;
+            let end = end.trim().parse().unwrap_or(u64::MAX);
+            (start, end.min(start + VIDEO_CHUNK - 1).min(total - 1))
+        }
+        None => (0, (VIDEO_CHUNK - 1).min(total - 1)),
+    };
+    if start > end {
+        return Response::builder()
+            .status(416)
+            .header(CONTENT_RANGE, format!("bytes */{total}"))
+            .body(Vec::new())
+            .ok();
+    }
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::with_capacity((end - start + 1) as usize);
+    file.take(end - start + 1).read_to_end(&mut bytes).ok()?;
+    Response::builder()
+        .status(206)
+        .header(CONTENT_TYPE, video_mime(path))
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CONTENT_RANGE, format!("bytes {start}-{end}/{total}"))
+        .header(CONTENT_LENGTH, bytes.len())
+        .body(bytes)
+        .ok()
+}
+
+fn video_mime(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("mov") => "video/quicktime",
+        Some("webm") => "video/webm",
+        Some("3gp") => "video/3gpp",
+        Some("mkv") => "video/x-matroska",
+        Some("avi") => "video/x-msvideo",
+        _ => "video/mp4",
+    }
+}
+
 /// Where thumbnails and map tiles are kept: `%LOCALAPPDATA%\PhotoCoop` on Windows.
 fn cache_dir(app: &AppHandle) -> PathBuf {
     photocoop_core::platform::default_cache_dir()
@@ -190,6 +317,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol("thumb", thumb_protocol)
         .register_asynchronous_uri_scheme_protocol("preview", preview_protocol)
+        .register_asynchronous_uri_scheme_protocol("tile", tile_protocol)
+        .register_asynchronous_uri_scheme_protocol("video", video_protocol)
         .setup(|app| {
             let handle = app.handle().clone();
             let emit = Arc::new(move |event| {
@@ -208,12 +337,18 @@ pub fn run() {
             open_phone,
             open_folder,
             close_session,
+            open_archive,
             items,
+            places,
+            set_map,
             details,
             plan_copy,
             start_copy,
             cancel_copy,
             open_path,
+            open_file,
+            reveal_file,
+            open_map_copyright,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PhotoCoop");

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FolderOpen, HardDrive, Smartphone } from "lucide-react";
+import { ChevronLeft, FolderOpen, HardDrive, Images, Map as MapIcon, Plus, Smartphone } from "lucide-react";
 import {
   api,
   errorText,
@@ -22,8 +22,13 @@ import { GridScreen, type GridView } from "./screens/Grid";
 import { CopyDialog } from "./screens/CopyDialog";
 import { CopyScreen, type CopyRun } from "./screens/Copying";
 import { SummaryScreen } from "./screens/Summary";
+import { MapScreen } from "./screens/MapView";
 
-type Screen = "source" | "reading" | "grid" | "copy" | "summary";
+/**
+ * `archive` and `map` show the archive; the others add photos to it. `start` until the app
+ * knows whether there is an archive to show.
+ */
+type Screen = "start" | "archive" | "map" | "source" | "reading" | "grid" | "copy" | "summary";
 
 const NO_LISTING: Listing = {
   found: 0,
@@ -35,9 +40,11 @@ const NO_LISTING: Listing = {
 };
 
 const DEFAULT_VIEW: GridView = { view: "months", filter: "all", onlyNew: false, zoom: 140, scrollTo: null };
+const NOTHING: Set<number> = new Set();
+const ignore = () => {};
 
 export function App() {
-  const [screen, setScreen] = useState<Screen>("source");
+  const [screen, setScreen] = useState<Screen>("start");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [archive, setArchive] = useState<ArchiveStatus | null>(null);
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -50,6 +57,16 @@ export function App() {
   const [copy, setCopy] = useState<CopyRun | null>(null);
   const [summary, setSummary] = useState<CopySummary | null>(null);
   const [toast, showToast] = useToast();
+  // The archive gallery, kept open while photos are added.
+  const [gallery, setGallery] = useState<SessionInfo | null>(null);
+  const [galleryItems, setGalleryItems] = useState<Item[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [galleryView, setGalleryView] = useState<GridView>(DEFAULT_VIEW);
+  const [mapFocus, setMapFocus] = useState<number | null>(null);
+  const galleryRef = useRef<number | null>(null);
+  const galleryScrolled = useRef(0);
+  /** Galleries whose check is over, even before they are known here. */
+  const checked = useRef(new Set<number>());
 
   // Listing events can arrive before `open_phone` answers: they wait here for their session.
   const sessionRef = useRef<number | null>(null);
@@ -63,7 +80,8 @@ export function App() {
   const reloadItems = useCallback(
     (then?: (items: Item[]) => void) => {
       const wanted = sessionRef.current;
-      api.items().then(
+      if (wanted === null) return;
+      api.items(wanted).then(
         (list) => {
           if (sessionRef.current !== wanted) return;
           setItems(list);
@@ -75,15 +93,64 @@ export function App() {
     [showToast],
   );
 
+  const reloadGallery = useCallback(() => {
+    const wanted = galleryRef.current;
+    if (wanted === null) return;
+    api.items(wanted).then(
+      (list) => galleryRef.current === wanted && setGalleryItems(list),
+      (e) => showToast(errorText(e)),
+    );
+  }, [showToast]);
+
+  /** Opens the gallery of the archive; false when there is none to show. */
+  const openGallery = useCallback(async (): Promise<boolean> => {
+    try {
+      const info = await api.openArchive();
+      if (galleryRef.current !== info.session) {
+        galleryRef.current = info.session;
+        galleryScrolled.current = 0;
+        setGallery(info);
+        setGalleryItems(null);
+        setChecking(!checked.current.has(info.session));
+      }
+      reloadGallery();
+      return true;
+    } catch {
+      galleryRef.current = null;
+      setGallery(null);
+      return false;
+    }
+  }, [reloadGallery]);
+
   useEffect(() => {
     api.settings().then((s) => {
       setSettings(s);
       setWhatsapp((w) => ({ ...w, received: s.whatsapp }));
     });
-    refreshArchive();
-  }, [refreshArchive]);
+    api.archiveStatus().then(
+      async (status) => {
+        setArchive(status);
+        const shown = status.state === "ready" && (await openGallery());
+        setScreen((s) => (s === "start" ? (shown ? "archive" : "source") : s));
+      },
+      () => setScreen("source"),
+    );
+  }, [openGallery]);
 
   const handle = (e: EngineEvent) => {
+    if (e.type === "archiveChecking") return;
+    if (e.type === "archiveChecked") {
+      checked.current.add(e.session);
+      if (e.session !== galleryRef.current) return;
+      setChecking(false);
+      if (e.changed) reloadGallery();
+      if (e.warning) showToast(errorText(e.warning));
+      return;
+    }
+    if (e.type === "itemsChanged" && e.session === galleryRef.current) {
+      reloadGallery();
+      return;
+    }
     if ("session" in e && e.session !== sessionRef.current) {
       if (sessionRef.current === null || e.session > sessionRef.current) {
         early.current = [...early.current.slice(-50), e];
@@ -179,11 +246,17 @@ export function App() {
     waiting.forEach((e) => handler.current(e));
   };
 
-  const closeSource = () => {
+  /** Leaves the source of the photos, for another one or for the archive. */
+  const closeSource = (then: Screen = "source") => {
     sessionRef.current = null;
     setSession(null);
     api.closeSession();
-    setScreen("source");
+    setScreen(then);
+  };
+  const toArchive = () => closeSource("archive");
+
+  const setMap = (on: boolean) => {
+    api.setMap(on).then(setSettings, (e) => showToast(errorText(e)));
   };
 
   /** Lets the user choose the archive folder; false when nothing changed. */
@@ -191,7 +264,9 @@ export function App() {
     const path = await api.pickFolder(t("archive.pickTitle"), archive?.path);
     if (!path) return false;
     try {
-      setArchive(await api.setArchive(path));
+      const status = await api.setArchive(path);
+      setArchive(status);
+      if (status.state === "ready" && (await openGallery()) && screen === "source" && !session) setScreen("archive");
       return true;
     } catch (e) {
       showToast(errorText(e));
@@ -246,6 +321,7 @@ export function App() {
   };
 
   const showSource = session && screen !== "source";
+  const home = screen === "archive" || screen === "map";
   return (
     <div className="app">
       <header className="topbar">
@@ -253,7 +329,25 @@ export function App() {
           <Logo />
           <span>PhotoCoop</span>
         </div>
-        {showSource && (
+        {home && (
+          <nav className="tabs">
+            <button className={screen === "archive" ? "on" : ""} onClick={() => setScreen("archive")}>
+              <Images size={17} />
+              {t("home.photos")}
+            </button>
+            <button className={screen === "map" ? "on" : ""} onClick={() => setScreen("map")}>
+              <MapIcon size={17} />
+              {t("home.map")}
+            </button>
+          </nav>
+        )}
+        {!home && gallery && screen !== "copy" && screen !== "start" && (
+          <button className="ghost small" title={t("home.backTitle")} onClick={toArchive}>
+            <ChevronLeft size={16} />
+            {t("home.back")}
+          </button>
+        )}
+        {showSource && !home && (
           <>
             <span className="crumb">/</span>
             <span className="where">
@@ -261,7 +355,7 @@ export function App() {
               {session.label}
             </span>
             {screen === "grid" && (
-              <button className="ghost small" onClick={closeSource}>
+              <button className="ghost small" onClick={() => closeSource()}>
                 {t("common.change")}
               </button>
             )}
@@ -281,8 +375,53 @@ export function App() {
               ? t("archive.chipMissing")
               : t("archive.chipUnset")}
         </button>
+        {home && (
+          <button onClick={() => setScreen("source")}>
+            <Plus size={17} />
+            {t("home.add")}
+          </button>
+        )}
       </header>
       <main>
+        {screen === "archive" &&
+          gallery &&
+          (galleryItems ? (
+            <GridScreen
+              session={gallery}
+              items={galleryItems}
+              selected={NOTHING}
+              setSelected={ignore}
+              view={galleryView}
+              setView={setGalleryView}
+              onCopy={ignore}
+              scrolled={galleryScrolled}
+              gallery={{
+                checking,
+                path: archive?.path ?? gallery.label,
+                onAdd: () => setScreen("source"),
+                mapOn: settings?.map === true,
+                onMap: (item) => {
+                  setMapFocus(item.id);
+                  setScreen("map");
+                },
+              }}
+            />
+          ) : (
+            <div className="center reading">
+              <span className="spinner" />
+            </div>
+          ))}
+        {screen === "map" && gallery && galleryItems && (
+          <MapScreen
+            session={gallery}
+            items={galleryItems}
+            mapOn={settings?.map ?? null}
+            onMapSetting={setMap}
+            focus={mapFocus}
+            onFocused={() => setMapFocus(null)}
+            onBack={() => setScreen("archive")}
+          />
+        )}
         {screen === "source" && (
           <SourceScreen
             archive={archive}
@@ -294,7 +433,7 @@ export function App() {
           />
         )}
         {screen === "reading" && session && (
-          <ReadingScreen session={session} listing={listing} whatsapp={whatsapp.received} onCancel={closeSource} />
+          <ReadingScreen session={session} listing={listing} whatsapp={whatsapp.received} onCancel={() => closeSource()} />
         )}
         {screen === "grid" && session && (
           <GridScreen
@@ -326,6 +465,7 @@ export function App() {
             run={copy}
             onResume={() => startCopy(copy.ids, copy.dest, { files: copy.files, bytes: copy.total, destination: copy.destination }).catch((e) => showToast(errorText(e)))}
             onBack={() => setScreen("grid")}
+            onArchive={gallery ? toArchive : undefined}
           />
         )}
       </main>

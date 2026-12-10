@@ -250,8 +250,71 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .space { display: flex; align-items: center; gap: 6px; color: var(--ok); }
 .cp-dest { display: flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
 
+/* --- archive gallery, viewer and map ------------------------------------------------------ */
+.tabs { display: inline-flex; gap: 4px; margin-left: 12px; }
+.tabs button { background: transparent; color: var(--muted); font-weight: 500; padding: 7px 14px; }
+.tabs button:hover { background: #f1ede5; color: var(--text); }
+.tabs button.on { background: var(--accent-soft); color: #7a3f00; font-weight: 600; }
+.astats { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+.checking { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #eee9df; font-size: 12px; }
+.checking .spinner.small { width: 12px; height: 12px; border-width: 2px; }
+.archive-view .tile { cursor: zoom-in; }
+.overlay.viewer { padding: 0; gap: 0; align-items: stretch; background: #141210; }
+.vw-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.vw-photo { position: absolute; inset: 56px 76px; display: grid; place-items: center; overflow: hidden; color: #d8d1c4; touch-action: none; }
+.vw-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; cursor: zoom-in; user-select: none; }
+.vw-photo.zoomed img { cursor: grab; }
+.vw-photo.zoomed:active img { cursor: grabbing; }
+.vw-photo video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.vw-photo .ov-msg { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.vw-photo .spinner { position: absolute; }
+.vw-photo .ov-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 76px; height: 76px; padding: 0; border-radius: 50%; background: rgb(0 0 0 / 45%); }
+.vw-photo .ov-play:hover { background: rgb(0 0 0 / 65%); }
+.vw-stage > .ov-nav { position: absolute; top: 50%; margin-top: -22px; z-index: 2; }
+.vw-stage > .ov-nav.prev { left: 16px; }
+.vw-stage > .ov-nav.next { right: 16px; }
+.vw-top { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; gap: 8px; }
+.vw-top button { width: 40px; height: 40px; padding: 0; border-radius: 50%; background: rgb(255 255 255 / 12%); }
+.vw-top button:hover, .vw-top button.on { background: rgb(255 255 255 / 26%); }
+.vw-hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; color: #8f877a; font-size: 12px; pointer-events: none; }
+.player { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; border-radius: 10px; background: rgb(0 0 0 / 55%); color: #fff; font-size: 13px; }
+.player button { width: 34px; height: 34px; padding: 0; border-radius: 50%; background: rgb(255 255 255 / 16%); }
+.player .bar { flex: 1; height: 6px; background: rgb(255 255 255 / 25%); cursor: pointer; }
+.player .bar > div { background: #fff; transition: none; }
+.ov-info.vw { width: 320px; border-radius: 0; max-height: none; overflow: auto; padding: 22px 20px; }
+.ov-info.vw .actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ov-info code { word-break: break-all; }
+.minimap { position: relative; height: 150px; margin: 0 0 14px; border-radius: 10px; overflow: hidden; cursor: pointer; border: 1px solid var(--border); background: #aad3df; }
+.map-host { position: absolute; inset: 0; background: #aad3df; }
+.mm-catch { position: absolute; inset: 0; z-index: 1000; }
+.mm-pin { color: var(--accent); filter: drop-shadow(0 1px 1px rgb(0 0 0 / 40%)); }
+.osm { position: absolute; right: 0; bottom: 0; z-index: 1001; padding: 0 6px; font-size: 10px; color: #333; background: rgb(255 255 255 / 80%); }
+.mapscreen { flex: 1; min-height: 0; display: flex; }
+.map { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #aad3df; }
+.pin { position: relative; width: 52px; height: 52px; border-radius: 10px; border: 3px solid #fff; background: #e6e0d4; box-shadow: 0 3px 10px rgb(0 0 0 / 35%); cursor: pointer; transition: transform 0.1s; }
+.pin:hover { transform: scale(1.08); }
+.pin img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; display: block; }
+.pin .n { position: absolute; top: -10px; right: -10px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.map-ctrl { position: absolute; top: 12px; left: 12px; z-index: 1000; display: flex; flex-direction: column; gap: 4px; }
+.map-ctrl button { width: 36px; height: 36px; padding: 0; background: var(--panel); color: var(--text); border: 1px solid var(--border); font-size: 20px; font-weight: 500; }
+.map-ctrl button:hover { background: #f1ede5; }
+button.map-attr { position: absolute; right: 0; bottom: 0; z-index: 1000; padding: 2px 8px; border-radius: 0; background: rgb(255 255 255 / 80%); font-size: 11px; font-weight: 400; color: #333; }
+button.map-attr:hover { background: #fff; text-decoration: underline; }
+button.map-off { position: absolute; left: 12px; bottom: 10px; z-index: 1000; }
+.map-side { width: 340px; flex: none; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--border); }
+.map-side header { padding: 16px 16px 10px; }
+.map-side header p { margin: 4px 0 0; line-height: 1.4; }
+.mini-grid { flex: 1; overflow: auto; padding: 0 16px 16px; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 100px; gap: 3px; align-content: start; }
+.mini-grid .tile { border-radius: 3px; cursor: zoom-in; }
+.mini-grid .more { grid-column: 1 / -1; padding: 10px 0; text-align: center; color: var(--muted); font-size: 13px; }
+.map-intro { max-width: 520px; margin: auto 0; align-items: center; text-align: center; }
+.map-intro p { max-width: 420px; line-height: 1.5; }
+
 @media (max-width: 760px) {
   .archive-chip { display: none !important; }
+  .mapscreen, .overlay.viewer { flex-direction: column; }
+  .map-side { width: auto; height: 42%; border-left: none; border-top: 1px solid var(--border); }
+  .ov-info.vw { width: 100%; }
   .overlay { flex-direction: column; overflow: auto; justify-content: safe center; }
   .ov-img { width: 100%; height: 60vh; flex: none; }
   .ov-nav { display: none; }

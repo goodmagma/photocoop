@@ -34,6 +34,9 @@ export interface Settings {
   language: string;
   splitByDate: boolean;
   whatsapp: boolean;
+  /** Whether the map may be downloaded; null until the user is asked. */
+  map: boolean | null;
+  mapTiles: string | null;
 }
 
 export interface ArchiveStatus {
@@ -51,8 +54,15 @@ export type PhoneState =
 
 export interface SessionInfo {
   session: number;
-  kind: "phone" | "folder";
+  kind: "phone" | "folder" | "archive";
   label: string;
+}
+
+/** A file of the archive with a place. */
+export interface Place {
+  id: number;
+  lat: number;
+  lon: number;
 }
 
 export type Origin = "camera" | "whatsapp" | "screenshot" | "other";
@@ -130,6 +140,8 @@ export type EngineEvent =
   | { type: "listingDone"; session: number; count: number; warning: UiError | null }
   | { type: "listingFailed"; session: number; error: UiError }
   | { type: "itemsChanged"; session: number }
+  | { type: "archiveChecking"; session: number; checked: number }
+  | { type: "archiveChecked"; session: number; changed: boolean; warning: UiError | null }
   | { type: "copyFile"; index: number; total: number; id: number | null; name: string }
   | { type: "copyBytes"; done: number; total: number }
   | { type: "copyWaiting"; error: UiError }
@@ -152,17 +164,27 @@ export const api = {
     invoke<SessionInfo>("open_phone", { whatsapp, whatsappSent }),
   openFolder: (path: string) => invoke<SessionInfo>("open_folder", { path }),
   closeSession: () => invoke<void>("close_session"),
-  items: () => invoke<Item[]>("items"),
+  openArchive: () => invoke<SessionInfo>("open_archive"),
+  items: (session: number) => invoke<Item[]>("items", { session }),
+  places: (session: number) => invoke<Place[]>("places", { session }),
+  setMap: (on: boolean) => invoke<Settings>("set_map", { on }),
   details: (session: number, id: number) => invoke<Details>("details", { session, id }),
   planCopy: (ids: number[], dest: DestRequest) => invoke<PlanInfo>("plan_copy", { ids, dest }),
   startCopy: (ids: number[], dest: DestRequest) => invoke<void>("start_copy", { ids, dest }),
   cancelCopy: () => invoke<void>("cancel_copy"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
+  openFile: (session: number, id: number) => invoke<void>("open_file", { session, id }),
+  revealFile: (session: number, id: number) => invoke<void>("reveal_file", { session, id }),
+  openMapCopyright: () => invoke<void>("open_map_copyright"),
 };
 
 const thumbBase = convertFileSrc("", "thumb");
 const previewBase = convertFileSrc("", "preview");
+const videoBase = convertFileSrc("", "video");
 
 /** Address of the thumbnail of file `id` of source `session`. */
 export const thumbUrl = (session: number, id: number) => `${thumbBase}${session}-${id}`;
 export const previewUrl = (session: number, id: number) => `${previewBase}${session}-${id}`;
+export const videoUrl = (session: number, id: number) => `${videoBase}${session}-${id}`;
+/** Address of the map tiles, for Leaflet. */
+export const tileTemplate = `${convertFileSrc("", "tile")}{z}/{x}/{y}`;

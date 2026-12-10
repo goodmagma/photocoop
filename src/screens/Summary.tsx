@@ -10,9 +10,11 @@ interface Props {
   run: CopyRun;
   onResume: () => void;
   onBack: () => void;
+  /** Shows the archive gallery, when there is one. */
+  onArchive?: () => void;
 }
 
-export function SummaryScreen({ summary, run, onResume, onBack }: Props) {
+export function SummaryScreen({ summary, run, onResume, onBack, onArchive }: Props) {
   const stopped = summary.stopped !== null;
   const toArchive = run.dest.kind === "archive";
   const split = run.dest.kind === "archive" && run.dest.splitByDate;
@@ -77,7 +79,12 @@ export function SummaryScreen({ summary, run, onResume, onBack }: Props) {
             {t("summary.resume")}
           </button>
         )}
-        <button className={`big ${stopped ? "secondary" : ""}`} onClick={onBack}>
+        {toArchive && onArchive && (
+          <button className={`big ${stopped ? "secondary" : ""}`} onClick={onArchive}>
+            {t("summary.toArchive")}
+          </button>
+        )}
+        <button className={`big ${stopped || (toArchive && onArchive) ? "secondary" : ""}`} onClick={onBack}>
           {t("summary.back")}
         </button>
         <button className="big secondary" onClick={() => api.openPath(summary.destination)}>
