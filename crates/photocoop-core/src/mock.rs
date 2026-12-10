@@ -125,7 +125,8 @@ impl MockSource {
     }
 
     fn take_fault(state: &mut State, path: &str, open: bool) -> Option<Fault> {
-        let i = state.faults.iter().position(|f| f.path() == path && matches!(f, Fault::Open { .. }) == open)?;
+        let i =
+            state.faults.iter().position(|f| f.path() == path && matches!(f, Fault::Open { .. }) == open)?;
         Some(state.faults.remove(i))
     }
 
@@ -204,17 +205,22 @@ impl Source for MockSource {
         {
             return Err(SourceError::new(ErrorKind::NotFound, "stale locator"));
         }
-        let file = state
-            .files
-            .get(&entry.path)
-            .cloned()
-            .ok_or_else(|| SourceError::new(ErrorKind::NotFound, format!("\"{}\" not found", entry.path)))?;
+        let file =
+            state.files.get(&entry.path).cloned().ok_or_else(|| {
+                SourceError::new(ErrorKind::NotFound, format!("\"{}\" not found", entry.path))
+            })?;
         if let Some(Fault::Open { kind, .. }) = Self::take_fault(&mut state, &entry.path, true) {
             return Err(SourceError::new(kind, "injected open failure"));
         }
         let fault = Self::take_fault(&mut state, &entry.path, false);
         state.opened.push(entry.path.clone());
-        Ok(Box::new(MockReader { source: self, data: file.data, pos: 0, fault, generation: state.generation }))
+        Ok(Box::new(MockReader {
+            source: self,
+            data: file.data,
+            pos: 0,
+            fault,
+            generation: state.generation,
+        }))
     }
 
     fn clock(&self) -> Clock {

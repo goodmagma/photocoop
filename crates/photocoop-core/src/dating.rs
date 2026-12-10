@@ -95,7 +95,12 @@ fn from_modified(modified: i64, clock: Clock) -> Option<Taken> {
 /// An instant in Unix seconds, on the computer's wall clock.
 fn from_utc(utc: i64, source: DateSource) -> Taken {
     let offset = local_offset_at(utc);
-    Taken { local: DateTime::from_seconds(utc + i64::from(offset)), offset: Some(offset), has_time: true, source }
+    Taken {
+        local: DateTime::from_seconds(utc + i64::from(offset)),
+        offset: Some(offset),
+        has_time: true,
+        source,
+    }
 }
 
 /// A source's modification time in Unix seconds (UTC), e.g. to give the same date to a copy.
@@ -117,7 +122,8 @@ mod tests {
 
     #[test]
     fn exif_wins() {
-        let meta = Metadata { exif_taken: Some((dt(2025, 7, 1, 10, 0, 0), Some(7200))), ..Metadata::default() };
+        let meta =
+            Metadata { exif_taken: Some((dt(2025, 7, 1, 10, 0, 0), Some(7200))), ..Metadata::default() };
         let t = taken("IMG_20261127_201003.jpg", Some(&meta), Some(0), Clock::WallClock).unwrap();
         assert_eq!((t.local, t.offset, t.source), (dt(2025, 7, 1, 10, 0, 0), Some(7200), DateSource::Exif));
     }
@@ -126,14 +132,20 @@ mod tests {
     fn file_name_beats_video_and_modified() {
         let meta = Metadata { video_created: Some(1_000_000_000), ..Metadata::default() };
         let t = taken("VID_20261127_201003.mp4", Some(&meta), Some(1_000_000_000), Clock::WallClock).unwrap();
-        assert_eq!((t.local, t.source, t.has_time), (dt(2026, 11, 27, 20, 10, 3), DateSource::FileName, true));
+        assert_eq!(
+            (t.local, t.source, t.has_time),
+            (dt(2026, 11, 27, 20, 10, 3), DateSource::FileName, true)
+        );
     }
 
     #[test]
     fn whatsapp_day_takes_the_time_from_the_same_day() {
         let same_day = dt(2026, 11, 25, 18, 30, 0).seconds();
         let t = taken("IMG-20261125-WA0001.jpg", None, Some(same_day), Clock::WallClock).unwrap();
-        assert_eq!((t.local, t.has_time, t.source), (dt(2026, 11, 25, 18, 30, 0), true, DateSource::FileName));
+        assert_eq!(
+            (t.local, t.has_time, t.source),
+            (dt(2026, 11, 25, 18, 30, 0), true, DateSource::FileName)
+        );
 
         let later = dt(2026, 12, 2, 9, 0, 0).seconds();
         let t = taken("IMG-20261125-WA0001.jpg", None, Some(later), Clock::WallClock).unwrap();

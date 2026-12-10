@@ -126,12 +126,15 @@ pub(crate) mod samples {
     }
 
     fn rationals(tag: u16, values: &[(u32, u32)]) -> Entry {
-        let bytes: Vec<u8> = values.iter().flat_map(|(n, d)| n.to_le_bytes().into_iter().chain(d.to_le_bytes())).collect();
+        let bytes: Vec<u8> =
+            values.iter().flat_map(|(n, d)| n.to_le_bytes().into_iter().chain(d.to_le_bytes())).collect();
         (tag, RATIONAL, values.len() as u32, bytes)
     }
 
     fn ifd_len(entries: &[Entry]) -> usize {
-        2 + 12 * entries.len() + 4 + entries.iter().map(|e| if e.3.len() > 4 { e.3.len() } else { 0 }).sum::<usize>()
+        2 + 12 * entries.len()
+            + 4
+            + entries.iter().map(|e| if e.3.len() > 4 { e.3.len() } else { 0 }).sum::<usize>()
     }
 
     /// Serialises an IFD that starts at `offset` in the TIFF data.
@@ -175,7 +178,13 @@ pub(crate) mod samples {
         let make_model = [ascii(0x010F, "Xiaomi"), ascii(0x0110, "POCO X6 Pro 5G")];
         let orientation: Entry = (0x0112, SHORT, 1, 6u16.to_le_bytes().to_vec());
         // IFD0 holds pointers to the other two, so its size does not depend on their offsets.
-        let ifd0_len = ifd_len(&[make_model[0].clone(), make_model[1].clone(), orientation.clone(), long(0x8769, 0), long(0x8825, 0)]);
+        let ifd0_len = ifd_len(&[
+            make_model[0].clone(),
+            make_model[1].clone(),
+            orientation.clone(),
+            long(0x8769, 0),
+            long(0x8825, 0),
+        ]);
         let exif_at = 8 + ifd0_len;
         let gps_at = exif_at + ifd_len(&exif_ifd);
         let ifd0 = vec![

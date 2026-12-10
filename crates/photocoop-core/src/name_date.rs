@@ -101,9 +101,7 @@ fn with_time(date: DateTime, time: Option<(u8, u8, u8)>, utc: bool) -> NameDate 
 /// `-`, `_` or `:` between the fields.
 fn time_after(name: &str, pos: usize) -> Option<(u8, u8, u8)> {
     let rest = &name[pos..];
-    let rest = rest
-        .strip_prefix(" at ")
-        .or_else(|| rest.strip_prefix(['_', '-', ' ', 'T']))?;
+    let rest = rest.strip_prefix(" at ").or_else(|| rest.strip_prefix(['_', '-', ' ', 'T']))?;
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     if (6..=9).contains(&digits) {
         return hms(num(&rest[0..2])?, num(&rest[2..4])?, num(&rest[4..6])?);
@@ -177,14 +175,23 @@ mod tests {
     fn whatsapp_names_have_the_day_only() {
         assert_eq!(full("IMG-20261125-WA0001.jpg").as_deref(), Some("2026-11-25"));
         assert_eq!(full("VID-20261125-WA0003.mp4").as_deref(), Some("2026-11-25"));
-        assert_eq!(full("WhatsApp Image 2026-11-27 at 20.10.03.jpeg").as_deref(), Some("2026-11-27 20:10:03"));
-        assert_eq!(full("WhatsApp Image 2026-11-27 at 20.10.03 (1).jpeg").as_deref(), Some("2026-11-27 20:10:03"));
+        assert_eq!(
+            full("WhatsApp Image 2026-11-27 at 20.10.03.jpeg").as_deref(),
+            Some("2026-11-27 20:10:03")
+        );
+        assert_eq!(
+            full("WhatsApp Image 2026-11-27 at 20.10.03 (1).jpeg").as_deref(),
+            Some("2026-11-27 20:10:03")
+        );
     }
 
     #[test]
     fn screenshot_names() {
         assert_eq!(full("Screenshot_20261127-201003.png").as_deref(), Some("2026-11-27 20:10:03"));
-        assert_eq!(full("Screenshot_20261127_201003_com.whatsapp.jpg").as_deref(), Some("2026-11-27 20:10:03"));
+        assert_eq!(
+            full("Screenshot_20261127_201003_com.whatsapp.jpg").as_deref(),
+            Some("2026-11-27 20:10:03")
+        );
         assert_eq!(
             full("Screenshot_2026-11-27-20-10-03-123_com.android.chrome.jpg").as_deref(),
             Some("2026-11-27 20:10:03")

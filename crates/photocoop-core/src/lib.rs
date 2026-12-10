@@ -9,8 +9,8 @@
 //! - [`verified_copy`]: copying a file through a temporary name, verified by BLAKE3.
 //! - [`platform`]: time zone, free space and hidden files.
 
-pub mod dating;
 pub mod datetime;
+pub mod dating;
 pub mod local;
 pub mod metadata;
 pub mod mock;

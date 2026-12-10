@@ -209,7 +209,10 @@ mod tests {
         let (seen, stats) = tree.walk("Media", &ScanRules::default());
         assert_eq!(
             seen,
-            ["Media/WhatsApp Images/IMG-20260806-WA0012.jpg", "Media/WhatsApp Images/Private/IMG-20260806-WA0014.jpg"]
+            [
+                "Media/WhatsApp Images/IMG-20260806-WA0012.jpg",
+                "Media/WhatsApp Images/Private/IMG-20260806-WA0014.jpg"
+            ]
         );
         // `Private/.nomedia`, the file in the trash and `notes.txt`.
         assert_eq!(stats.skipped_files, 3);
