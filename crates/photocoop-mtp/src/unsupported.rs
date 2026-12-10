@@ -43,6 +43,10 @@ impl MtpSource {
     pub fn list(&self, _path: &str) -> Result<Vec<ListedObject>, SourceError> {
         match self.never {}
     }
+
+    pub fn thumbnail(&self, _entry: &SourceEntry) -> Result<Vec<u8>, SourceError> {
+        match self.never {}
+    }
 }
 
 impl Source for MtpSource {

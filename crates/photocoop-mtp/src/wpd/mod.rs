@@ -443,6 +443,42 @@ impl Device {
     pub(crate) fn close_stream(&mut self, handle: u64) {
         self.streams.remove(&handle);
     }
+
+    /// Reads the thumbnail the phone keeps for a photo or a video, usually a small JPEG.
+    pub(crate) fn thumbnail(&mut self, object_id: &str) -> Result<Vec<u8>, SourceError> {
+        /// Thumbnails are a few tens of KB: anything larger is not one.
+        const MAX: usize = 4 * 1024 * 1024;
+        let id = wide(object_id);
+        let mut optimal = 0u32;
+        let mut stream: Option<IStream> = None;
+        unsafe {
+            self.resources.GetStream(
+                PCWSTR(id.as_ptr()),
+                &WPD_RESOURCE_THUMBNAIL,
+                STGM_READ.0,
+                &mut optimal,
+                &mut stream,
+            )
+        }
+        .map_err(|e| com_err(e, "opening a thumbnail"))?;
+        let stream =
+            stream.ok_or_else(|| SourceError::new(ErrorKind::Other, "the phone returned no thumbnail"))?;
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; (optimal as usize).clamp(16 * 1024, 256 * 1024)];
+        loop {
+            let mut n = 0u32;
+            let hr = unsafe { stream.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut n)) };
+            hr.ok().map_err(|e| com_err(e, "reading a thumbnail"))?;
+            out.extend_from_slice(&buf[..n as usize]);
+            if n == 0 || hr == S_FALSE {
+                break;
+            }
+            if out.len() > MAX {
+                return Err(SourceError::new(ErrorKind::Other, "the thumbnail is too large"));
+            }
+        }
+        Ok(out)
+    }
 }
 
 impl Drop for Device {

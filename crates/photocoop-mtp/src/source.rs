@@ -1,5 +1,6 @@
 //! [`MtpSource`]: one storage of a phone, as a [`Source`].
 
+use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Read};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -7,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use photocoop_core::scan::ScanRules;
 use photocoop_core::walk::{Node, WalkStats, walk_tree};
-use photocoop_core::{ErrorKind, Source, SourceEntry, SourceError};
+use photocoop_core::{Clock, ErrorKind, Source, SourceEntry, SourceError};
 
 use crate::worker::Worker;
 use crate::wpd::{self, Com, Device};
@@ -233,6 +234,16 @@ impl MtpSource {
         children.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
         Ok(children)
     }
+
+    /// The thumbnail the phone keeps for a photo or a video, usually a small JPEG.
+    pub fn thumbnail(&self, entry: &SourceEntry) -> Result<Vec<u8>, SourceError> {
+        let object_id = match &entry.locator {
+            Some(id) => id.clone(),
+            None => self.resolve(&entry.path, false)?,
+        };
+        self.worker()
+            .call(self.options.timeouts.read, "reading a thumbnail", move |d| d.thumbnail(&object_id))
+    }
 }
 
 impl Source for MtpSource {
@@ -272,6 +283,37 @@ impl Source for MtpSource {
             &|id| Some(id.clone()),
             visit,
         )
+    }
+
+    fn clock(&self) -> Clock {
+        Clock::WallClock
+    }
+
+    fn reconnect(&self, wait: Duration) -> Result<(), SourceError> {
+        MtpSource::reconnect(self, wait)
+    }
+
+    /// Object ids may change after a reconnection: lists again the folders of `entries`, and
+    /// only those.
+    fn refresh(&self, entries: &mut [SourceEntry]) -> Result<(), SourceError> {
+        let mut by_folder: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (i, entry) in entries.iter().enumerate() {
+            let folder = entry.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+            by_folder.entry(folder.to_string()).or_default().push(i);
+        }
+        for (folder, indexes) in by_folder {
+            let children = match self.list(&folder) {
+                Ok(children) => children,
+                Err(err) if err.kind == ErrorKind::NotFound => Vec::new(),
+                Err(err) => return Err(err),
+            };
+            let ids: HashMap<&str, &str> =
+                children.iter().filter(|c| !c.is_dir).map(|c| (c.name.as_str(), c.id.as_str())).collect();
+            for i in indexes {
+                entries[i].locator = ids.get(entries[i].name()).map(|id| id.to_string());
+            }
+        }
+        Ok(())
     }
 
     fn open(&self, entry: &SourceEntry) -> Result<Box<dyn Read + Send + '_>, SourceError> {

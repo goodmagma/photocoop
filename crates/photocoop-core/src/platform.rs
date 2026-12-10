@@ -5,7 +5,7 @@
 //! free space is unknown and nothing is hidden (milestone M5).
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The offset of the computer's time zone from UTC, in seconds, at the instant `utc` (Unix
 /// seconds). Accounts for daylight saving time as it applies at that instant.
@@ -24,6 +24,23 @@ pub fn available_space(path: &Path) -> io::Result<Option<u64>> {
         }
     }
     imp::available_space(existing)
+}
+
+/// Where the index lives by default: the application data folder of the user profile.
+///
+/// - Windows: `%APPDATA%\PhotoCoop\index.sqlite`
+/// - macOS: `~/Library/Application Support/PhotoCoop/index.sqlite`
+/// - Linux: `$XDG_DATA_HOME/photocoop/index.sqlite`, or `~/.local/share/photocoop/index.sqlite`
+pub fn default_index_path() -> Option<PathBuf> {
+    let env = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let dir = if cfg!(windows) {
+        env("APPDATA")?.join("PhotoCoop")
+    } else if cfg!(target_os = "macos") {
+        env("HOME")?.join("Library/Application Support/PhotoCoop")
+    } else {
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))?.join("photocoop")
+    };
+    Some(dir.join("index.sqlite"))
 }
 
 /// Hides a file or folder from the file manager, so it is not deleted by mistake. Best effort.
@@ -128,6 +145,14 @@ mod tests {
     fn offset_is_within_a_day() {
         for utc in [0, 1_700_000_000, 1_795_810_203] {
             assert!(local_offset_at(utc).abs() <= 14 * 3600);
+        }
+    }
+
+    #[test]
+    fn index_lives_in_the_profile() {
+        if let Some(path) = default_index_path() {
+            assert!(path.ends_with("index.sqlite"));
+            assert!(path.is_absolute());
         }
     }
 
