@@ -32,6 +32,8 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(150);
 const MAX_PREVIEW: u64 = 200 << 20;
 /// Files without an EXIF thumbnail are shown whole in the grid up to this size.
 const MAX_WHOLE_THUMBNAIL: u64 = 25 << 20;
+/// The same from a phone, where reading is slower and competes with the other thumbnails.
+const MAX_PHONE_WHOLE_THUMBNAIL: u64 = 2 << 20;
 /// Previews kept in memory: the one shown and the ones next to it.
 const PREVIEWS_KEPT: usize = 3;
 /// The files of a phone are looked up again at most this often after failures.
@@ -100,6 +102,9 @@ pub(crate) struct Session {
     files: Mutex<Files>,
     closed: Arc<AtomicBool>,
     previews: Mutex<VecDeque<(u32, Image)>>,
+    /// Whole files are read one at a time: a phone refuses to open a file that is already
+    /// open ("busy"), and the preview and the details of a photo ask for it together.
+    reading: Mutex<()>,
     relocated: Mutex<Option<Instant>>,
 }
 
@@ -129,6 +134,7 @@ impl Session {
             files: Mutex::default(),
             closed: Arc::default(),
             previews: Mutex::default(),
+            reading: Mutex::default(),
             relocated: Mutex::default(),
         }
     }
@@ -339,12 +345,22 @@ impl Session {
             return None;
         }
         if let Handle::Phone(phone) = &self.handle {
-            let bytes = match phone.thumbnail(&entry) {
-                Ok(bytes) => bytes,
-                Err(err) if self.relocate(&err) => phone.thumbnail(&self.entry(id)?.0).ok()?,
-                Err(_) => return None,
+            let thumb = match phone.thumbnail(&entry) {
+                Ok(bytes) => Some(bytes),
+                Err(err) if self.relocate(&err) => phone.thumbnail(&self.entry(id)?.0).ok(),
+                Err(_) => None,
             };
-            return Some(Image { bytes: Arc::new(bytes), mime: "image/jpeg" });
+            if let Some(bytes) = thumb.filter(|b| !b.is_empty()) {
+                return Some(Image { bytes: Arc::new(bytes), mime: "image/jpeg" });
+            }
+            // The phone has no thumbnail for some files, often pictures received in chats:
+            // small ones are read whole, the window scales them down.
+            let mime = browser_mime(entry.name())?;
+            if entry.size > MAX_PHONE_WHOLE_THUMBNAIL {
+                return None;
+            }
+            let bytes = self.read_alone(&self.entry(id)?.0).ok()?;
+            return Some(Image { bytes: Arc::new(bytes), mime });
         }
         let mut reader = self.source().open(&entry).ok()?;
         let mut head = Vec::with_capacity(HEAD_LEN);
@@ -362,8 +378,14 @@ impl Session {
 
     /// The whole photo, for the large preview.
     pub fn preview(&self, id: u32) -> Result<Image, UiError> {
-        if let Some((_, image)) = lock(&self.previews).iter().find(|(i, _)| *i == id) {
-            return Ok(image.clone());
+        let cached = || lock(&self.previews).iter().find(|(i, _)| *i == id).map(|(_, image)| image.clone());
+        if let Some(image) = cached() {
+            return Ok(image);
+        }
+        let _alone = lock(&self.reading);
+        // Read meanwhile for the details, or for the window.
+        if let Some(image) = cached() {
+            return Ok(image);
         }
         let (entry, kind) =
             self.entry(id).ok_or_else(|| UiError::new("notFound", format!("no file {id}")))?;
@@ -385,6 +407,12 @@ impl Session {
         Ok(image)
     }
 
+    fn read_alone(&self, entry: &SourceEntry) -> Result<Vec<u8>, Failed> {
+        let _alone = lock(&self.reading);
+        self.read_whole(entry)
+    }
+
+    /// Call with `reading` held.
     fn read_whole(&self, entry: &SourceEntry) -> Result<Vec<u8>, Failed> {
         if entry.size > MAX_PREVIEW {
             return Err(Failed::Ui(UiError::new(
@@ -408,7 +436,7 @@ impl Session {
         let meta = if kind == MediaKind::Photo.as_str() {
             let bytes = match self.preview(id) {
                 Ok(image) => image.bytes.as_ref().clone(),
-                Err(_) => self.read_whole(&entry)?,
+                Err(_) => self.read_alone(&entry)?,
             };
             metadata::read_bytes(bytes).ok()
         } else {
