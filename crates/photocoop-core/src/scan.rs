@@ -28,6 +28,24 @@ impl Origin {
             Origin::Other => "other",
         }
     }
+
+    pub fn parse(s: &str) -> Option<Origin> {
+        [Origin::Camera, Origin::WhatsApp, Origin::Screenshot, Origin::Other]
+            .into_iter()
+            .find(|o| o.as_str() == s)
+    }
+
+    /// A guess from the file name alone, for files whose folder is not known.
+    pub fn guess(file_name: &str) -> Origin {
+        let lower = file_name.to_ascii_lowercase();
+        if lower.contains("-wa") || lower.starts_with("whatsapp ") {
+            Origin::WhatsApp
+        } else if lower.starts_with("screenshot") {
+            Origin::Screenshot
+        } else {
+            Origin::Other
+        }
+    }
 }
 
 /// A folder to scan on an Android phone.
@@ -74,6 +92,19 @@ pub const ANDROID_FOLDERS: &[FolderPreset] = &[
 pub enum MediaKind {
     Photo,
     Video,
+}
+
+impl MediaKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MediaKind::Photo => "photo",
+            MediaKind::Video => "video",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<MediaKind> {
+        [MediaKind::Photo, MediaKind::Video].into_iter().find(|k| k.as_str() == s)
+    }
 }
 
 const PHOTO_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "dng", "avif"];
@@ -191,6 +222,17 @@ impl ScanRules {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn origins() {
+        assert_eq!(Origin::guess("IMG-20261125-WA0001.jpg"), Origin::WhatsApp);
+        assert_eq!(Origin::guess("WhatsApp Image 2026-11-27 at 20.10.03.jpeg"), Origin::WhatsApp);
+        assert_eq!(Origin::guess("Screenshot_20261127-201003.png"), Origin::Screenshot);
+        assert_eq!(Origin::guess("IMG_20261127_201003.jpg"), Origin::Other);
+        for o in [Origin::Camera, Origin::WhatsApp, Origin::Screenshot, Origin::Other] {
+            assert_eq!(Origin::parse(o.as_str()), Some(o));
+        }
+    }
 
     #[test]
     fn media_kind_by_extension() {
