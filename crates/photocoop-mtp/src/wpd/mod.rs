@@ -431,7 +431,8 @@ impl Device {
         .map_err(|e| com_err(e, "deleting a file"))?;
         match self.get_values(object_id, &self.object_keys) {
             Err(e) if classify(e.code().0) == ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(com_err(e, "checking the deletion")),
+            // Deleted, most likely, but not checked: a later attempt finds it gone, or not.
+            Err(e) => Err(com_err(e, "deleted, but checking it failed")),
             Ok(_) => Err(SourceError::new(ErrorKind::Other, "the phone did not delete the file")),
         }
     }

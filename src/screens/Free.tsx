@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { Check, Pause, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
+import { Check, Pause, ShieldCheck, Smartphone, Trash2, TriangleAlert } from "lucide-react";
 import { api, errorText, type FreeInfo, type FreeReport, type FreeRequest, type Item, type SessionInfo, type UiError } from "../api";
 import { bytes, items as itemsLabel, monthTitle } from "../format";
 import { num, t, tn, type Key } from "../i18n";
 import { ErrorBox, rich } from "../ui";
 import { Dialog } from "./Albums";
-import { Thumb } from "./Grid";
 
 /** A deletion under way, as its events told it. */
 export interface FreeRun {
@@ -47,7 +46,7 @@ const KEEP: [number, Key][] = [
 
 interface Props {
   session: SessionInfo;
-  /** The files of the phone, for the one being deleted. */
+  /** The files of the phone: the plan is worked out again when they change. */
   items: Item[];
   request: FreeRequest;
   setRequest: (r: FreeRequest) => void;
@@ -78,7 +77,7 @@ export function FreeScreen(props: Props) {
     );
   }
   if (run?.report) return <FreeDone report={run.report} onHome={props.onHome} onContinue={props.onContinue} />;
-  if (run) return <FreeProgress session={props.session} items={props.items} run={run} onStop={props.onStop} />;
+  if (run) return <FreeProgress run={run} onStop={props.onStop} />;
   return <FreePlan {...props} />;
 }
 
@@ -247,10 +246,9 @@ function FreeConfirm(props: { info: FreeInfo; onClose: () => void; onStart: (inf
   );
 }
 
-function FreeProgress(props: { session: SessionInfo; items: Item[]; run: FreeRun; onStop: () => void }) {
+function FreeProgress(props: { run: FreeRun; onStop: () => void }) {
   const { run } = props;
   const paused = run.waiting !== null;
-  const item = run.currentId !== null ? props.items.find((i) => i.id === run.currentId) : undefined;
   const share = run.files > 0 ? (100 * run.done) / run.files : 0;
   return (
     <div className="center">
@@ -274,7 +272,10 @@ function FreeProgress(props: { session: SessionInfo; items: Item[]; run: FreeRun
           </div>
         ) : run.currentName ? (
           <div className="current">
-            <div className="thumb">{item && <Thumb session={props.session.session} item={item} />}</div>
+            {/* No thumbnail: nothing else is read from the phone while it deletes. */}
+            <div className="thumb">
+              <Smartphone size={22} />
+            </div>
             <div>
               <div>{run.currentName}</div>
               <div className="muted small">{t("free.checking")}</div>

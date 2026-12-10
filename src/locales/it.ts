@@ -380,9 +380,9 @@ export const it = {
   "free.freed": "{size} liberati",
   "free.starting": "Preparo la cancellazione…",
   "free.checking": "copia ricontrollata: la cancello dal telefono",
-  "free.lostTitle": "Il telefono si è scollegato",
+  "free.lostTitle": "Il telefono non risponde",
   "free.lostText":
-    "Niente è stato cancellato a metà. Ricollega il cavo e sblocca il telefono: continuo da dove ero rimasto.",
+    "Niente è stato cancellato a metà. Sblocca il telefono; se non basta, scollega e ricollega il cavo: continuo da dove ero rimasto.",
   "free.safe": "Ricontrollo ogni copia prima di cancellare. Se ti fermi, quello che resta rimane sul telefono.",
   "free.stop": "Ferma",
   "free.failed": "Non ho cancellato niente",

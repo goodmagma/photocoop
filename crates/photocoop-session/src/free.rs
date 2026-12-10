@@ -257,7 +257,7 @@ fn free_files(
                 emit(Event::FreeProgress { done, total, freed });
             }
             free::Event::Waiting { error } => {
-                let _ = write(words.waiting.to_string());
+                let _ = write(format!("{} ({error})", words.waiting));
                 emit(Event::FreeWaiting { error: error.into() });
             }
             free::Event::Resumed => {
@@ -395,7 +395,7 @@ const IT: Words = Words {
     copy_damaged: "la copia nell'archivio non è integra",
     changed: "sul telefono è cambiato dopo la copia",
     failed_file: "il telefono non l'ha cancellato:",
-    waiting: "Il telefono si è scollegato: aspetto che torni.",
+    waiting: "Il telefono non risponde: aspetto che torni.",
     resumed: "Il telefono è tornato: continuo.",
     failed: "Non sono riuscito a continuare:",
     done: "Finito il",
@@ -421,7 +421,7 @@ const EN: Words = Words {
     copy_damaged: "its copy in the archive is not intact",
     changed: "it changed on the phone after it was copied",
     failed_file: "the phone did not delete it:",
-    waiting: "The phone was unplugged: waiting for it.",
+    waiting: "The phone does not answer: waiting for it.",
     resumed: "The phone is back: going on.",
     failed: "Could not go on:",
     done: "Finished on",

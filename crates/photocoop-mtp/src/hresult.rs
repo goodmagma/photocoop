@@ -14,6 +14,12 @@ const fn win32(code: u32) -> u32 {
 const E_ACCESSDENIED: u32 = win32(5);
 const E_NOTIMPL: u32 = 0x8000_4001;
 const E_ABORT: u32 = 0x8000_4004;
+/// The MTP driver passes on the phone's MTP response codes as `0x8004_xxxx`: seen with
+/// `0x8004_2009` (Invalid_ObjectHandle) when reading a file just deleted.
+const fn mtp(response: u32) -> u32 {
+    0x8004_0000 | response
+}
+
 const E_WPD_DEVICE_NOT_OPEN: u32 = 0x802A_0002;
 const E_WPD_DEVICE_IS_HUNG: u32 = 0x802A_0006;
 
@@ -22,7 +28,13 @@ pub fn classify(hresult: i32) -> ErrorKind {
     match hresult as u32 {
         // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_NOT_FOUND
         c if c == win32(2) || c == win32(3) || c == win32(1168) => ErrorKind::NotFound,
+        // MTP Invalid_ObjectHandle: the file is no longer there.
+        c if c == mtp(0x2009) => ErrorKind::NotFound,
         E_ACCESSDENIED => ErrorKind::AccessDenied,
+        // MTP Object_WriteProtected, Store_Read_Only, Access_Denied
+        c if c == mtp(0x200D) || c == mtp(0x200E) || c == mtp(0x200F) => ErrorKind::AccessDenied,
+        // MTP Device_Busy
+        c if c == mtp(0x2019) => ErrorKind::Busy,
         // ERROR_NOT_READY, ERROR_GEN_FAILURE ("device not functioning"), ERROR_DEV_NOT_EXIST,
         // ERROR_NO_SUCH_DEVICE, ERROR_IO_DEVICE, ERROR_DEVICE_NOT_CONNECTED, ERROR_DEVICE_REMOVED
         c if [21, 31, 55, 433, 1117, 1167, 1617].iter().any(|&w| c == win32(w)) => ErrorKind::Disconnected,
@@ -71,6 +83,10 @@ mod tests {
         assert_eq!(classify(h(0x8007_0005)), ErrorKind::AccessDenied);
         assert_eq!(classify(h(0x8007_0002)), ErrorKind::NotFound);
         assert_eq!(classify(h(0x8007_0490)), ErrorKind::NotFound);
+        assert_eq!(classify(h(0x8004_2009)), ErrorKind::NotFound);
+        assert_eq!(classify(h(0x8004_200F)), ErrorKind::AccessDenied);
+        assert_eq!(classify(h(0x8004_2019)), ErrorKind::Busy);
+        assert_eq!(classify(h(0x8004_2002)), ErrorKind::Other);
         assert_eq!(classify(h(0x8007_00AA)), ErrorKind::Busy);
         assert_eq!(classify(h(0x8007_04C7)), ErrorKind::Cancelled);
         assert_eq!(classify(h(0x8000_4001)), ErrorKind::Unsupported);

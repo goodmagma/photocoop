@@ -367,8 +367,9 @@ export const en: Record<Key, string> = {
   "free.freed": "{size} freed",
   "free.starting": "Getting ready to delete…",
   "free.checking": "copy checked: deleting it from the phone",
-  "free.lostTitle": "The phone was unplugged",
-  "free.lostText": "Nothing was half deleted. Plug the cable back in and unlock the phone: I will go on from where I stopped.",
+  "free.lostTitle": "The phone does not answer",
+  "free.lostText":
+    "Nothing was half deleted. Unlock the phone; if that is not enough, unplug the cable and plug it back in: I will go on from where I stopped.",
   "free.safe": "Every copy is checked before deleting. If you stop, what is left stays on the phone.",
   "free.stop": "Stop",
   "free.failed": "Nothing was deleted",
