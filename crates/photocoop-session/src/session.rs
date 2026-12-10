@@ -1,7 +1,7 @@
 //! One source opened by the user, or the archive shown in the gallery: its files, and what
 //! the grid and the viewer read from them.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -260,6 +260,53 @@ impl Session {
         let files = lock(&self.files);
         let i = files.position(id)?;
         Some((files.entries.get(i)?.clone(), files.items.get(i)?.kind))
+    }
+
+    /// The files of a phone, for freeing space: dated by when they were taken, or else by
+    /// when they were last modified.
+    pub fn free_candidates(&self) -> Vec<photocoop_core::free::Candidate> {
+        let files = lock(&self.files);
+        files
+            .items
+            .iter()
+            .zip(&files.entries)
+            .map(|(item, entry)| photocoop_core::free::Candidate {
+                origin: match item.origin {
+                    "camera" => Origin::Camera,
+                    "whatsapp" => Origin::WhatsApp,
+                    "screenshot" => Origin::Screenshot,
+                    _ => Origin::Other,
+                },
+                date: item.taken.or(entry.modified),
+                entry: entry.clone(),
+            })
+            .collect()
+    }
+
+    /// The id of each file, by its path on the source.
+    pub fn ids_by_path(&self) -> HashMap<String, u32> {
+        let files = lock(&self.files);
+        files.items.iter().zip(&files.entries).map(|(item, entry)| (entry.path.clone(), item.id)).collect()
+    }
+
+    /// Takes out of the list the files at `paths`, deleted from the source. The others keep
+    /// their ids, so the thumbnails already shown stay right. Whether any went.
+    pub fn forget_paths(&self, paths: &HashSet<String>) -> bool {
+        let mut files = lock(&self.files);
+        let keep: Vec<bool> = files.entries.iter().map(|e| !paths.contains(&e.path)).collect();
+        if keep.iter().all(|&k| k) {
+            return false;
+        }
+        let mut flags = keep.iter();
+        files.items.retain(|_| *flags.next().unwrap_or(&true));
+        let mut flags = keep.iter();
+        files.entries.retain(|_| *flags.next().unwrap_or(&true));
+        if !files.known.is_empty() {
+            let mut flags = keep.iter();
+            files.known.retain(|_| *flags.next().unwrap_or(&true));
+        }
+        files.positions = files.items.iter().enumerate().map(|(i, item)| (item.id, i)).collect();
+        true
     }
 
     /// Where file `id` is on this computer, for a folder or the archive.

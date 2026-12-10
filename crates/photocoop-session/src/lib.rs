@@ -1,11 +1,12 @@
 //! What the PhotoCoop app does, without its user interface: the settings, the phone connected
-//! over USB, the files of the chosen source with their thumbnails, the copy, and the archive
-//! shown as a gallery, with its albums. The Tauri
+//! over USB, the files of the chosen source with their thumbnails, the copy, freeing space on
+//! the phone, and the archive shown as a gallery, with its albums. The Tauri
 //! layer turns the methods of [`Engine`] into commands and its [`Event`]s into window events.
 
 mod albums;
 mod copy;
 mod error;
+mod free;
 mod items;
 mod phone;
 mod session;
@@ -31,6 +32,7 @@ use serde::Serialize;
 pub use albums::{AlbumAdded, AlbumInfo, AlbumList, AlbumRemoved};
 pub use copy::{CopySummary, DestRequest, FailedFile, PlanInfo};
 pub use error::UiError;
+pub use free::{Count, FreeInfo, FreeMonth, FreeReport, FreeRequest, KeptFile};
 pub use items::Item;
 pub use phone::PhoneState;
 pub use photocoop_core::listing::PhoneOptions;
@@ -117,6 +119,32 @@ pub enum Event {
     CopyFailed {
         error: UiError,
     },
+    /// Freeing space: checking and deleting file `index` (from 0) of `total`, item `id` of
+    /// the phone.
+    FreeFile {
+        index: usize,
+        total: usize,
+        id: Option<u32>,
+        name: String,
+    },
+    /// `done` files of `total` handled, `freed` bytes deleted so far.
+    FreeProgress {
+        done: usize,
+        total: usize,
+        freed: u64,
+    },
+    /// The phone went away while freeing space: waiting for it. Nothing is half deleted.
+    FreeWaiting {
+        error: UiError,
+    },
+    FreeResumed,
+    FreeDone {
+        summary: FreeReport,
+    },
+    /// Freeing space could not start: nothing was deleted.
+    FreeFailed {
+        error: UiError,
+    },
 }
 
 pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;
@@ -149,8 +177,11 @@ struct Inner {
     generation: AtomicU64,
     thumbs: Thumbs,
     tiles: Tiles,
+    /// The copy, or the deletion that frees space on the phone, running now: one at a time.
     copy: Mutex<Option<Cancel>>,
     write_lock: Arc<Mutex<()>>,
+    /// The log of the last deletion.
+    free_log: Mutex<Option<PathBuf>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -179,6 +210,7 @@ impl Engine {
                 tiles: Tiles::start(cache_dir.join("tiles"), network),
                 copy: Mutex::default(),
                 write_lock: Arc::default(),
+                free_log: Mutex::default(),
             }),
         }
     }

@@ -493,3 +493,62 @@ fn events_are_camel_case_json() {
     let dest: DestRequest = serde_json::from_str(r#"{"kind":"archive","splitByDate":false}"#).unwrap();
     assert_eq!(dest, DestRequest::Archive { split_by_date: false });
 }
+
+#[test]
+fn frees_space_on_the_phone_only_for_what_the_archive_has() {
+    let s = setup();
+    s.engine.set_archive(&s.dir.path().join("Foto")).unwrap();
+    let source = phone();
+    let session = open_mock(&s, source.clone());
+    let keep_none = FreeRequest { keep_days: 0, whatsapp: false };
+    // Nothing is in the archive yet.
+    let plan = s.engine.plan_free(keep_none).unwrap();
+    assert_eq!((plan.files, plan.not_archived.files), (0, 3));
+
+    let summary = copy(&s, vec![0, 1, 2], DestRequest::Archive { split_by_date: true });
+    assert_eq!(summary.copied, 3);
+    let plan = s.engine.plan_free(keep_none).unwrap();
+    assert_eq!((plan.files, plan.bytes), (2, 24));
+    assert_eq!(plan.whatsapp, Count { files: 1, bytes: 8 });
+    assert_eq!(plan.months, [FreeMonth { month: Some("2026-11".into()), files: 2, bytes: 24 }]);
+    // Keeping a hundred years keeps everything.
+    let plan = s.engine.plan_free(FreeRequest { keep_days: 36_500, whatsapp: true }).unwrap();
+    assert_eq!((plan.files, plan.recent.files), (0, 3));
+
+    s.engine.start_free(FreeRequest { keep_days: 0, whatsapp: true }, "it").unwrap();
+    // The phone's list loses them first.
+    s.events.wait(|e| matches!(e, Event::ItemsChanged { session: id } if *id == session));
+    let done = match s.events.wait(|e| matches!(e, Event::FreeDone { .. } | Event::FreeFailed { .. })) {
+        Event::FreeDone { summary } => summary,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((done.deleted, done.bytes, done.left, done.stopped.clone()), (3, 32, 0, None));
+    assert!(done.kept.is_empty());
+    assert_eq!(source.deleted().len(), 3);
+    assert_eq!(source.writers(), (false, 1));
+    // The log, in the language of the window.
+    let log = std::path::PathBuf::from(&done.log);
+    assert!(log.starts_with(s.dir.path().join("data").join("logs")));
+    assert!(log.file_name().unwrap().to_string_lossy().ends_with(" spazio liberato.txt"));
+    let text = fs::read_to_string(&log).unwrap();
+    assert_eq!(text.matches("CANCELLATO\t").count(), 3, "{text}");
+    assert!(text.contains("Cancellati dal telefono: 3 (0,0 MB)"), "{text}");
+    assert_eq!(s.engine.free_log(), Some(log));
+    // The phone's list no longer has them; the archive still does.
+    assert!(s.engine.items().unwrap().is_empty());
+    assert_eq!(fs::read(s.dir.path().join("Foto/2026/11/IMG_20261129_135259.jpg")).unwrap(), b"camera photo");
+}
+
+#[test]
+fn freeing_space_needs_a_phone() {
+    let s = setup();
+    s.engine.set_archive(&s.dir.path().join("Foto")).unwrap();
+    let folder = s.dir.path().join("photos");
+    fs::create_dir_all(&folder).unwrap();
+    s.engine.open_folder(&folder).unwrap();
+    s.events.wait(|e| matches!(e, Event::ListingDone { .. }));
+    let err = s.engine.plan_free(FreeRequest { keep_days: 0, whatsapp: true }).unwrap_err();
+    assert_eq!(err.code, "noPhone");
+    let err = s.engine.start_free(FreeRequest { keep_days: 0, whatsapp: true }, "en").unwrap_err();
+    assert_eq!(err.code, "noPhone");
+}

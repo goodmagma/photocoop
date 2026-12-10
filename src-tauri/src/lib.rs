@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use photocoop_session::{
-    AlbumAdded, AlbumList, AlbumRemoved, ArchiveStatus, DestRequest, Details, Engine, Image, Item,
-    PhoneOptions, PhoneState, Place, PlanInfo, SessionInfo, Settings, UiError,
+    AlbumAdded, AlbumList, AlbumRemoved, ArchiveStatus, DestRequest, Details, Engine, FreeInfo, FreeRequest,
+    Image, Item, PhoneOptions, PhoneState, Place, PlanInfo, SessionInfo, Settings, UiError,
 };
 use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response};
@@ -26,13 +26,17 @@ type Result<T> = std::result::Result<T, UiError>;
 /// has it, else English. Keep in sync with `Lang` in src/i18n.ts.
 #[tauri::command]
 async fn get_language(engine: State<'_, Engine>) -> Result<&'static str> {
+    Ok(language(&engine))
+}
+
+fn language(engine: &Engine) -> &'static str {
     let picked = engine.settings().language;
     let supported = |code: &str| match code.get(..2).map(str::to_ascii_lowercase).as_deref() {
         Some("it") => Some("it"),
         Some("en") => Some("en"),
         _ => None,
     };
-    Ok(supported(&picked).or_else(|| sys_locale::get_locale().and_then(|l| supported(&l))).unwrap_or("en"))
+    supported(&picked).or_else(|| sys_locale::get_locale().and_then(|l| supported(&l))).unwrap_or("en")
 }
 
 #[tauri::command]
@@ -185,6 +189,33 @@ async fn rename_album(engine: State<'_, Engine>, session: u64, album: i64, name:
 #[tauri::command]
 async fn delete_album(engine: State<'_, Engine>, session: u64, album: i64) -> Result<AlbumRemoved> {
     engine.delete_album(session, album)
+}
+
+/// What freeing space on the phone open now would delete.
+#[tauri::command]
+async fn plan_free(engine: State<'_, Engine>, request: FreeRequest) -> Result<FreeInfo> {
+    engine.plan_free(request)
+}
+
+/// Deletes from the phone what is safe in the archive; the events tell how it goes.
+#[tauri::command]
+async fn start_free(engine: State<'_, Engine>, request: FreeRequest) -> Result<()> {
+    engine.start_free(request, language(&engine))
+}
+
+#[tauri::command]
+async fn cancel_free(engine: State<'_, Engine>) -> Result<()> {
+    engine.cancel_free();
+    Ok(())
+}
+
+/// Opens the list of what was deleted last time, in the text editor.
+#[tauri::command]
+async fn open_free_log(app: AppHandle, engine: State<'_, Engine>) -> Result<()> {
+    let path = engine.free_log().ok_or_else(|| UiError::new("notFound", "nothing was deleted yet"))?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|e| UiError::new("other", e.to_string()))
 }
 
 /// Opens the folder of an album in the file manager.
@@ -409,6 +440,10 @@ pub fn run() {
             rename_album,
             delete_album,
             open_album_folder,
+            plan_free,
+            start_free,
+            cancel_free,
+            open_free_log,
             open_map_copyright,
         ])
         .run(tauri::generate_context!())
