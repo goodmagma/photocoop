@@ -295,6 +295,7 @@ pub fn run(
     let mut done_bytes = 0u64;
     let mut summary = Summary { already: plan.already.len(), ..Summary::default() };
     let (mut attempts, mut reconnects, mut write_failures) = (0u32, 0u32, 0u32);
+    let mut looked_up = false;
     let mut i = 0;
     while i < entries.len() {
         if cancel.is_cancelled() {
@@ -341,6 +342,15 @@ pub fn run(
                 }
                 FileResult::Failed { reason, detail }
             }
+            Err(Failure::File(FailReason::NotFound, detail)) if entry.locator.is_some() && !looked_up => {
+                // The source may have given its files new ids since they were listed (it went
+                // away and came back meanwhile): look them up again, then try once more.
+                looked_up = true;
+                if source.refresh(&mut entries[i..]).is_ok() && entries[i].locator.is_some() {
+                    continue;
+                }
+                FileResult::Failed { reason: FailReason::NotFound, detail }
+            }
             Err(Failure::File(reason, detail)) => FileResult::Failed { reason, detail },
             Err(Failure::Write(err)) => {
                 if err.kind() == io::ErrorKind::StorageFull {
@@ -381,7 +391,7 @@ pub fn run(
         done_bytes += entry.size;
         events(Event::Bytes { done: done_bytes, total: total_bytes });
         events(Event::Done { index: i, entry: &entry, result: &result });
-        (attempts, reconnects) = (0, 0);
+        (attempts, reconnects, looked_up) = (0, 0, false);
         i += 1;
     }
     archive::remove_tmp_dir(dest.root());
@@ -803,14 +813,32 @@ mod tests {
     }
 
     #[test]
+    fn files_listed_before_a_reconnection_are_looked_up_again() {
+        let s = setup();
+        let source = phone();
+        let listed = entries(&source);
+        // Plugged out and in between the listing and the copy: the old ids are stale.
+        source.unplug();
+        source.reconnect(Duration::ZERO).unwrap();
+        let dest = s.dest(true);
+        let plan = plan(&source, listed, &dest).unwrap();
+        let summary =
+            run(&source, plan, &dest, &ImportOptions::default(), &Cancel::new(), &mut |_| {}).unwrap();
+        assert_eq!((summary.copied, summary.failed.len()), (4, 0));
+    }
+
+    #[test]
     fn broken_files_are_skipped_and_reported() {
         let s = setup();
         let source = phone();
         source.add_fault(Fault::Truncate { path: format!("{CAMERA}/big.jpg"), after: 500 });
-        source.add_fault(Fault::Open {
-            path: format!("{CAMERA}/VID_20250102_101010.mp4"),
-            kind: ErrorKind::NotFound,
-        });
+        // Twice: a file not found is looked up again once.
+        for _ in 0..2 {
+            source.add_fault(Fault::Open {
+                path: format!("{CAMERA}/VID_20250102_101010.mp4"),
+                kind: ErrorKind::NotFound,
+            });
+        }
         let summary = import(&source, &s.dest(true), &ImportOptions::default());
         assert_eq!(summary.copied, 2);
         let failed: Vec<_> = summary.failed.iter().map(|(e, reason, _)| (e.name(), *reason)).collect();
