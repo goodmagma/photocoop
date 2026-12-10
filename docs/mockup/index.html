@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhotoCoop – mockup</title>
+<!--
+  Clickable mockup of the import flow: choose a source, read the files, browse them grouped by
+  period, select and copy. Self-contained: no network, fake photos, accelerated timings.
+-->
+<style>
+:root {
+  --bg: #f6f4ef;
+  --panel: #ffffff;
+  --text: #1f1d1a;
+  --muted: #6b665e;
+  --border: #e3ded3;
+  --accent: #b45f06;
+  --accent-hover: #9a5005;
+  --accent-soft: #fcefdc;
+  --ok: #2e7d32;
+  --ok-soft: #e6f2e6;
+  --warn: #8a5a00;
+  --warn-soft: #fff4d6;
+  --danger: #c62828;
+  color-scheme: light;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
+h1 { font-size: 26px; margin: 8px 0 6px; text-align: center; }
+h2 { font-size: 18px; margin: 0; }
+h3 { margin: 0; }
+a { color: var(--accent); }
+code { font-size: 12px; background: #f1ede5; padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.spacer { flex: 1; }
+.ok { color: var(--ok); }
+.ic { flex: none; vertical-align: -0.2em; }
+
+button {
+  font: inherit; font-weight: 600; cursor: pointer; border: none; border-radius: 8px;
+  padding: 9px 18px; background: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+button:hover { background: var(--accent-hover); }
+button:disabled { opacity: 0.45; cursor: default; pointer-events: none; }
+button.ghost { background: transparent; color: var(--text); font-weight: 500; }
+button.ghost:hover { background: #ece8df; }
+button.secondary { background: var(--panel); color: var(--text); border: 1px solid var(--border); font-weight: 500; }
+button.secondary:hover { background: #f1ede5; }
+button.danger { background: var(--danger); }
+button.danger:hover { background: #a51f1f; }
+button.big { padding: 13px 26px; font-size: 16px; border-radius: 10px; }
+button.small { padding: 4px 10px; font-size: 13px; }
+
+/* --- mockup controls (not part of the app) ------------------------------------------------ */
+.mockbar {
+  height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 10px;
+  background: #1d1b19; color: #cfc8bb; font-size: 12px; overflow-x: auto; white-space: nowrap;
+}
+.mockbar b { color: #ffcf8a; letter-spacing: 0.08em; margin-right: 6px; }
+.mockbar button { padding: 3px 9px; border-radius: 5px; background: #34302b; color: #e9e3d8; font-weight: 500; font-size: 12px; }
+.mockbar button:hover { background: #4a443d; }
+.mockbar button.on { background: var(--accent); color: #fff; }
+.mb-label { margin: 0 4px 0 8px; color: #8f877a; }
+.mb-sep { width: 1px; height: 18px; background: #443f39; margin: 0 6px; flex: none; }
+
+/* --- app frame ----------------------------------------------------------------------------- */
+.app { display: flex; flex-direction: column; height: calc(100vh - 34px); }
+.topbar {
+  display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 18px; flex: none;
+  background: var(--panel); border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
+.crumb { color: #c5bfb3; }
+.where { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+button.archive-chip { background: transparent; color: var(--muted); font-size: 13px; font-weight: 400; padding: 6px 10px; }
+button.archive-chip:hover { background: #f1ede5; color: var(--text); }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.center { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 36px 24px; }
+.lead { color: var(--muted); margin: 0 0 26px; font-size: 15px; text-align: center; max-width: 560px; }
+.actions-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.actions-row.end { justify-content: flex-end; }
+
+/* --- source --------------------------------------------------------------------------------- */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; width: 100%; max-width: 840px; }
+.card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 24px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.card .icon { width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.card p { margin: 0; }
+.card .actions { margin-top: auto; padding-top: 6px; }
+.status { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); flex: none; }
+.status.off .dot { background: #b9b2a5; }
+.steps { margin: 0; padding-left: 20px; color: var(--muted); line-height: 1.8; }
+.check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
+.check small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.check.sub { margin-left: 28px; }
+.check:has(input:disabled) { opacity: 0.5; cursor: default; }
+.footnote {
+  margin-top: 26px; width: 100%; max-width: 840px; display: flex; flex-wrap: wrap; gap: 8px 24px;
+  justify-content: space-between; color: var(--muted); font-size: 13px;
+}
+.footnote span { display: flex; align-items: center; gap: 6px; }
+
+/* --- reading -------------------------------------------------------------------------------- */
+.reading { justify-content: center; gap: 14px; }
+.spinner { width: 56px; height: 56px; border-radius: 50%; border: 5px solid #eadfcd; border-top-color: var(--accent); animation: spin 1s linear infinite; }
+.spinner.small { width: 22px; height: 22px; border-width: 3px; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.count { display: flex; flex-direction: column; align-items: center; font-size: 42px; font-weight: 700; line-height: 1.1; }
+.count small { font-size: 14px; font-weight: 400; color: var(--muted); }
+.places { list-style: none; padding: 0; margin: 6px 0; min-width: 340px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+.places li { display: flex; justify-content: space-between; gap: 24px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.places li:first-child { border-top: none; }
+.places .pc.ok { color: var(--ok); font-weight: 600; }
+.note { color: var(--muted); max-width: 440px; text-align: center; margin: 0; }
+
+/* --- grid ----------------------------------------------------------------------------------- */
+.gridscreen { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.toolbar {
+  display: flex; align-items: center; gap: 12px; padding: 10px 18px; flex-wrap: wrap;
+  background: var(--panel); border-bottom: 1px solid var(--border);
+}
+.seg { display: inline-flex; background: #eee9df; border-radius: 9px; padding: 3px; }
+.seg button { background: transparent; color: var(--text); padding: 6px 14px; font-weight: 500; border-radius: 7px; }
+.seg button:hover { background: #e4ded2; }
+.seg button.on { background: var(--panel); box-shadow: 0 1px 3px rgb(0 0 0 / 12%); font-weight: 600; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 5px 12px; border-radius: 999px; font-weight: 500; }
+.chip:hover { background: #f1ede5; }
+.chip.on, .chip.on:hover { background: var(--accent-soft); border-color: #e9c48f; color: #7a3f00; }
+.chip-sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+.zoom { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.zoom input { accent-color: var(--accent); width: 110px; }
+.scroll { --tile: 140px; position: relative; flex: 1; overflow: auto; padding: 0 18px 110px; user-select: none; }
+.group-h {
+  position: sticky; top: 0; z-index: 3; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  padding: 16px 0 10px; background: rgb(246 244 239 / 94%); backdrop-filter: blur(6px);
+}
+.group-h h3 { font-size: 18px; }
+.group-h .meta { color: var(--muted); font-size: 13px; }
+.new { color: var(--accent); font-weight: 600; }
+.gsel { margin-left: auto; display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+.gsel input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr)); gap: 4px; }
+.tile { position: relative; aspect-ratio: 1; border-radius: 4px; cursor: pointer; overflow: hidden; }
+.tile:hover { filter: brightness(1.05); }
+.tile.copied::after { content: ""; position: absolute; inset: 0; background: rgb(246 244 239 / 45%); z-index: 1; }
+.tile.selected { box-shadow: inset 0 0 0 3px var(--accent); }
+.tile.copied.selected::after { display: none; }
+.tile.selected::before { content: ""; position: absolute; inset: 3px; border: 2px solid #fff; border-radius: 2px; z-index: 1; }
+.tile .sel {
+  position: absolute; top: 7px; left: 7px; z-index: 2; width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid #fff; background: rgb(0 0 0 / 20%); color: transparent; display: none; place-items: center;
+}
+.tile:hover .sel, .selecting .tile .sel { display: grid; }
+.tile.selected .sel { display: grid; background: var(--accent); color: #fff; }
+.tile-zoom {
+  position: absolute; top: 6px; right: 6px; z-index: 2; width: 26px; height: 26px; padding: 0;
+  border-radius: 6px; background: rgb(0 0 0 / 38%); color: #fff; display: none;
+}
+.tile-zoom:hover { background: rgb(0 0 0 / 60%); }
+.tile:hover .tile-zoom { display: inline-flex; }
+.badge-vid {
+  position: absolute; left: 7px; bottom: 6px; z-index: 2; display: flex; align-items: center; gap: 3px;
+  color: #fff; font-size: 12px; font-weight: 600; text-shadow: 0 1px 2px rgb(0 0 0 / 60%);
+}
+.badges { position: absolute; right: 6px; bottom: 6px; z-index: 2; display: flex; gap: 4px; }
+.badge { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+.badge.done { background: var(--ok); }
+.badge.wa { background: rgb(0 0 0 / 45%); }
+.empty { padding: 60px; text-align: center; color: var(--muted); }
+.years { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; padding: 18px 0; }
+.year {
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 10px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; font-weight: 400;
+}
+.year:hover { background: var(--panel); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
+.mosaic { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px; aspect-ratio: 3 / 2; border-radius: 8px; overflow: hidden; }
+.mosaic span:first-child { grid-row: span 2; }
+.ytitle { font-size: 20px; font-weight: 700; padding: 0 4px; }
+.year .meta { padding: 0 4px 4px; color: var(--muted); }
+.bottombar {
+  position: absolute; left: 18px; right: 18px; bottom: 16px; z-index: 5; display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px 12px 20px; border-radius: 12px; background: #2a2622; color: #fff; box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+.bb-text { display: flex; flex-direction: column; gap: 2px; }
+.bb-text .ic { color: #8fd694; }
+.bb-hint { font-size: 12px; color: #bdb5a8; }
+.bottombar button.ghost { color: #fff; }
+.bottombar button.ghost:hover { background: rgb(255 255 255 / 12%); }
+
+/* --- copy and summary ----------------------------------------------------------------------- */
+.copy-card {
+  width: 100%; max-width: 580px; margin: auto 0; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 16px;
+}
+.copy-card h1 { margin: 0; font-size: 22px; text-align: left; }
+.bar { height: 12px; background: #eee9df; border-radius: 6px; overflow: hidden; }
+.bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.1s linear; }
+.bar > div.paused { background: #d2a463; }
+.cp-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.current { display: flex; gap: 12px; align-items: center; }
+.current .thumb { width: 56px; height: 56px; border-radius: 6px; flex: none; }
+.alert { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; background: var(--warn-soft); border: 1px solid #f0d58a; color: #5c3d00; line-height: 1.45; }
+.alert.info { background: var(--accent-soft); border-color: #efd2a6; }
+.safe { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; margin: 0; }
+.copy-card .actions-row { justify-content: flex-end; }
+.done-icon { width: 84px; height: 84px; border-radius: 50%; background: var(--ok-soft); color: var(--ok); display: grid; place-items: center; margin-top: 12px; }
+.done-icon.warn { background: var(--warn-soft); color: var(--warn); }
+.stats { list-style: none; padding: 0; margin: 0 0 24px; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 520px; }
+.stats li { display: flex; gap: 14px; align-items: baseline; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
+.stats b { font-size: 22px; min-width: 52px; text-align: right; }
+.card.free { flex-direction: row; align-items: center; gap: 16px; max-width: 640px; width: 100%; margin-top: 30px; }
+.card.free > .ic { color: var(--muted); }
+.card.free > button { flex: none; white-space: nowrap; }
+.card.free p { margin-top: 4px; }
+
+/* --- overlays ------------------------------------------------------------------------------- */
+.overlay {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; gap: 18px;
+  padding: 40px; background: rgb(24 22 20 / 86%);
+}
+.ov-img { width: min(56vw, calc(78vh * 4 / 3)); aspect-ratio: 4 / 3; border-radius: 6px; display: grid; place-items: center; color: #fff; flex: none; }
+.ov-img.ss { width: auto; height: 78vh; aspect-ratio: 9 / 19; }
+.ov-play { width: 72px; height: 72px; border-radius: 50%; background: rgb(0 0 0 / 40%); display: grid; place-items: center; }
+.ov-nav { width: 44px; height: 44px; padding: 0; border-radius: 50%; background: rgb(255 255 255 / 12%); font-size: 26px; font-weight: 400; flex: none; }
+.ov-nav:hover { background: rgb(255 255 255 / 25%); }
+.ov-close { position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: rgb(255 255 255 / 12%); }
+.ov-close:hover { background: rgb(255 255 255 / 25%); }
+.ov-info { background: var(--panel); border-radius: 12px; padding: 18px 20px; width: 300px; flex: none; }
+.ov-info h3 { font-size: 15px; word-break: break-all; }
+.ov-info dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 14px 0; }
+.ov-info dt { color: var(--muted); }
+.ov-info dd { margin: 0; }
+.ov-info p { margin: 0 0 14px; }
+.dialog { background: var(--panel); border-radius: 14px; padding: 24px 26px; max-width: 480px; line-height: 1.5; }
+.dialog h2 { margin-bottom: 10px; }
+.danger-text { color: var(--danger); }
+.toast {
+  position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 60; max-width: 90vw;
+  padding: 10px 18px; border-radius: 8px; background: #2a2622; color: #fff; box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+/* --- destination and folder picker ---------------------------------------------------------- */
+.dialog p { margin: 0 0 12px; }
+.dialog.wide { width: 100%; max-width: 560px; }
+.dest-opt {
+  display: flex; align-items: center; gap: 14px; margin: 6px 0 10px; padding: 14px 16px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 12px;
+}
+.dest-opt:hover { background: #fbfaf7; }
+.dest-opt.on { border-color: #e9c48f; background: #fffaf2; box-shadow: 0 0 0 1px #e9c48f; }
+.radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #b9b2a5; flex: none; }
+.dest-opt.on .radio { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 40%, transparent 46%); }
+.dest-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; word-break: break-all; }
+.dest-opt > button { flex: none; }
+.dest-info { margin-top: 14px; }
+.check.split { margin: 0 0 12px; }
+.space { display: flex; align-items: center; gap: 6px; color: var(--ok); }
+.tree { height: 300px; overflow: auto; margin: 12px 0 8px; padding: 4px 0; border: 1px solid var(--border); border-radius: 10px; }
+.trow { display: flex; align-items: center; gap: 6px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+.trow:hover { background: #f4f0e8; }
+.trow.on { background: var(--accent-soft); }
+.twist { width: 14px; flex: none; text-align: center; color: var(--muted); }
+.tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; background: var(--ok-soft); color: var(--ok); }
+.tag.new { background: var(--accent-soft); color: #7a3f00; }
+.tname { font: inherit; width: 220px; padding: 2px 6px; border: 1px solid var(--accent); border-radius: 4px; outline: none; }
+.browse-sel { word-break: break-all; }
+.mock-note { font-size: 12px; font-style: italic; color: #8f877a; }
+#cp-dest { display: flex; align-items: center; gap: 4px; word-break: break-all; }
+
+@media (max-width: 760px) {
+  .archive-chip { display: none !important; }
+  .overlay { flex-direction: column; overflow: auto; justify-content: safe center; }
+  .ov-img { width: 100%; }
+  .ov-img.ss { height: 60vh; width: auto; }
+  .ov-nav { display: none; }
+  .ov-info { width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="mockbar" id="mockbar"></div>
+<div class="app">
+  <header class="topbar" id="topbar"></header>
+  <main id="main"></main>
+</div>
+<div class="overlay" id="overlay" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+const DEFAULT_ARCHIVE = "D:\\Foto di famiglia";
+const PHONE = "POCO X6 Pro 5G";
+const SPEED = 34e6; // bytes/s, verified copy speed measured in M0
+const NF = new Intl.NumberFormat("it-IT");
+const F_MONTH = new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric" });
+const F_DAY = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const F_LONG = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+const sum = (list) => list.reduce((s, i) => s + i.size, 0);
+
+const PATHS = {
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  disk: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h.01M11 14h6"/>',
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+  expand: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  folderplus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/>',
+};
+const icon = (n, s = 20) =>
+  `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[n]}</svg>`;
+const LOGO = `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 2.5C8 2.5 4 10 4 15.5a9 9 0 0 0 18 0C22 10 18 2.5 13 2.5z" fill="#fcefdc" stroke="#b45f06" stroke-width="1.6"/><circle cx="13" cy="15.5" r="4.2" fill="none" stroke="#b45f06" stroke-width="1.6"/><circle cx="13" cy="15.5" r="1.6" fill="#b45f06"/></svg>`;
+
+// --- fake phone content ------------------------------------------------------------------------
+
+function mulberry32(a) {
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rnd = mulberry32(20261210);
+const stamp = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+const hms = (d) => `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+
+// Fake photo: a few gradients (landscape, portrait, light) so a burst of shots looks alike.
+function photoBg(h, style, dark) {
+  const h2 = (h + 30 + Math.floor(rnd() * 40)) % 360;
+  const l = dark ? -12 : 0;
+  if (style === 0) {
+    return `linear-gradient(180deg, hsl(${h} 60% ${78 + l}%) 0%, hsl(${h} 50% ${66 + l}%) 55%, hsl(${h2} 35% ${40 + l}%) 55.5%, hsl(${h2} 40% ${26 + l}%) 100%)`;
+  }
+  if (style === 1) {
+    return `radial-gradient(circle at 50% 40%, hsl(${h2} 30% ${72 + l}%) 0 17%, transparent 17.5%), radial-gradient(ellipse 42% 40% at 50% 100%, hsl(${h2} 30% ${55 + l}%) 0 99%, transparent 100%), linear-gradient(160deg, hsl(${h} 45% ${76 + l}%), hsl(${h} 40% ${52 + l}%))`;
+  }
+  return `radial-gradient(circle at 72% 28%, hsl(${h2} 90% ${88 + l}%) 0 9%, transparent 30%), linear-gradient(150deg, hsl(${h} 55% ${62 + l}%), hsl(${h2} 50% ${30 + l}%))`;
+}
+const shotBg = (h) =>
+  `linear-gradient(180deg, hsl(${h} 25% 28%) 0 10%, transparent 10%), repeating-linear-gradient(180deg, transparent 0 14px, hsl(${h} 20% 87%) 14px 20px), hsl(${h} 20% 96%)`;
+
+const ITEMS = [];
+(function generate() {
+  let id = 0;
+  const wa = {};
+  const end = new Date(2026, 11, 8);
+  for (let d = new Date(2024, 3, 6); d <= end; d.setDate(d.getDate() + 1)) {
+    const m = d.getMonth();
+    const weekend = d.getDay() === 0 || d.getDay() === 6;
+    const p = 0.18 + (weekend ? 0.25 : 0) + (m === 6 || m === 7 ? 0.2 : 0) + (m === 11 ? 0.1 : 0);
+    if (rnd() < p) {
+      const n = 1 + Math.floor(rnd() ** 2 * 11);
+      let t = new Date(d.getFullYear(), m, d.getDate(), 8 + Math.floor(rnd() * 13), Math.floor(rnd() * 60)).getTime();
+      const hue = Math.floor(rnd() * 360);
+      const style = Math.floor(rnd() * 3);
+      for (let k = 0; k < n; k++) {
+        t += (5 + rnd() * 120) * 1000;
+        const date = new Date(t);
+        const h = (hue + Math.floor(rnd() * 24) + 348) % 360;
+        if (rnd() < 0.1) {
+          const dur = 4 + Math.floor(rnd() ** 2 * 110);
+          ITEMS.push({ id: id++, date, kind: "video", origin: "camera", dur, size: Math.round(dur * 2.1e6 * (0.8 + rnd() * 0.4)), name: `VID_${stamp(date)}_${hms(date)}.mp4`, bg: photoBg(h, style, true) });
+        } else {
+          ITEMS.push({ id: id++, date, kind: "photo", origin: "camera", size: Math.round(2e6 + rnd() * 4e6), name: `IMG_${stamp(date)}_${hms(date)}.jpg`, bg: photoBg(h, style, false) });
+        }
+      }
+    }
+    if (rnd() < 0.06) {
+      const date = new Date(d.getFullYear(), m, d.getDate(), 9 + Math.floor(rnd() * 13), Math.floor(rnd() * 60), Math.floor(rnd() * 60));
+      ITEMS.push({ id: id++, date, kind: "photo", origin: "screenshot", size: Math.round(3e5 + rnd() * 9e5), name: `Screenshot_${stamp(date)}-${hms(date)}.jpg`, bg: shotBg(Math.floor(rnd() * 360)) });
+    }
+    if (rnd() < 0.14) {
+      const n = 1 + Math.floor(rnd() * 3);
+      for (let k = 0; k < n; k++) {
+        const date = new Date(d.getFullYear(), m, d.getDate(), 8 + Math.floor(rnd() * 15), Math.floor(rnd() * 60), Math.floor(rnd() * 60));
+        const key = stamp(date);
+        wa[key] = (wa[key] || 0) + 1;
+        const sent = rnd() < 0.3;
+        const h = Math.floor(rnd() * 360);
+        if (rnd() < 0.12) {
+          ITEMS.push({ id: id++, date, kind: "video", origin: "whatsapp", sent, dur: 5 + Math.floor(rnd() * 60), size: Math.round(1e6 + rnd() * 12e6), name: `VID-${key}-WA${pad(wa[key], 4)}.mp4`, bg: photoBg(h, Math.floor(rnd() * 3), true) });
+        } else {
+          ITEMS.push({ id: id++, date, kind: "photo", origin: "whatsapp", sent, size: Math.round(8e4 + rnd() * 3.2e5), name: `IMG-${key}-WA${pad(wa[key], 4)}.jpg`, bg: photoBg(h, Math.floor(rnd() * 3), false) });
+        }
+      }
+    }
+  }
+  ITEMS.sort((a, b) => b.date - a.date);
+})();
+
+// Pretend the last import happened on 30 September 2026.
+const CUTOFF = new Date(2026, 9, 1);
+function resetCopied() {
+  for (const it of ITEMS) it.copied = it.date < CUTOFF;
+}
+resetCopied();
+
+// --- state and helpers ------------------------------------------------------------------------
+
+const S = {
+  screen: "source",
+  archive: DEFAULT_ARCHIVE, // null on first run
+  archiveKind: "archive", // archive (already a PhotoCoop archive) | new | existing
+  archiveFree: "1,2 TB",
+  dest: "archive", // where the next copy goes: archive | other
+  splitByDate: true, // into the archive: one folder per year and month
+  otherDest: null, // folder for a one-off extra copy, e.g. a USB stick
+  otherFree: null,
+  browseSel: null,
+  browseMode: "archive", // what the folder picker chooses: archive | other
+  browseReturn: null, // "dest" when the folder picker was opened from the copy dialog
+  pending: [], // items waiting for the copy dialog
+  phoneConnected: true,
+  includeWA: true,
+  includeSent: false,
+  source: null, // { kind: "phone" | "folder", label }
+  view: "months", // years | months | days
+  filter: "all",
+  onlyNew: false,
+  tile: 140,
+  selected: new Set(),
+  lastIdx: null,
+  list: [], // items currently shown, in order
+  copy: null,
+  preview: null,
+  overlay: null,
+  timers: [],
+};
+
+const later = (fn, ms) => S.timers.push(setTimeout(fn, ms));
+const every = (fn, ms) => S.timers.push(setInterval(fn, ms));
+function clearTimers() {
+  for (const t of S.timers) clearInterval(t);
+  S.timers = [];
+}
+
+function fmtBytes(b) {
+  if (b === 0) return "0 MB";
+  if (b >= 1e9) return `${(b / 1e9).toLocaleString("it-IT", { maximumFractionDigits: 1 })} GB`;
+  if (b >= 1e6) return `${Math.round(b / 1e6)} MB`;
+  return `${Math.max(1, Math.round(b / 1e3))} KB`;
+}
+const fmtDur = (s) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
+function fmtEta(sec) {
+  if (sec < 50) return "meno di un minuto";
+  const m = Math.round(sec / 60);
+  if (m <= 1) return "circa un minuto";
+  if (m < 90) return `circa ${m} minuti`;
+  return `circa ${(Math.round(m / 6) / 10).toLocaleString("it-IT")} ore`;
+}
+const archivePath = (it) => it.archivedAt || `${S.archive}\\${it.date.getFullYear()}\\${pad(it.date.getMonth() + 1)}\\${it.name}`;
+const destDir = (c, it) => (c.split ? `${c.destPath}\\${it.date.getFullYear()}\\${pad(it.date.getMonth() + 1)}` : c.destPath);
+const itemsLabel = (n) =>`${NF.format(n)} ${n === 1 ? "elemento" : "foto e video"}`;
+const monthKey = (d) => d.getFullYear() * 100 + d.getMonth();
+const dayKey = (d) => monthKey(d) * 100 + d.getDate();
+
+let toastTimer;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 3000);
+}
+
+function sourceItems() {
+  if (S.source && S.source.kind === "folder") return ITEMS;
+  return ITEMS.filter((it) => it.origin !== "whatsapp" || (S.includeWA && (!it.sent || S.includeSent)));
+}
+
+function visibleItems() {
+  return sourceItems().filter((it) => {
+    if (S.onlyNew && it.copied) return false;
+    switch (S.filter) {
+      case "camera": return it.origin === "camera";
+      case "video": return it.kind === "video";
+      case "screenshot": return it.origin === "screenshot";
+      case "whatsapp": return it.origin === "whatsapp";
+      default: return true;
+    }
+  });
+}
+
+// --- navigation ---------------------------------------------------------------------------------
+
+const SCREENS = {
+  source: screenSource,
+  reading: screenReading,
+  grid: screenGrid,
+  copy: screenCopy,
+  summary: screenSummary,
+};
+
+function go(screen) {
+  clearTimers();
+  closeOverlay();
+  S.screen = screen;
+  render();
+}
+
+function render() {
+  renderMockbar();
+  renderTopbar();
+  SCREENS[S.screen]();
+}
+
+function renderMockbar() {
+  const screens = [["source", "1 Sorgente"], ["reading", "2 Lettura"], ["grid", "3 Foto"], ["copy", "4 Copia"], ["summary", "5 Fatto"]];
+  const c = S.copy;
+  const cableOn = S.screen === "copy" && c && (c.phase === "copying" || c.phase === "lost");
+  $("#mockbar").innerHTML = `<b>MOCKUP</b><span class="mb-label">Schermate</span>
+    ${screens.map(([s, l]) => `<button data-scr="${s}" class="${S.screen === s ? "on" : ""}">${l}</button>`).join("")}
+    <span class="mb-sep"></span><span class="mb-label">Simula</span>
+    <button data-sim="first">${S.archive ? "Primo avvio (nessun archivio)" : "Archivio già scelto"}</button>
+    <button data-sim="phone">${S.phoneConnected ? "Scollega il telefono" : "Collega il telefono"}</button>
+    <button data-sim="cable" ${cableOn ? "" : "disabled"}>${c && c.phase === "lost" ? "Ricollega il cavo" : "Stacca il cavo durante la copia"}</button>
+    <span class="mb-sep"></span><span class="mb-label">Foto finte, tempi accelerati</span>`;
+}
+
+function renderTopbar() {
+  const src = S.source && S.screen !== "source";
+  $("#topbar").innerHTML = `<div class="brand">${LOGO}<span>PhotoCoop</span></div>
+    ${src ? `<span class="crumb">/</span><span class="where">${icon(S.source.kind === "phone" ? "phone" : "folder", 16)}${S.source.label}</span>` : ""}
+    ${src && S.screen === "grid" ? `<button class="ghost small" id="change-src">Cambia</button>` : ""}
+    <span class="spacer"></span>
+    <button class="archive-chip" id="archive-chip" title="Cambia la cartella dell'archivio">${icon("disk", 16)}${S.archive ? `Archivio: ${S.archive}` : "Archivio non ancora scelto"}</button>`;
+  const cs = $("#change-src");
+  if (cs) cs.onclick = () => go("source");
+  $("#archive-chip").onclick = () => openBrowser(null);
+}
+
+function resetView() {
+  S.view = "months";
+  S.filter = "all";
+  S.onlyNew = false;
+  S.selected.clear();
+  S.lastIdx = null;
+}
+
+// --- 1. source ------------------------------------------------------------------------------------
+
+function screenSource() {
+  const on = S.phoneConnected;
+  $("#main").innerHTML = `<div class="center">
+    <h1>Da dove prendiamo le foto?</h1>
+    <p class="lead">Le foto vengono copiate sul computer. Gli originali restano dove sono.</p>
+    <div class="cards">
+      <section class="card">
+        <div class="icon">${icon("phone", 26)}</div>
+        <h2>Telefono</h2>
+        ${on
+          ? `<div class="status"><span class="dot"></span><span>${PHONE} collegato</span></div>
+             ${S.archive ? `<p class="muted small">Ultima copia: 30 settembre 2026</p>` : ""}
+             <label class="check"><input type="checkbox" id="wa" ${S.includeWA ? "checked" : ""}>
+               <span>Anche le foto di WhatsApp<small>Foto e video ricevuti nelle chat</small></span></label>
+             <label class="check sub"><input type="checkbox" id="sent" ${S.includeSent ? "checked" : ""} ${S.includeWA ? "" : "disabled"}>
+               <span>Anche quelle che ho inviato io<small>Sono copie più leggere: di solito l'originale è già nella fotocamera</small></span></label>`
+          : `<div class="status off"><span class="dot"></span><span>Nessun telefono collegato</span></div>
+             <ol class="steps">
+               <li>Collega il telefono al computer con il cavo USB</li>
+               <li>Sblocca il telefono</li>
+               <li>Tocca la notifica <b>USB</b> e scegli <b>Trasferimento file</b></li>
+             </ol>`}
+        <div class="actions"><button class="big" id="go-phone" ${on ? "" : "disabled"}>Guarda le foto del telefono</button></div>
+      </section>
+      <section class="card">
+        <div class="icon">${icon("folder", 26)}</div>
+        <h2>Una cartella del computer</h2>
+        <p class="muted">Per esempio una scheda SD, una chiavetta o un vecchio backup.</p>
+        <div class="actions"><button class="big secondary" id="go-folder">Scegli una cartella…</button></div>
+      </section>
+    </div>
+    <div class="footnote">
+      <span>${icon("disk", 16)}${S.archive
+        ? `Le foto vanno in <b>${S.archive}</b> · ${S.archiveFree} liberi · <a href="#" id="change-archive">Cambia</a>`
+        : `Non hai ancora scelto dove tenere l'archivio · <a href="#" id="change-archive">Scegli</a>`}</span>
+      <span>${icon("shield", 16)}Niente cloud: le foto non escono da questo computer.</span>
+    </div>
+  </div>`;
+  $("#go-phone").onclick = () => {
+    S.source = { kind: "phone", label: PHONE };
+    resetView();
+    go("reading");
+  };
+  $("#go-folder").onclick = () => {
+    S.source = { kind: "folder", label: "E:\\DCIM (scheda SD)" };
+    resetView();
+    go("reading");
+  };
+  $("#change-archive").onclick = (e) => {
+    e.preventDefault();
+    openBrowser(null);
+  };
+  const wa = $("#wa");
+  const sent = $("#sent");
+  if (wa) {
+    wa.onchange = () => {
+      S.includeWA = wa.checked;
+      sent.disabled = !wa.checked;
+      if (!wa.checked) sent.checked = S.includeSent = false;
+    };
+    sent.onchange = () => (S.includeSent = sent.checked);
+  }
+}
+
+// --- 2. reading -----------------------------------------------------------------------------------
+
+function screenReading() {
+  const phone = S.source.kind === "phone";
+  const items = sourceItems();
+  const count = (f) => items.filter(f).length;
+  const places = phone
+    ? [["Fotocamera", count((i) => i.origin === "camera")], ["Screenshot", count((i) => i.origin === "screenshot")]]
+    : [[S.source.label, items.length]];
+  if (phone && S.includeWA) places.push(["WhatsApp: ricevute", count((i) => i.origin === "whatsapp" && !i.sent)]);
+  if (phone && S.includeWA && S.includeSent) places.push(["WhatsApp: inviate", count((i) => i.origin === "whatsapp" && i.sent)]);
+  $("#main").innerHTML = `<div class="center reading">
+    <div class="spinner"></div>
+    <h1>${phone ? "Sto guardando le foto sul telefono…" : "Sto guardando le foto nella cartella…"}</h1>
+    <div class="count"><span id="rc">0</span><small>foto e video trovati</small></div>
+    <ul class="places">${places.map(([name]) => `<li><span>${name}</span><span class="pc muted">in attesa</span></li>`).join("")}</ul>
+    ${phone ? `<p class="note">La prima volta il telefono può metterci circa un minuto a preparare l'elenco. Tienilo collegato.</p>` : ""}
+    <button class="secondary" id="cancel">Annulla</button>
+  </div>`;
+  $("#cancel").onclick = () => go("source");
+  const total = items.length;
+  const t0 = performance.now();
+  const cells = $$(".places .pc");
+  every(() => {
+    const f = Math.min(1, (performance.now() - t0) / 3500);
+    const n = Math.round(total * f);
+    $("#rc").textContent = NF.format(n);
+    let start = 0;
+    places.forEach(([, c], i) => {
+      const done = n >= start + c;
+      cells[i].textContent = done ? `✓ ${NF.format(c)}` : n > start ? `${NF.format(n - start)}…` : "in attesa";
+      cells[i].classList.toggle("ok", done);
+      start += c;
+    });
+    if (f >= 1) {
+      clearTimers();
+      later(() => go("grid"), 500);
+    }
+  }, 60);
+}
+
+// --- 3. grid --------------------------------------------------------------------------------------
+
+function screenGrid() {
+  const filters = [["all", "Tutto"], ["camera", "Fotocamera"], ["video", "Video"], ["screenshot", "Screenshot"]];
+  if (S.source.kind === "folder" || S.includeWA) filters.push(["whatsapp", "WhatsApp"]);
+  const views = [["years", "Anni"], ["months", "Mesi"], ["days", "Giorni"]];
+  $("#main").innerHTML = `<div class="gridscreen">
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Raggruppa per">${views.map(([v, l]) => `<button data-view="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="chips">
+        ${filters.map(([f, l]) => `<button class="chip ${S.filter === f ? "on" : ""}" data-filter="${f}">${l}</button>`).join("")}
+        <span class="chip-sep"></span>
+        <button class="chip ${S.onlyNew ? "on" : ""}" data-onlynew>Solo da copiare</button>
+      </div>
+      <span class="spacer"></span>
+      <label class="zoom" title="Dimensione delle anteprime">${icon("grid", 16)}<input type="range" id="zoom" min="90" max="240" step="10" value="${S.tile}"></label>
+    </div>
+    <div class="scroll" id="scroll" style="--tile:${S.tile}px"></div>
+    <div class="bottombar" id="bottombar"></div>
+  </div>`;
+  $(".toolbar").onclick = (e) => {
+    const v = e.target.closest("[data-view]");
+    const f = e.target.closest("[data-filter]");
+    if (v) S.view = v.dataset.view;
+    else if (f) S.filter = f.dataset.filter;
+    else if (e.target.closest("[data-onlynew]")) S.onlyNew = !S.onlyNew;
+    else return;
+    S.lastIdx = null;
+    screenGrid();
+  };
+  $("#zoom").oninput = (e) => {
+    S.tile = +e.target.value;
+    $("#scroll").style.setProperty("--tile", `${S.tile}px`);
+  };
+  $("#scroll").onclick = onGridClick;
+  $("#bottombar").onclick = onBottomClick;
+  renderGrid();
+}
+
+function renderGrid() {
+  const list = visibleItems();
+  S.list = list;
+  const scroll = $("#scroll");
+  if (!list.length) {
+    scroll.innerHTML = `<div class="empty">Niente da mostrare con questi filtri.</div>`;
+  } else if (S.view === "years") {
+    scroll.innerHTML = yearsHtml(list);
+  } else {
+    const key = S.view === "days" ? dayKey : monthKey;
+    const parts = [];
+    for (let i = 0; i < list.length; ) {
+      const k = key(list[i].date);
+      let j = i;
+      while (j < list.length && key(list[j].date) === k) j++;
+      parts.push(groupHtml(list, i, j));
+      i = j;
+    }
+    scroll.innerHTML = parts.join("");
+  }
+  updateSelectionUI();
+}
+
+function groupHtml(list, from, to) {
+  const g = list.slice(from, to);
+  const d = g[0].date;
+  const title = cap((S.view === "days" ? F_DAY : F_MONTH).format(d));
+  const videos = g.filter((i) => i.kind === "video").length;
+  const photos = g.length - videos;
+  const fresh = g.filter((i) => !i.copied).length;
+  const meta = [photos ? `${NF.format(photos)} foto` : "", videos ? `${NF.format(videos)} video` : ""].filter(Boolean).join(" · ");
+  const status = fresh ? `<span class="new">${NF.format(fresh)} da copiare</span>` : `<span class="ok">${icon("check", 14)} nell'archivio</span>`;
+  return `<div class="group-h" data-year="${d.getFullYear()}">
+      <h3>${title}</h3><span class="meta">${meta} · ${status}</span>
+      <label class="gsel"><input type="checkbox" data-from="${from}" data-to="${to}"> Seleziona</label>
+    </div>
+    <div class="grid">${g.map((it, n) => tileHtml(it, from + n)).join("")}</div>`;
+}
+
+function tileHtml(it, idx) {
+  const cls = ["tile", it.copied ? "copied" : "", S.selected.has(it.id) ? "selected" : ""].join(" ");
+  const badges = [
+    it.origin === "whatsapp" ? `<span class="badge wa" title="WhatsApp">${icon("chat", 12)}</span>` : "",
+    it.copied ? `<span class="badge done" title="Già nell'archivio">${icon("check", 13)}</span>` : "",
+  ].join("");
+  return `<div class="${cls}" data-idx="${idx}" style="background:${it.bg}" title="${it.name}">
+    <span class="sel">${icon("check", 14)}</span>
+    <button class="tile-zoom" data-zoom title="Ingrandisci">${icon("expand", 14)}</button>
+    ${it.kind === "video" ? `<span class="badge-vid">${icon("play", 12)}${fmtDur(it.dur)}</span>` : ""}
+    ${badges ? `<span class="badges">${badges}</span>` : ""}
+  </div>`;
+}
+
+function yearsHtml(list) {
+  const years = [];
+  for (const it of list) {
+    const y = it.date.getFullYear();
+    let e = years[years.length - 1];
+    if (!e || e.y !== y) years.push((e = { y, items: [] }));
+    e.items.push(it);
+  }
+  return `<div class="years">${years
+    .map(({ y, items }) => {
+      const fresh = items.filter((i) => !i.copied).length;
+      const pick = [0, 1, 2].map((k) => items[Math.floor((k * items.length) / 3)]);
+      return `<button class="year" data-year="${y}">
+        <span class="mosaic">${pick.map((it) => `<span style="background:${it.bg}"></span>`).join("")}</span>
+        <span class="ytitle">${y}</span>
+        <span class="meta">${itemsLabel(items.length)} · ${fresh ? `<span class="new">${NF.format(fresh)} da copiare</span>` : "tutto nell'archivio"}</span>
+      </button>`;
+    })
+    .join("")}</div>`;
+}
+
+function onGridClick(e) {
+  const year = e.target.closest("button.year");
+  if (year) {
+    S.view = "months";
+    screenGrid();
+    const h = $(`#scroll .group-h[data-year="${year.dataset.year}"]`);
+    if (h) h.scrollIntoView({ block: "start" });
+    return;
+  }
+  const cb = e.target.closest("input[data-from]");
+  if (cb) {
+    selectRange(+cb.dataset.from, +cb.dataset.to, cb.checked);
+    updateSelectionUI();
+    return;
+  }
+  if (e.target.closest(".gsel")) return; // the click on the label reaches the checkbox too
+  const tile = e.target.closest(".tile");
+  if (!tile) return;
+  const idx = +tile.dataset.idx;
+  const it = S.list[idx];
+  if (e.target.closest("[data-zoom]")) {
+    openPreview(idx);
+    return;
+  }
+  if (e.shiftKey && S.lastIdx !== null) {
+    selectRange(Math.min(S.lastIdx, idx), Math.max(S.lastIdx, idx) + 1, true);
+  } else if (S.selected.has(it.id)) {
+    S.selected.delete(it.id);
+  } else {
+    S.selected.add(it.id);
+  }
+  S.lastIdx = idx;
+  updateSelectionUI();
+}
+
+function selectRange(from, to, on) {
+  for (let k = from; k < to; k++) {
+    const it = S.list[k];
+    if (on) S.selected.add(it.id);
+    else S.selected.delete(it.id);
+  }
+}
+
+function updateSelectionUI() {
+  const scroll = $("#scroll");
+  if (!scroll) return;
+  for (const t of scroll.querySelectorAll(".tile")) t.classList.toggle("selected", S.selected.has(S.list[+t.dataset.idx].id));
+  for (const cb of scroll.querySelectorAll("input[data-from]")) {
+    const n = +cb.dataset.to - +cb.dataset.from;
+    let s = 0;
+    for (let k = +cb.dataset.from; k < +cb.dataset.to; k++) if (S.selected.has(S.list[k].id)) s++;
+    cb.checked = s === n;
+    cb.indeterminate = s > 0 && s < n;
+  }
+  scroll.classList.toggle("selecting", S.selected.size > 0);
+  renderBottomBar();
+}
+
+function renderBottomBar() {
+  const bb = $("#bottombar");
+  if (!bb) return;
+  if (S.selected.size) {
+    const sel = ITEMS.filter((i) => S.selected.has(i.id));
+    const inArchive = sel.filter((i) => i.copied).length;
+    bb.innerHTML = `<div class="bb-text"><span><b>${NF.format(sel.length)} ${sel.length === 1 ? "selezionata" : "selezionate"}</b> · ${fmtBytes(sum(sel))}</span>
+        ${inArchive ? `<span class="bb-hint">${NF.format(inArchive)} ${inArchive === 1 ? "è" : "sono"} già nell'archivio</span>` : ""}</div>
+      <span class="spacer"></span>
+      <button class="ghost" data-act="clear">Annulla selezione</button>
+      <button data-act="copy-sel">Copia nell'archivio</button>`;
+    return;
+  }
+  const fresh = S.list.filter((i) => !i.copied);
+  bb.innerHTML = fresh.length
+    ? `<div class="bb-text"><span><b>${NF.format(fresh.length)} da copiare</b> · ${fmtBytes(sum(fresh))} · ${fmtEta(sum(fresh) / SPEED)}</span>
+         <span class="bb-hint">Clicca sulle foto per sceglierne solo alcune</span></div>
+       <span class="spacer"></span>
+       <button data-act="copy-new">${fresh.length === 1 ? "Copia quella nuova" : `Copia le ${NF.format(fresh.length)} nuove`}</button>`
+    : `<div class="bb-text"><span>${icon("check", 18)} Tutto quello che vedi è già nell'archivio.</span></div>`;
+}
+
+function onBottomClick(e) {
+  const a = e.target.closest("[data-act]");
+  if (!a) return;
+  if (a.dataset.act === "clear") {
+    S.selected.clear();
+    updateSelectionUI();
+  } else if (a.dataset.act === "copy-sel") {
+    openCopyDialog(ITEMS.filter((i) => S.selected.has(i.id)));
+  } else if (a.dataset.act === "copy-new") {
+    openCopyDialog(S.list.filter((i) => !i.copied));
+  }
+}
+
+// --- 4. copy --------------------------------------------------------------------------------------
+
+// Into the archive, files already there are skipped (same content, same place). Into another
+// folder everything is copied, duplicates included: that is what the user asked for.
+function makeCopy(list, dest) {
+  const toArchive = dest === "archive";
+  const queue = (toArchive ? list.filter((i) => !i.copied) : list).slice().sort((a, b) => a.date - b.date);
+  const dups = new Set();
+  if (toArchive && queue.length >= 10) {
+    dups.add(queue[3].id);
+    dups.add(queue[Math.floor(queue.length / 2)].id);
+  }
+  return {
+    queue, dest, destPath: toArchive ? S.archive : S.otherDest, split: toArchive && S.splitByDate, already: list.length - queue.length,
+    total: sum(queue), bytes: 0, idx: 0, frac: 0, phase: "copying", dups, interrupted: false, result: null,
+  };
+}
+
+function startCopy(list, dest) {
+  const copy = makeCopy(list, dest);
+  if (!copy.queue.length) return toast("Niente da copiare");
+  S.copy = copy;
+  go("copy");
+}
+
+function screenCopy() {
+  const what = S.source.kind === "phone" ? "Sul telefono non viene cancellato niente." : "Gli originali non vengono toccati.";
+  $("#main").innerHTML = `<div class="center">
+    <div class="copy-card">
+      <h1 id="cp-title"></h1>
+      <div class="bar"><div id="cp-bar"></div></div>
+      <div class="cp-row"><span id="cp-count"></span><span id="cp-eta" class="muted"></span></div>
+      <div class="current"><div class="thumb" id="cp-thumb"></div><div><div id="cp-name"></div><div class="muted small" id="cp-dest"></div><div class="muted small" id="cp-step"></div></div></div>
+      <div id="cp-alert"></div>
+      <p class="safe">${icon("shield", 16)}Ogni foto viene ricontrollata dopo la copia. ${what}</p>
+      <div class="actions-row"><button class="secondary" id="cp-stop">Interrompi</button></div>
+    </div>
+  </div>`;
+  $("#cp-stop").onclick = () => {
+    S.copy.interrupted = true;
+    finishCopy();
+  };
+  updateCopy();
+  every(copyTick, 100);
+}
+
+function copyTick() {
+  const c = S.copy;
+  if (c.phase !== "copying") return;
+  c.bytes = Math.min(c.total, c.bytes + c.total / 80); // about 8 s, whatever the size
+  let acc = 0;
+  let idx = 0;
+  for (const it of c.queue) {
+    if (acc + it.size > c.bytes) break;
+    acc += it.size;
+    idx++;
+  }
+  c.idx = idx;
+  c.frac = idx < c.queue.length ? (c.bytes - acc) / c.queue[idx].size : 1;
+  if (c.bytes >= c.total) finishCopy();
+  else updateCopy();
+}
+
+function updateCopy() {
+  const c = S.copy;
+  if (!$("#cp-title")) return;
+  const n = c.queue.length;
+  const paused = c.phase !== "copying";
+  const it = c.queue[Math.min(c.idx, n - 1)];
+  $("#cp-title").textContent = paused ? "Copia in pausa" : `Sto copiando ${itemsLabel(n)}`;
+  $("#cp-bar").style.width = `${(100 * c.bytes) / c.total}%`;
+  $("#cp-bar").classList.toggle("paused", paused);
+  $("#cp-count").textContent = `${NF.format(Math.min(c.idx + 1, n))} di ${NF.format(n)} · ${fmtBytes(c.bytes)} di ${fmtBytes(c.total)}`;
+  $("#cp-eta").textContent = paused ? "In attesa del telefono" : `Tempo rimasto: ${fmtEta((c.total - c.bytes) / SPEED)}`;
+  $("#cp-thumb").style.background = it.bg;
+  $("#cp-name").textContent = it.name;
+  $("#cp-dest").innerHTML = `${icon("folder", 14)}in ${destDir(c, it)}`;
+  $("#cp-step").textContent = paused ? "In pausa" : c.frac < 0.8 ? "Copio…" : "Ricontrollo la copia…";
+  $("#cp-alert").innerHTML =
+    c.phase === "lost"
+      ? `<div class="alert">${icon("warn", 22)}<div><b>Il telefono si è scollegato</b><br>Ricollega il cavo e sblocca il telefono: riprendo da solo da dove ero rimasto. Le foto già copiate sono al sicuro.</div></div>`
+      : c.phase === "relisting"
+        ? `<div class="alert info"><span class="spinner small"></span><div><b>Telefono ricollegato</b><br>Il telefono sta preparando di nuovo l'elenco delle foto: può volerci un paio di minuti.</div></div>`
+        : "";
+}
+
+function simCable() {
+  const c = S.copy;
+  if (S.screen !== "copy" || !c) return;
+  if (c.phase === "copying") {
+    c.phase = "lost";
+  } else if (c.phase === "lost") {
+    c.phase = "relisting";
+    later(() => {
+      if (c.phase !== "relisting") return;
+      c.phase = "copying";
+      updateCopy();
+      renderMockbar();
+    }, 3000);
+  }
+  updateCopy();
+  renderMockbar();
+}
+
+function finishCopy() {
+  const c = S.copy;
+  const done = c.interrupted ? c.queue.slice(0, c.idx) : c.queue;
+  for (const it of done) {
+    if (c.dest === "archive") {
+      it.copied = true;
+      it.archivedAt = `${destDir(c, it)}\\${it.name}`;
+    }
+    S.selected.delete(it.id);
+  }
+  c.result = {
+    copied: done.filter((i) => !c.dups.has(i.id)).length,
+    dups: done.filter((i) => c.dups.has(i.id)).length + c.already,
+    rest: c.queue.slice(done.length),
+  };
+  go("summary");
+}
+
+// --- 5. summary -----------------------------------------------------------------------------------
+
+function screenSummary() {
+  const c = S.copy;
+  const r = c.result;
+  const stopped = c.interrupted;
+  const toArchive = c.dest === "archive";
+  const safe = r.copied + r.dups;
+  const phone = S.source.kind === "phone";
+  $("#main").innerHTML = `<div class="center">
+    <div class="done-icon ${stopped ? "warn" : ""}">${icon(stopped ? "pause" : "check", 40)}</div>
+    <h1>${stopped ? "Copia interrotta" : toArchive ? `Fatto! ${itemsLabel(safe)} al sicuro` : `Fatto! ${itemsLabel(r.copied)} copiati`}</h1>
+    <p class="lead">${stopped
+      ? `${itemsLabel(r.copied)} copiati e ricontrollati, ${NF.format(r.rest.length)} ancora da copiare. Puoi riprendere quando vuoi.`
+      : c.split ? `Sono in <b>${c.destPath}</b>, in cartelle per anno e mese.` : `Sono in <b>${c.destPath}</b>.`}</p>
+    <ul class="stats">
+      <li><b>${NF.format(r.copied)}</b><span>copiati e ricontrollati</span></li>
+      ${r.dups ? `<li><b>${NF.format(r.dups)}</b><span>erano già nell'archivio: non sono stati copiati due volte</span></li>` : ""}
+      <li><b>0</b><span>problemi</span></li>
+    </ul>
+    <div class="actions-row">
+      ${stopped && r.rest.length ? `<button class="big" id="resume">Riprendi la copia</button>` : ""}
+      <button class="big ${stopped ? "secondary" : ""}" id="back">Torna alle foto</button>
+      <button class="big secondary" id="open">Apri la cartella</button>
+    </div>
+    ${phone && toArchive && !stopped && safe
+      ? `<section class="card free">${icon("trash", 26)}
+           <div><h2>Vuoi fare spazio sul telefono?</h2>
+             <p class="muted">Le foto copiate adesso sono nell'archivio e ricontrollate. Se vuoi, puoi cancellarle dal telefono.</p></div>
+           <button class="secondary" id="free">Fai spazio…</button></section>`
+      : ""}
+  </div>`;
+  const resume = $("#resume");
+  if (resume) resume.onclick = () => startCopy(r.rest, c.dest);
+  $("#back").onclick = () => go("grid");
+  $("#open").onclick = () => toast("Mockup: qui si apre la cartella dell'archivio in Esplora file");
+  const free = $("#free");
+  if (free) free.onclick = () => openFreeDialog(safe);
+}
+
+// --- overlays -------------------------------------------------------------------------------------
+
+function openPreview(idx) {
+  S.preview = idx;
+  renderPreview();
+}
+
+function renderPreview() {
+  const it = S.list[S.preview];
+  if (!it) return closeOverlay();
+  const origin = { camera: "Fotocamera", screenshot: "Screenshot", whatsapp: it.sent ? "WhatsApp, inviata" : "WhatsApp, ricevuta" }[it.origin];
+  const when = { camera: "Scattata", screenshot: "Creato", whatsapp: it.sent ? "Inviata" : "Ricevuta" }[it.origin];
+  const path = archivePath(it);
+  const ov = $("#overlay");
+  ov.innerHTML = `<button class="ov-close" data-close title="Chiudi (Esc)">${icon("close", 22)}</button>
+    <button class="ov-nav" data-nav="-1" ${S.preview === 0 ? "disabled" : ""} title="Precedente">‹</button>
+    <div class="ov-img ${it.origin === "screenshot" ? "ss" : ""}" style="background:${it.bg}">${it.kind === "video" ? `<span class="ov-play">${icon("play", 34)}</span>` : ""}</div>
+    <button class="ov-nav" data-nav="1" ${S.preview === S.list.length - 1 ? "disabled" : ""} title="Successiva">›</button>
+    <aside class="ov-info">
+      <h3>${it.name}</h3>
+      <dl>
+        <dt>${when}</dt><dd>${cap(F_LONG.format(it.date))}</dd>
+        ${it.kind === "video" ? `<dt>Durata</dt><dd>${fmtDur(it.dur)}</dd>` : ""}
+        <dt>Dimensione</dt><dd>${fmtBytes(it.size)}</dd>
+        <dt>Da</dt><dd>${origin}</dd>
+        <dt>Stato</dt><dd>${it.copied ? `<span class="ok">${icon("check", 14)} Nell'archivio</span><br><code>${path}</code>` : "Non ancora copiata"}</dd>
+      </dl>
+      ${it.origin === "whatsapp" ? `<p class="muted small">WhatsApp non conserva la data dello scatto: questa è la data in cui ${it.sent ? "è stata inviata" : "è arrivata"}.</p>` : ""}
+      <button data-pick>${S.selected.has(it.id) ? "Togli dalla selezione" : "Seleziona"}</button>
+    </aside>`;
+  ov.hidden = false;
+  S.overlay = "preview";
+}
+
+function openFreeDialog(n) {
+  const ov = $("#overlay");
+  ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">
+    <h2>Cancellare ${itemsLabel(n)} dal telefono?</h2>
+    <p>Sono già nell'archivio sul computer e sono state ricontrollate una per una. Prima di cancellarle dal telefono, ricontrollo ancora che ogni copia sia integra.</p>
+    <p class="danger-text">Dal telefono non si potranno più recuperare: resteranno solo nell'archivio.</p>
+    <div class="actions-row end">
+      <button class="secondary" data-close>Annulla</button>
+      <button class="danger" id="confirm-del">${icon("trash", 16)}Cancella dal telefono</button>
+    </div>
+  </div>`;
+  ov.hidden = false;
+  S.overlay = "dialog";
+}
+
+// Copy dialog: shows where the files go before anything is copied.
+function openCopyDialog(list) {
+  S.pending = list;
+  S.dest = "archive";
+  S.splitByDate = true;
+  renderCopyDialog();
+}
+
+function archiveInfo() {
+  if (S.archiveKind === "archive") {
+    return `Archivio PhotoCoop · ${itemsLabel(ITEMS.filter((i) => i.copied).length)} · ${S.archiveFree} liberi`;
+  }
+  if (S.archiveKind === "new") return `Cartella nuova · ${S.archiveFree} liberi`;
+  return `Cartella già esistente: i file che contiene restano dove sono · ${S.archiveFree} liberi`;
+}
+
+function renderCopyDialog() {
+  const list = S.pending;
+  const toArchive = S.dest === "archive";
+  const target = toArchive ? S.archive : S.otherDest;
+  const todo = toArchive ? list.filter((i) => !i.copied) : list;
+  const already = list.length - todo.length;
+  const folders = [...new Set(todo.slice().sort((a, b) => a.date - b.date).map((i) => `${i.date.getFullYear()}\\${pad(i.date.getMonth() + 1)}`))];
+  const shown = folders.length > 3 ? `${folders[0]}, ${folders[1]} … ${folders[folders.length - 1]}` : folders.join(", ");
+  const info = [];
+  if (target && todo.length && toArchive) {
+    info.push(`<label class="check split"><input type="checkbox" id="split" ${S.splitByDate ? "checked" : ""}>
+      <span>Dividi in cartelle per anno e mese<small>${S.splitByDate
+        ? `Ogni foto va da sola nella cartella del suo anno e mese: <b>${shown}</b>.`
+        : `Tutte le foto vanno direttamente in <b>${S.archive}</b>.`}</small></span></label>`);
+  } else if (target && todo.length) {
+    info.push(`<p class="muted">Tutte le foto vanno direttamente in <b>${target}</b>.</p>`);
+  }
+  if (target && already) {
+    info.push(`<p class="muted">${todo.length
+      ? `${itemsLabel(already)} ${already === 1 ? "è già nell'archivio: non lo copio" : "sono già nell'archivio: non li copio"} di nuovo.`
+      : `Sono già tutte nell'archivio. Per averne un'altra copia scegli <b>In un'altra cartella</b>.`}</p>`);
+  }
+  if (target && todo.length) {
+    info.push(`<p class="space">${icon("check", 16)}Spazio sufficiente: servono ${fmtBytes(sum(todo))}, ci sono ${toArchive ? S.archiveFree : S.otherFree} liberi.</p>`);
+  }
+  const ov = $("#overlay");
+  ov.innerHTML = `<div class="dialog wide" role="dialog" aria-modal="true">
+    <h2>Dove copio ${itemsLabel(list.length)}?</h2>
+    <div class="dest-opt ${toArchive ? "on" : ""}" data-dest="archive" role="radio" aria-checked="${toArchive}">
+      <span class="radio"></span>
+      <div class="dest-text"><b>Nell'archivio</b>${S.archive
+        ? `<span>${S.archive}</span><span class="muted small">${archiveInfo()}</span>`
+        : `<span class="muted small">Non hai ancora scelto dove tenerlo: una cartella sul computer o su un disco esterno, anche nuova. Si sceglie una volta sola.</span>`}</div>
+      <button class="secondary" data-browse="archive">${S.archive ? "Cambia…" : "Scegli…"}</button>
+    </div>
+    <div class="dest-opt ${toArchive ? "" : "on"}" data-dest="other" role="radio" aria-checked="${!toArchive}">
+      <span class="radio"></span>
+      <div class="dest-text"><b>In un'altra cartella</b>${S.otherDest ? `<span>${S.otherDest}</span>` : ""}
+        <span class="muted small">Una copia in più, anche di foto già archiviate: per esempio su una chiavetta. L'archivio non cambia.</span></div>
+      <button class="secondary" data-browse="other">Scegli…</button>
+    </div>
+    <div class="dest-info">${info.join("")}</div>
+    <div class="actions-row end">
+      <button class="secondary" data-close>Annulla</button>
+      <button id="do-copy" ${target && todo.length ? "" : "disabled"}>Copia</button>
+    </div>
+  </div>`;
+  ov.hidden = false;
+  S.overlay = "dest";
+  const split = $("#split");
+  if (split) {
+    split.onchange = () => {
+      S.splitByDate = split.checked;
+      renderCopyDialog();
+    };
+  }
+}
+
+// Folder picker. In the app this is the standard Windows dialog, which can also create folders.
+const TREE = [
+  { name: "Disco locale (C:)", drive: "C:", free: "112 GB", children: [{ name: "Documenti" }, { name: "Immagini" }, { name: "Programmi" }] },
+  { name: "Dati (D:)", drive: "D:", free: "1,2 TB", children: [{ name: "Documenti" }, { name: "Foto di famiglia", archive: true, children: [{ name: "2024" }, { name: "2025" }, { name: "2026" }] }, { name: "Musica" }] },
+  { name: "Disco esterno (E:)", drive: "E:", free: "1,8 TB", children: [{ name: "Backup" }] },
+];
+(function fixPaths(nodes, parent) {
+  for (const n of nodes) {
+    n.parent = parent;
+    n.path = parent ? `${parent}\\${n.name}` : n.drive;
+    n.children = n.children || [];
+    fixPaths(n.children, n.path);
+  }
+})(TREE, null);
+
+function findNode(path, nodes = TREE) {
+  for (const n of nodes) {
+    if (n.path === path) return n;
+    const hit = findNode(path, n.children);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function openBrowser(ret, mode = "archive") {
+  S.browseReturn = ret;
+  S.browseMode = mode;
+  S.browseSel = mode === "archive" ? S.archive : S.otherDest;
+  for (let n = S.browseSel && findNode(S.browseSel); n; n = n.parent && findNode(n.parent)) n.open = true;
+  renderBrowser();
+}
+
+function treeRows(nodes, depth) {
+  return nodes
+    .map((n) => {
+      const indent = `style="padding-left:${8 + depth * 18}px"`;
+      const kids = n.children.length > 0;
+      const row = n.editing
+        ? `<div class="trow on" ${indent}><span class="twist"></span>${icon("folder", 16)}<input class="tname" value="${n.name}" aria-label="Nome della nuova cartella"></div>`
+        : `<div class="trow ${S.browseSel === n.path ? "on" : ""}" data-path="${n.path}" ${indent}>
+             <span class="twist">${kids ? (n.open ? "▾" : "▸") : ""}</span>${icon(n.drive ? "disk" : "folder", 16)}<span>${n.name}</span>
+             ${n.archive ? `<span class="tag">archivio PhotoCoop</span>` : ""}${n.created ? `<span class="tag new">nuova</span>` : ""}
+           </div>`;
+      return row + (n.open && kids ? treeRows(n.children, depth + 1) : "");
+    })
+    .join("");
+}
+
+function renderBrowser() {
+  const sel = S.browseSel && findNode(S.browseSel);
+  const forArchive = S.browseMode === "archive";
+  const usable = sel && (!sel.drive || !forArchive); // the archive needs its own folder, a copy can go anywhere
+  const ov = $("#overlay");
+  ov.innerHTML = `<div class="dialog wide" role="dialog" aria-modal="true">
+    <h2>${forArchive ? "Scegli la cartella dell'archivio" : "Scegli dove copiare"}</h2>
+    <div class="tree">${treeRows(TREE, 0)}</div>
+    <p class="browse-sel muted small">${sel ? (usable ? `Cartella scelta: <b>${sel.path}</b>` : "Scegli una cartella dentro il disco, o creane una nuova.") : "Nessuna cartella scelta."}</p>
+    <p class="mock-note">Mockup: nell'app si apre la normale finestra di Windows, che permette anche di creare cartelle.</p>
+    <div class="actions-row">
+      <button class="secondary" data-newfolder ${sel ? "" : "disabled"}>${icon("folderplus", 16)}Nuova cartella</button>
+      <span class="spacer"></span>
+      <button class="secondary" data-back>Annulla</button>
+      <button data-choose ${usable ? "" : "disabled"}>Usa questa cartella</button>
+    </div>
+  </div>`;
+  ov.hidden = false;
+  S.overlay = "browse";
+}
+
+function newFolder() {
+  const p = findNode(S.browseSel);
+  if (!p) return;
+  let name = "Nuova cartella";
+  for (let k = 2; p.children.some((c) => c.name === name); k++) name = `Nuova cartella (${k})`;
+  const n = { name, parent: p.path, path: `${p.path}\\${name}`, children: [], created: true, editing: true };
+  p.children.push(n);
+  p.open = true;
+  renderBrowser();
+  const input = $(".tname");
+  input.focus();
+  input.select();
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") commitName(n, input.value);
+    if (e.key === "Escape") commitName(n, name);
+  };
+  input.onblur = () => commitName(n, input.value);
+}
+
+function commitName(n, value) {
+  if (!n.editing) return;
+  const siblings = findNode(n.parent).children.filter((c) => c !== n);
+  let name = value.trim().replace(/[\\/:*?"<>|]/g, "") || "Nuova cartella";
+  for (let k = 2, base = name; siblings.some((c) => c.name === name); k++) name = `${base} (${k})`;
+  n.name = name;
+  n.path = `${n.parent}\\${name}`;
+  n.editing = false;
+  S.browseSel = n.path;
+  renderBrowser();
+}
+
+function chooseFolder() {
+  const n = findNode(S.browseSel);
+  if (!n) return;
+  const free = TREE.find((d) => n.path.startsWith(d.drive)).free;
+  if (S.browseMode === "other") {
+    S.otherDest = n.path;
+    S.otherFree = free;
+    S.dest = "other";
+    return backFromBrowser();
+  }
+  if (n.drive) return;
+  S.dest = "archive";
+  if (S.archive !== n.path) {
+    S.archive = n.path;
+    S.archiveKind = n.archive ? "archive" : n.created ? "new" : "existing";
+    S.archiveFree = free;
+    if (S.archiveKind !== "archive") for (const it of ITEMS) it.copied = false; // nothing of this phone is in there yet
+    if (S.screen === "grid") renderGrid();
+    if (S.screen === "source") render();
+    else renderTopbar();
+  }
+  backFromBrowser();
+}
+
+function backFromBrowser() {
+  if (S.browseReturn === "dest") renderCopyDialog();
+  else closeOverlay();
+}
+
+function closeOverlay() {
+  const ov = $("#overlay");
+  ov.hidden = true;
+  ov.innerHTML = "";
+  S.overlay = null;
+}
+
+function stepPreview(delta) {
+  S.preview = Math.max(0, Math.min(S.list.length - 1, S.preview + delta));
+  renderPreview();
+}
+
+$("#overlay").onclick = (e) => {
+  if (S.overlay === "browse") {
+    if (e.target === e.currentTarget || e.target.closest("[data-back]")) return backFromBrowser();
+    if (e.target.closest(".tname")) return;
+    const row = e.target.closest(".trow[data-path]");
+    if (row) {
+      const n = findNode(row.dataset.path);
+      if (S.browseSel === n.path || e.target.closest(".twist")) n.open = !n.open;
+      else n.open = true;
+      S.browseSel = n.path;
+      return renderBrowser();
+    }
+    if (e.target.closest("[data-newfolder]")) return newFolder();
+    if (e.target.closest("[data-choose]")) return chooseFolder();
+    return;
+  }
+  if (e.target === e.currentTarget || e.target.closest("[data-close]")) return closeOverlay();
+  const browse = e.target.closest("[data-browse]");
+  if (browse) return openBrowser("dest", browse.dataset.browse);
+  const dest = e.target.closest("[data-dest]");
+  if (dest) {
+    S.dest = dest.dataset.dest;
+    return renderCopyDialog();
+  }
+  if (e.target.closest("#do-copy")) {
+    closeOverlay();
+    return startCopy(S.pending, S.dest);
+  }
+  const nav = e.target.closest("[data-nav]");
+  if (nav) return stepPreview(+nav.dataset.nav);
+  if (e.target.closest("[data-pick]")) {
+    const it = S.list[S.preview];
+    if (S.selected.has(it.id)) S.selected.delete(it.id);
+    else S.selected.add(it.id);
+    renderPreview();
+    updateSelectionUI();
+    return;
+  }
+  if (e.target.closest("#confirm-del")) {
+    closeOverlay();
+    toast("Mockup: qui il programma cancellerebbe le foto dal telefono (milestone M4)");
+  }
+};
+
+document.addEventListener("keydown", (e) => {
+  if (!S.overlay || e.target.classList.contains("tname")) return;
+  if (e.key === "Escape" && S.overlay === "browse") backFromBrowser();
+  else if (e.key === "Escape") closeOverlay();
+  else if (S.overlay === "preview" && e.key === "ArrowLeft") stepPreview(-1);
+  else if (S.overlay === "preview" && e.key === "ArrowRight") stepPreview(1);
+});
+
+// --- mockup controls ------------------------------------------------------------------------------
+
+function jump(screen) {
+  if (!S.source && screen !== "source") S.source = { kind: "phone", label: PHONE };
+  if (!S.archive && (screen === "copy" || screen === "summary")) {
+    S.archive = DEFAULT_ARCHIVE;
+    S.archiveKind = "archive";
+    S.archiveFree = "1,2 TB";
+  }
+  if (screen === "copy" || screen === "summary") {
+    let fresh = sourceItems().filter((i) => !i.copied);
+    if (!fresh.length) {
+      resetCopied();
+      fresh = sourceItems().filter((i) => !i.copied);
+    }
+    S.copy = makeCopy(fresh.slice(0, 80), "archive");
+    if (screen === "copy") return go("copy");
+    S.copy.bytes = S.copy.total;
+    S.copy.idx = S.copy.queue.length;
+    return finishCopy();
+  }
+  go(screen);
+}
+
+$("#mockbar").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.scr) return jump(b.dataset.scr);
+  if (b.dataset.sim === "phone") {
+    S.phoneConnected = !S.phoneConnected;
+    if (S.screen === "source") render();
+    else {
+      renderMockbar();
+      toast("Lo stato del telefono si vede nella schermata 1");
+    }
+  }
+  if (b.dataset.sim === "cable") simCable();
+  if (b.dataset.sim === "first") {
+    if (S.archive) {
+      S.archive = null;
+      for (const it of ITEMS) it.copied = false;
+    } else {
+      S.archive = DEFAULT_ARCHIVE;
+      S.archiveKind = "archive";
+      S.archiveFree = "1,2 TB";
+      resetCopied();
+    }
+    go(S.screen === "copy" || S.screen === "summary" ? "grid" : S.screen);
+  }
+};
+
+render();
+</script>
+</body>
+</html>
