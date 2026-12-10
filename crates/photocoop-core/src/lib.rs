@@ -25,6 +25,7 @@ pub mod paths;
 pub mod platform;
 pub mod scan;
 pub mod source;
+pub mod thumbnail;
 pub mod verified_copy;
 pub mod walk;
 

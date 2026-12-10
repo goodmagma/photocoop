@@ -1,6 +1,7 @@
 //! What a photo or a video says about itself: EXIF for photos (JPEG, HEIC, PNG, WebP…),
 //! container metadata for videos (MP4, MOV). Read with `nom-exif`, in pure Rust.
 
+use std::io::Read;
 use std::path::Path;
 
 use nom_exif::{EntryValue, Exif, ExifDateTime, ExifTag, GPSInfo, MediaKind, MediaParser, MediaSource};
@@ -31,7 +32,15 @@ pub struct Metadata {
 /// Reads the metadata of the file at `path`. Fails for formats `nom-exif` does not know and
 /// for photos without EXIF.
 pub fn read(path: &Path) -> Result<Metadata, String> {
-    let source = MediaSource::open(path).map_err(|e| e.to_string())?;
+    parse(MediaSource::open(path).map_err(|e| e.to_string())?)
+}
+
+/// Like [`read`], for a whole file already in memory (a photo read from a phone).
+pub fn read_bytes(bytes: Vec<u8>) -> Result<Metadata, String> {
+    parse(MediaSource::from_memory(bytes).map_err(|e| e.to_string())?)
+}
+
+fn parse<R: Read>(source: MediaSource<R>) -> Result<Metadata, String> {
     let mut parser = MediaParser::new();
     match source.kind() {
         MediaKind::Image => {
@@ -248,6 +257,7 @@ mod tests {
         let path = dir.path().join("IMG_1.jpg");
         std::fs::write(&path, samples::jpeg_with_exif()).unwrap();
         let meta = read(&path).unwrap();
+        assert_eq!(read_bytes(samples::jpeg_with_exif()).unwrap(), meta);
         assert_eq!(meta.exif_taken, Some((DateTime::new(2026, 11, 27, 20, 10, 3).unwrap(), Some(3600))));
         assert_eq!(meta.make.as_deref(), Some("Xiaomi"));
         assert_eq!(meta.model.as_deref(), Some("POCO X6 Pro 5G"));
