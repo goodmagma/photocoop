@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use photocoop_core::scan::ScanRules;
 use photocoop_core::walk::{Node, WalkStats, walk_tree};
-use photocoop_core::{Clock, ErrorKind, Source, SourceEntry, SourceError};
+use photocoop_core::{Clock, Deleted, Deleter, ErrorKind, Source, SourceEntry, SourceError};
 
 use crate::worker::Worker;
 use crate::wpd::{self, Com, Device};
@@ -34,7 +34,8 @@ struct Connection {
     storage: StorageInfo,
 }
 
-/// One storage of a phone connected over USB, opened read-only.
+/// One storage of a phone connected over USB, opened read-only. Freeing space opens a second
+/// connection for writing, which lasts only as long as its [`Deleter`].
 pub struct MtpSource {
     id: String,
     label: String,
@@ -336,6 +337,14 @@ impl Source for MtpSource {
         Ok(())
     }
 
+    fn deleter(&self) -> Result<Box<dyn Deleter + '_>, SourceError> {
+        let pnp_id = self.connection().pnp_id.clone();
+        let worker = Worker::spawn("photocoop-wpd-write", self.options.timeouts.connect, move || {
+            Device::open_for_writing(&pnp_id)
+        })?;
+        Ok(Box::new(MtpDeleter { worker, timeout: self.options.timeouts.list }))
+    }
+
     fn open(&self, entry: &SourceEntry) -> Result<Box<dyn Read + Send + '_>, SourceError> {
         let object_id = match &entry.locator {
             Some(id) => id.clone(),
@@ -356,6 +365,30 @@ impl Source for MtpSource {
             pos: 0,
             eof: false,
         }))
+    }
+}
+
+/// The connection for writing. Dropping it ends its worker, which closes the device.
+struct MtpDeleter {
+    worker: Worker<Device>,
+    timeout: Duration,
+}
+
+impl Deleter for MtpDeleter {
+    fn delete(&self, entry: &SourceEntry) -> Result<Deleted, SourceError> {
+        // Only by the id found when listing: a path could resolve to another file.
+        let object_id = entry.locator.clone().ok_or_else(|| {
+            SourceError::new(ErrorKind::NotFound, format!("\"{}\" has no id on the phone", entry.path))
+        })?;
+        let (name, size, modified) = (entry.name().to_string(), entry.size, entry.modified);
+        self.worker.call(self.timeout, "deleting a file", move |d| {
+            let now = d.object(&object_id)?;
+            if now.is_dir || now.name != name || now.size != size || now.modified != modified {
+                return Ok(Deleted::Changed);
+            }
+            d.delete(&object_id)?;
+            Ok(Deleted::Yes)
+        })
     }
 }
 

@@ -5,7 +5,9 @@
 //! - Linux and macOS: not implemented yet (libmtp, milestone M5). [`list_devices`] and
 //!   [`MtpSource::open`] return [`ErrorKind::Unsupported`](photocoop_core::ErrorKind).
 //!
-//! The phone is opened read-only: nothing in this crate writes to it or deletes from it.
+//! The phone is opened read-only. The one exception is freeing space: a second connection,
+//! opened for writing only while it runs, deletes files that are safe in the archive (see
+//! [`photocoop_core::free`]).
 //!
 //! MTP is slow and unreliable: the phone goes to standby, asks the user to allow access, or
 //! gets unplugged. Every call runs on a worker thread with a timeout ([`Timeouts`]), errors

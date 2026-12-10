@@ -26,6 +26,8 @@ use crate::{DeviceDetails, DeviceInfo, ListedObject, PropsMode, StorageInfo, ole
 
 /// `GENERIC_READ`: the phone is opened read-only.
 const GENERIC_READ: u32 = 0x8000_0000;
+/// `GENERIC_WRITE`: added only for the connection that frees space ([`Device::open_for_writing`]).
+const GENERIC_WRITE: u32 = 0x4000_0000;
 /// `SECURITY_IMPERSONATION`, as the WPD samples pass it.
 const SECURITY_IMPERSONATION: u32 = 0x0002_0000;
 
@@ -213,6 +215,16 @@ pub(crate) struct Device {
 impl Device {
     /// Initialises COM on the current thread and opens the device read-only.
     pub(crate) fn open(pnp_id: &str) -> Result<Device, SourceError> {
+        Device::open_with(pnp_id, GENERIC_READ)
+    }
+
+    /// Opens the device for reading and writing, to delete files that are safe in the
+    /// archive. Nothing else opens it this way.
+    pub(crate) fn open_for_writing(pnp_id: &str) -> Result<Device, SourceError> {
+        Device::open_with(pnp_id, GENERIC_READ | GENERIC_WRITE)
+    }
+
+    fn open_with(pnp_id: &str, access: u32) -> Result<Device, SourceError> {
         let com = Com::init()?;
         let client: IPortableDeviceValues = create(&PortableDeviceValues, "preparing the connection")?;
         let err = |e| com_err(e, "preparing the connection");
@@ -224,7 +236,7 @@ impl Device {
             client
                 .SetUnsignedIntegerValue(&WPD_CLIENT_SECURITY_QUALITY_OF_SERVICE, SECURITY_IMPERSONATION)
                 .map_err(err)?;
-            client.SetUnsignedIntegerValue(&WPD_CLIENT_DESIRED_ACCESS, GENERIC_READ).map_err(err)?;
+            client.SetUnsignedIntegerValue(&WPD_CLIENT_DESIRED_ACCESS, access).map_err(err)?;
         }
 
         let device: IPortableDevice = create(&PortableDeviceFTM, "creating the device object")?;
@@ -393,6 +405,35 @@ impl Device {
         }
         let collected = std::mem::take(&mut *results.lock().unwrap_or_else(|p| p.into_inner()));
         Ok(collected)
+    }
+
+    /// Name, kind, size and date of one object, read from the phone now.
+    pub(crate) fn object(&self, object_id: &str) -> Result<ListedObject, SourceError> {
+        let values = self
+            .get_values(object_id, &self.object_keys)
+            .map_err(|e| com_err(e, "reading file properties"))?;
+        object_info(&values, Some(object_id))
+            .ok_or_else(|| SourceError::new(ErrorKind::Other, "the phone returned no properties"))
+    }
+
+    /// Deletes one file, not a folder. Checks that it is gone afterwards: WPD reports a file
+    /// it could not delete only in a list of results.
+    pub(crate) fn delete(&self, object_id: &str) -> Result<(), SourceError> {
+        let ids: IPortableDevicePropVariantCollection =
+            create(&PortableDevicePropVariantCollection, "preparing the deletion")?;
+        let mut value = string_propvariant(object_id)?;
+        let added = unsafe { ids.Add(&value) };
+        let _ = unsafe { PropVariantClear(&mut value) };
+        added.map_err(|e| com_err(e, "preparing the deletion"))?;
+        unsafe {
+            self.content.Delete(PORTABLE_DEVICE_DELETE_NO_RECURSION.0 as u32, &ids, std::ptr::null_mut())
+        }
+        .map_err(|e| com_err(e, "deleting a file"))?;
+        match self.get_values(object_id, &self.object_keys) {
+            Err(e) if classify(e.code().0) == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(com_err(e, "checking the deletion")),
+            Ok(_) => Err(SourceError::new(ErrorKind::Other, "the phone did not delete the file")),
+        }
     }
 
     /// Opens a file for reading; returns a stream handle and the driver's optimal buffer size.

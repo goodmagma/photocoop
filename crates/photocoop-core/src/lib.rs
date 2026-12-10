@@ -33,4 +33,4 @@ pub mod thumbnail;
 pub mod verified_copy;
 pub mod walk;
 
-pub use source::{Clock, ErrorKind, Source, SourceEntry, SourceError};
+pub use source::{Clock, Deleted, Deleter, ErrorKind, Source, SourceEntry, SourceError};
