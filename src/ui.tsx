@@ -1,0 +1,66 @@
+/** Small pieces shared by the screens. */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CircleAlert } from "lucide-react";
+import { errorDetail, errorText } from "./api";
+import { t, type Key } from "./i18n";
+
+/** A text with the placeholder `{name}` replaced by `node`, for example a path in bold. */
+export function rich(key: Key, name: string, node: ReactNode, params?: Record<string, string | number>): ReactNode {
+  const [before, after = ""] = t(key, { ...params, [name]: "\u0000" }).split("\u0000");
+  return (
+    <>
+      {before}
+      {node}
+      {after}
+    </>
+  );
+}
+
+export function Logo() {
+  return <img src="/app-icon.svg" alt="" />;
+}
+
+/** A checkbox that can show "some of them" (indeterminate). */
+export function TriCheck(props: { checked: boolean; partial: boolean; onChange: (on: boolean) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = props.partial;
+  }, [props.partial]);
+  return <input ref={ref} type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} />;
+}
+
+/** An error in the user's words, with its technical detail in small print. */
+export function ErrorBox(props: { error: unknown; title?: string; children?: ReactNode }) {
+  const detail = errorDetail(props.error);
+  return (
+    <div className="error-box" role="alert">
+      <CircleAlert size={20} className="ic" />
+      <div>
+        {props.title && <b>{props.title}</b>}
+        <div>{errorText(props.error)}</div>
+        {detail && <div className="small">{t("common.details", { detail })}</div>}
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+/** A message that goes away by itself. */
+export function useToast(): [ReactNode, (text: string) => void] {
+  const [text, setText] = useState<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const show = (value: string) => {
+    window.clearTimeout(timer.current);
+    setText(value);
+    timer.current = window.setTimeout(() => setText(null), 4000);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return [
+    text ? (
+      <div className="toast" role="status">
+        {text}
+      </div>
+    ) : null,
+    show,
+  ];
+}

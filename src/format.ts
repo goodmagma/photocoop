@@ -1,0 +1,65 @@
+/** Sizes, dates and durations in the current language. */
+import { language, t, tn } from "./i18n";
+
+export function bytes(b: number): string {
+  const n = (v: number, digits: number) => v.toLocaleString(language(), { maximumFractionDigits: digits });
+  if (b >= 1e12) return `${n(b / 1e12, 1)} TB`;
+  if (b >= 1e9) return `${n(b / 1e9, 1)} GB`;
+  if (b >= 1e6) return `${n(b / 1e6, 0)} MB`;
+  if (b > 0) return `${n(Math.max(1, b / 1e3), 0)} KB`;
+  return "0 MB";
+}
+
+export const items = (n: number) => tn("items", n);
+
+/**
+ * Capture times are local wall-clock times sent as seconds since 1970 "as if UTC": they are
+ * read and formatted in UTC so that no time zone shifts them.
+ */
+export const wallClock = (seconds: number) => new Date(seconds * 1000);
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options);
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(language(), { ...options, timeZone: "UTC" });
+    formatters.set(key, f);
+  }
+  return f;
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export const monthTitle = (d: Date) => cap(formatter({ month: "long", year: "numeric" }).format(d));
+export const dayTitle = (d: Date) =>
+  cap(formatter({ weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d));
+export const longDate = (d: Date, withTime: boolean) =>
+  cap(
+    formatter(
+      withTime
+        ? { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }
+        : { day: "numeric", month: "long", year: "numeric" },
+    ).format(d),
+  );
+
+export function duration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+}
+
+export function eta(seconds: number): string {
+  if (seconds < 50) return t("eta.lessMinute");
+  const m = Math.round(seconds / 60);
+  if (m <= 1) return t("eta.minute");
+  if (m < 90) return t("eta.minutes", { n: m });
+  return t("eta.hours", { n: (Math.round(m / 6) / 10).toLocaleString(language()) });
+}
+
+export function coordinates(lat: number, lon: number): string {
+  const f = (v: number) => Math.abs(v).toLocaleString(language(), { maximumFractionDigits: 4 });
+  return `${f(lat)}° ${lat >= 0 ? "N" : "S"}, ${f(lon)}° ${lon >= 0 ? "E" : "W"}`;
+}

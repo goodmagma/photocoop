@@ -1,0 +1,168 @@
+/** The backend: commands and events of src-tauri/src/lib.rs, typed. */
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { t, type Key } from "./i18n";
+
+/** Mirrors `UiError` in crates/photocoop-session/src/error.rs. */
+export interface UiError {
+  code: string;
+  detail: string;
+}
+
+/** The message of an error, in the user's words. */
+export function errorText(error: unknown): string {
+  const code = (error as UiError)?.code;
+  const key = `error.${code}` as Key;
+  return code && key in errorKeys ? t(key) : t("error.other");
+}
+
+export function errorDetail(error: unknown): string {
+  if (typeof error === "string") return error;
+  return (error as UiError)?.detail ?? String(error);
+}
+
+const errorKeys: Record<string, true> = Object.fromEntries(
+  [
+    "phoneGone", "phoneLocked", "timeout", "busy", "notFound", "io", "index", "noPhone", "noArchive",
+    "archiveMissing", "driveRoot", "insideSource", "notEnoughSpace", "noSession", "copyRunning",
+    "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "other",
+  ].map((c) => [`error.${c}`, true]),
+);
+
+export interface Settings {
+  archive: string | null;
+  language: string;
+  splitByDate: boolean;
+  whatsapp: boolean;
+}
+
+export interface ArchiveStatus {
+  path: string | null;
+  state: "unset" | "ready" | "missing";
+  free: number | null;
+  files: number | null;
+}
+
+export type PhoneState =
+  | { state: "none" }
+  | { state: "locked"; label: string }
+  | { state: "ready"; label: string }
+  | { state: "error"; error: UiError };
+
+export interface SessionInfo {
+  session: number;
+  kind: "phone" | "folder";
+  label: string;
+}
+
+export type Origin = "camera" | "whatsapp" | "screenshot" | "other";
+
+export interface Item {
+  id: number;
+  name: string;
+  folder: string;
+  kind: "photo" | "video";
+  origin: Origin;
+  sent: boolean;
+  /** Wall-clock seconds, see format.ts. */
+  taken: number | null;
+  hasTime: boolean;
+  dateSource: "exif" | "filename" | "video" | "modified" | null;
+  size: number;
+  archived: string | null;
+}
+
+export interface Details {
+  taken: number | null;
+  offset: number | null;
+  hasTime: boolean;
+  dateSource: Item["dateSource"];
+  make: string | null;
+  model: string | null;
+  width: number | null;
+  height: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  durationMs: number | null;
+}
+
+export type DestRequest = { kind: "archive"; splitByDate: boolean } | { kind: "folder"; path: string };
+
+export interface PlanInfo {
+  files: number;
+  bytes: number;
+  already: number;
+  free: number | null;
+  needed: number;
+  fits: boolean;
+  destination: string;
+}
+
+export interface FailedFile {
+  name: string;
+  folder: string;
+  reason: "notFound" | "changed" | "unreadable" | "verification" | "write";
+  detail: string;
+}
+
+export interface CopySummary {
+  copied: number;
+  bytesCopied: number;
+  already: number;
+  failed: FailedFile[];
+  reconnections: number;
+  waitedMs: number;
+  stopped: UiError | null;
+  destination: string;
+}
+
+/** Mirrors `Event` in crates/photocoop-session/src/lib.rs. */
+export type EngineEvent =
+  | {
+      type: "listingProgress";
+      session: number;
+      found: number;
+      byOrigin: [number, number, number, number];
+      folderDone: number;
+      folderTotal: number;
+    }
+  | { type: "listingArchive"; session: number; checked: number }
+  | { type: "listingDone"; session: number; count: number; warning: UiError | null }
+  | { type: "listingFailed"; session: number; error: UiError }
+  | { type: "itemsChanged"; session: number }
+  | { type: "copyFile"; index: number; total: number; id: number | null; name: string }
+  | { type: "copyBytes"; done: number; total: number }
+  | { type: "copyWaiting"; error: UiError }
+  | { type: "copyRelisting" }
+  | { type: "copyResumed" }
+  | { type: "copyDone"; summary: CopySummary }
+  | { type: "copyFailed"; error: UiError };
+
+export const onEngine = (handler: (e: EngineEvent) => void): Promise<UnlistenFn> =>
+  listen<EngineEvent>("engine", (e) => handler(e.payload));
+
+export const api = {
+  settings: () => invoke<Settings>("get_settings"),
+  archiveStatus: () => invoke<ArchiveStatus>("archive_status"),
+  setArchive: (path: string) => invoke<ArchiveStatus>("set_archive", { path }),
+  pickFolder: (title: string, start?: string | null) =>
+    invoke<string | null>("pick_folder", { title, start: start ?? null }),
+  phoneStatus: () => invoke<PhoneState>("phone_status"),
+  openPhone: (whatsapp: boolean, whatsappSent: boolean) =>
+    invoke<SessionInfo>("open_phone", { whatsapp, whatsappSent }),
+  openFolder: (path: string) => invoke<SessionInfo>("open_folder", { path }),
+  closeSession: () => invoke<void>("close_session"),
+  items: () => invoke<Item[]>("items"),
+  details: (session: number, id: number) => invoke<Details>("details", { session, id }),
+  planCopy: (ids: number[], dest: DestRequest) => invoke<PlanInfo>("plan_copy", { ids, dest }),
+  startCopy: (ids: number[], dest: DestRequest) => invoke<void>("start_copy", { ids, dest }),
+  cancelCopy: () => invoke<void>("cancel_copy"),
+  openPath: (path: string) => invoke<void>("open_path", { path }),
+};
+
+const thumbBase = convertFileSrc("", "thumb");
+const previewBase = convertFileSrc("", "preview");
+
+/** Address of the thumbnail of file `id` of source `session`. */
+export const thumbUrl = (session: number, id: number) => `${thumbBase}${session}-${id}`;
+export const previewUrl = (session: number, id: number) => `${previewBase}${session}-${id}`;

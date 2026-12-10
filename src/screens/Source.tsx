@@ -1,0 +1,196 @@
+import { useEffect, useState } from "react";
+import { FolderOpen, HardDrive, ShieldCheck, Smartphone } from "lucide-react";
+import { api, type ArchiveStatus, type PhoneState, type UiError } from "../api";
+import { bytes } from "../format";
+import { t } from "../i18n";
+import { ErrorBox, rich } from "../ui";
+
+/** How often the phone is looked for. */
+const PHONE_POLL_MS = 2000;
+
+interface Props {
+  archive: ArchiveStatus | null;
+  whatsapp: { received: boolean; sent: boolean };
+  setWhatsapp: (w: { received: boolean; sent: boolean }) => void;
+  onPhone: () => Promise<UiError | null>;
+  onFolder: () => Promise<UiError | null>;
+  onArchive: () => Promise<boolean>;
+}
+
+export function SourceScreen(props: Props) {
+  const phone = usePhone();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ card: "phone" | "folder"; error: UiError } | null>(null);
+  const ready = phone?.state === "ready";
+  const { received, sent } = props.whatsapp;
+
+  const open = async (card: "phone" | "folder") => {
+    setBusy(true);
+    setError(null);
+    const failed = await (card === "phone" ? props.onPhone() : props.onFolder());
+    setBusy(false);
+    if (failed) setError({ card, error: failed });
+  };
+
+  return (
+    <div className="center">
+      <h1>{t("source.title")}</h1>
+      <p className="lead">{t("source.lead")}</p>
+      <div className="cards">
+        <section className="card">
+          <div className="icon">
+            <Smartphone size={26} />
+          </div>
+          <h2>{t("source.phone")}</h2>
+          <PhoneStatus phone={phone} />
+          {ready ? (
+            <>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={received}
+                  onChange={(e) => props.setWhatsapp({ received: e.target.checked, sent: e.target.checked && sent })}
+                />
+                <span>
+                  {t("source.whatsapp")}
+                  <small>{t("source.whatsappHint")}</small>
+                </span>
+              </label>
+              <label className="check sub">
+                <input
+                  type="checkbox"
+                  checked={received && sent}
+                  disabled={!received}
+                  onChange={(e) => props.setWhatsapp({ received, sent: e.target.checked })}
+                />
+                <span>
+                  {t("source.whatsappSent")}
+                  <small>{t("source.whatsappSentHint")}</small>
+                </span>
+              </label>
+            </>
+          ) : (
+            phone && (
+              <ol className="steps">
+                <li>{t("source.step1")}</li>
+                <li>{t("source.step2")}</li>
+                <li>{t("source.step3")}</li>
+                <li>{t("source.step4")}</li>
+              </ol>
+            )
+          )}
+          {error?.card === "phone" && <ErrorBox error={error.error} />}
+          <div className="actions">
+            <button className="big" disabled={!ready || busy} onClick={() => open("phone")}>
+              {t("source.goPhone")}
+            </button>
+          </div>
+        </section>
+        <section className="card">
+          <div className="icon">
+            <FolderOpen size={26} />
+          </div>
+          <h2>{t("source.folder")}</h2>
+          <p className="muted">{t("source.folderHint")}</p>
+          {error?.card === "folder" && <ErrorBox error={error.error} />}
+          <div className="actions">
+            <button className="big secondary" disabled={busy} onClick={() => open("folder")}>
+              {t("source.goFolder")}
+            </button>
+          </div>
+        </section>
+      </div>
+      <div className="footnote">
+        <ArchiveNote archive={props.archive} onArchive={props.onArchive} />
+        <span>
+          <ShieldCheck size={16} className="ic" />
+          {t("source.noCloud")}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The phone's state, asked again every couple of seconds while this screen is open. */
+function usePhone(): PhoneState | null {
+  const [phone, setPhone] = useState<PhoneState | null>(null);
+  useEffect(() => {
+    let timer: number | undefined;
+    let gone = false;
+    const check = () =>
+      api
+        .phoneStatus()
+        .then(
+          (s) => !gone && setPhone(s),
+          () => {},
+        )
+        .finally(() => {
+          if (!gone) timer = window.setTimeout(check, PHONE_POLL_MS);
+        });
+    check();
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return phone;
+}
+
+function PhoneStatus({ phone }: { phone: PhoneState | null }) {
+  if (!phone) {
+    return (
+      <div className="status off">
+        <span className="spinner small" />
+        <span>{t("source.phoneSearching")}</span>
+      </div>
+    );
+  }
+  const [on, text] =
+    phone.state === "ready"
+      ? [true, t("source.phoneReady", { name: phone.label })]
+      : phone.state === "locked"
+        ? [false, t("source.phoneLocked", { name: phone.label })]
+        : phone.state === "error"
+          ? [false, t("source.phoneError")]
+          : [false, t("source.phoneNone")];
+  return (
+    <div className={`status ${on ? "" : "off"}`}>
+      <span className="dot" />
+      <span>{text}</span>
+    </div>
+  );
+}
+
+function ArchiveNote({ archive, onArchive }: { archive: ArchiveStatus | null; onArchive: () => void }) {
+  if (!archive) return <span />;
+  const link = (label: string) => (
+    <a
+      href="#"
+      onClick={(e) => {
+        e.preventDefault();
+        onArchive();
+      }}
+    >
+      {label}
+    </a>
+  );
+  return (
+    <span>
+      <HardDrive size={16} className="ic" />
+      {archive.state === "ready" && archive.path ? (
+        <span>
+          {rich("source.archiveIn", "path", <b>{archive.path}</b>)}
+          {archive.free !== null && ` · ${t("free", { size: bytes(archive.free) })}`} · {link(t("common.change"))}
+        </span>
+      ) : archive.state === "missing" ? (
+        <span>
+          {t("source.archiveMissing", { path: archive.path ?? "" })} · {link(t("common.change"))}
+        </span>
+      ) : (
+        <span>
+          {t("source.archiveUnset")} · {link(t("common.choose"))}
+        </span>
+      )}
+    </span>
+  );
+}

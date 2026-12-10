@@ -1,0 +1,186 @@
+import { useEffect, useState } from "react";
+import { Check, Film, ImageOff, X } from "lucide-react";
+import { api, previewUrl, thumbUrl, type Details, type Item, type SessionInfo } from "../api";
+import { bytes, coordinates, duration, longDate, wallClock } from "../format";
+import { t, type Key } from "../i18n";
+
+interface Props {
+  session: SessionInfo;
+  list: Item[];
+  index: number;
+  setIndex: (i: number) => void;
+  selected: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}
+
+/** A photo in large, with what is known about it. */
+export function Preview({ session, list, index, setIndex, selected, onToggle, onClose }: Props) {
+  const item = list[index];
+  const [details, setDetails] = useState<Details | null>(null);
+
+  useEffect(() => {
+    let gone = false;
+    setDetails(null);
+    api.details(session.session, item.id).then(
+      (d) => !gone && setDetails(d),
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [session.session, item.id]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowLeft" && index > 0) setIndex(index - 1);
+      else if (e.key === "ArrowRight" && index < list.length - 1) setIndex(index + 1);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [index, list.length, onClose, setIndex]);
+
+  const whatsapp = item.origin === "whatsapp";
+  const when: Key =
+    item.origin === "screenshot"
+      ? "preview.created"
+      : whatsapp
+        ? item.sent
+          ? "preview.sentOn"
+          : "preview.received"
+        : "preview.taken";
+  const origin: Key =
+    item.origin === "camera"
+      ? "preview.originCamera"
+      : item.origin === "screenshot"
+        ? "preview.originScreenshot"
+        : whatsapp
+          ? item.sent
+            ? "preview.originWaSent"
+            : "preview.originWaReceived"
+          : "preview.originOther";
+  const taken = details?.taken ?? item.taken;
+  const hasTime = details ? details.hasTime : item.hasTime;
+  const dateSource = details?.dateSource ?? item.dateSource;
+  const device = [details?.make, details?.model].filter(Boolean).join(" ");
+
+  return (
+    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <button className="ov-close" title={t("preview.closeEsc")} onClick={onClose}>
+        <X size={22} />
+      </button>
+      <button className="ov-nav" title={t("preview.prev")} disabled={index === 0} onClick={() => setIndex(index - 1)}>
+        ‹
+      </button>
+      <Picture key={`${session.session}-${item.id}`} session={session.session} item={item} />
+      <button
+        className="ov-nav"
+        title={t("preview.next")}
+        disabled={index === list.length - 1}
+        onClick={() => setIndex(index + 1)}
+      >
+        ›
+      </button>
+      <aside className="ov-info">
+        <h3>{item.name}</h3>
+        <dl>
+          {taken !== null && (
+            <>
+              <dt>{t(when)}</dt>
+              <dd>{longDate(wallClock(taken), hasTime)}</dd>
+            </>
+          )}
+          {details?.durationMs != null && (
+            <>
+              <dt>{t("preview.duration")}</dt>
+              <dd>{duration(details.durationMs)}</dd>
+            </>
+          )}
+          <dt>{t("preview.size")}</dt>
+          <dd>{bytes(item.size)}</dd>
+          {details?.width != null && details.height != null && (
+            <>
+              <dt>{t("preview.dimensions")}</dt>
+              <dd>
+                {details.width} × {details.height}
+              </dd>
+            </>
+          )}
+          {device && (
+            <>
+              <dt>{t("preview.device")}</dt>
+              <dd>{device}</dd>
+            </>
+          )}
+          {details?.latitude != null && details.longitude != null && (
+            <>
+              <dt>{t("preview.place")}</dt>
+              <dd>{coordinates(details.latitude, details.longitude)}</dd>
+            </>
+          )}
+          <dt>{t("preview.from")}</dt>
+          <dd>{t(origin)}</dd>
+          <dt>{t("preview.folder")}</dt>
+          <dd>
+            <code>{item.folder}</code>
+          </dd>
+          <dt>{t("preview.status")}</dt>
+          <dd>
+            {item.archived ? (
+              <>
+                <span className="ok">
+                  <Check size={14} className="ic" /> {t("preview.inArchive")}
+                </span>
+                <br />
+                <code>{item.archived}</code>
+              </>
+            ) : (
+              t("preview.notCopied")
+            )}
+          </dd>
+        </dl>
+        {whatsapp ? (
+          <p className="muted small">{t(item.sent ? "preview.waNoteSent" : "preview.waNoteReceived")}</p>
+        ) : (
+          dateSource === "modified" && <p className="muted small">{t("preview.dateFromFile")}</p>
+        )}
+        <button onClick={onToggle}>{selected ? t("preview.unselect") : t("preview.select")}</button>
+      </aside>
+    </div>
+  );
+}
+
+/** The whole photo when the window can show it, else its thumbnail, else a sign. */
+function Picture({ session, item }: { session: number; item: Item }) {
+  const sources = item.kind === "photo" ? [previewUrl(session, item.id), thumbUrl(session, item.id)] : [];
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const src = sources[attempt];
+  return (
+    <div className="ov-img">
+      {src ? (
+        <>
+          {!loaded && <span className="spinner" style={{ position: "absolute" }} />}
+          <img
+            src={src}
+            alt={item.name}
+            style={loaded ? undefined : { opacity: 0 }}
+            onLoad={() => setLoaded(true)}
+            onError={() => {
+              setLoaded(false);
+              setAttempt((a) => a + 1);
+            }}
+          />
+        </>
+      ) : (
+        <div className="ov-msg">
+          {item.kind === "video" ? <Film size={56} /> : <ImageOff size={56} />}
+          <span>{item.kind === "video" ? t("preview.video") : t("preview.noImage")}</span>
+        </div>
+      )}
+    </div>
+  );
+}
