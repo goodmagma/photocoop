@@ -37,7 +37,8 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
 > as a gallery, with a viewer and a map of the photos (milestone M3), keeps albums, and frees
 > space on the phone by deleting photos already safe in the archive (milestone M4). It is also
 > built for Linux and macOS, which for now import from folders only, and it updates itself
-> from GitHub Releases (milestone M5). Phones on Linux and macOS come next.
+> from GitHub Releases (milestone M5). It speaks Italian, English, German, Spanish, French and
+> Portuguese, and has a light and a dark theme. Phones on Linux and macOS come next.
 
 ## Privacy and data safety
 
@@ -73,6 +74,7 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
 3. Gallery, single-photo viewer with details and a mini map, map of all photos, albums,
    filters (year, origin such as camera, WhatsApp or screenshots, with or without location).
 4. Free up space on the phone, only for files already copied and verified.
+5. Italian, English, German, Spanish, French and Portuguese; light, dark or the system's theme.
 
 See [`docs/design.md`](docs/design.md) for the design and the milestones.
 
@@ -85,7 +87,7 @@ crates/
   photocoop-cli/    command-line tool for prototypes and debugging
   photocoop-session/ what the app does, without its window (tested with a mock phone)
 src-tauri/          the desktop app (Tauri 2)
-src/                its screens (React, TypeScript), texts in Italian and English
+src/                its screens (React, TypeScript), texts in six languages
 ```
 
 ## Where things are kept

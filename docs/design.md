@@ -43,8 +43,8 @@ new folder. It can be changed later.
   check for a new version on GitHub (M5), which can be turned off.
 - Albums are real folders on disk: the archive stays readable without PhotoCoop.
 - Imports are resumable: if the phone disconnects halfway, nothing is lost or corrupted.
-- Simple UI for non-technical users. UI texts in Italian, ready for i18n. Code, identifiers and
-  comments in English.
+- Simple UI for non-technical users. UI texts written in Italian first, then translated
+  (en, de, es, fr, pt). Code, identifiers and comments in English.
 
 ## Stack
 
@@ -76,7 +76,7 @@ crates/
                     copy, gallery, map tiles, as commands and events (tested with the mock
                     phone and a fake network)
 src-tauri/          Tauri app, a thin layer over photocoop-session
-src/                frontend: React screens, typed i18n dictionaries (it, en)
+src/                frontend: React screens, typed i18n dictionaries (it, en, de, es, fr, pt)
 ```
 
 ## App (M2)
@@ -205,6 +205,25 @@ src/                frontend: React screens, typed i18n dictionaries (it, en)
   key kept as a repository secret, and publishes them with `latest.json`. The installers are
   not signed for Windows or notarised for macOS.
 
+## Settings, languages and themes
+
+- "Impostazioni" (the gear in the top bar): language, look (automatic, light, dark), the map
+  and the automatic check for updates. All in `settings.json`: `language` (`auto` or a code),
+  `theme` (`auto`, `light`, `dark`), `map`, `updates`.
+- Languages: Italian is the reference dictionary (`src/locales/it.ts`); en, de, es, fr and pt
+  are typed `Record<Key, string>`, so a missing text fails the build. `auto` takes the
+  system's language when the app has it, else English (`language` in `src-tauri/src/lib.rs`).
+  Plurals use `Intl.PluralRules` (0 is singular in French and Portuguese); dates and numbers
+  use `Intl` in the chosen language. Changing language reloads the page, so it is refused
+  while photos are copied or deleted. The log of the space freed on the phone is written in
+  the same six languages.
+- Themes: every colour in `styles.css` is a variable, with a dark set under
+  `[data-theme="dark"]`; `src/theme.ts` sets the attribute and, for `auto`, follows the
+  system while the app runs. The Rust side sets the title bar's theme and the colour behind
+  the page, at start too, so a dark window does not flash white. OpenStreetMap has light tiles
+  only: in the dark they are inverted and turned back to their hues with a CSS filter; the
+  photos on the map are not touched.
+
 ## Sources
 
 A common `Source` trait lists files with basic metadata and reads a file as a stream. Where
@@ -301,6 +320,8 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
   `docs/m3-report.md`.
 - **M4**: albums and filters, freeing space on the phone. Results in `docs/m4-report.md`.
 - **M5**: Linux and macOS builds, updates, licence, release CI. Results in `docs/m5-report.md`.
+- Before the first release: a Settings dialog, six languages, a dark theme. Results in
+  `docs/settings-report.md`.
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
