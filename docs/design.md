@@ -39,7 +39,8 @@ new folder. It can be changed later.
 
 - Never modify or delete originals without explicit user confirmation. Files are deleted from
   the phone only if they were copied and verified by hash.
-- Local-first: no telemetry, no cloud. The only network traffic allowed is map tiles.
+- Local-first: no telemetry, no cloud. The only network traffic allowed is map tiles and the
+  check for a new version on GitHub (M5), which can be turned off.
 - Albums are real folders on disk: the archive stays readable without PhotoCoop.
 - Imports are resumable: if the phone disconnects halfway, nothing is lost or corrupted.
 - Simple UI for non-technical users. UI texts in Italian, ready for i18n. Code, identifiers and
@@ -179,6 +180,31 @@ src/                frontend: React screens, typed i18n dictionaries (it, en)
   memory filled from that folder, and `PHOTOCOOP_DEMO_UNPLUG` makes it go away while deleting,
   to try freeing space without a real phone.
 
+## Platforms, updates and releases (M5)
+
+- The app builds and its tests run on Windows, Linux and macOS. On Linux and macOS the time
+  zone comes from `localtime_r` and the free space from `statvfs`; thumbnails of files on disk
+  are the EXIF ones, or the whole picture, and videos have none (no system thumbnails yet).
+  Phones are Windows only: Linux and macOS import from folders (phones in M6, with `mtp-rs` or
+  `libmtp`; on macOS the system's `ptpcamerad` takes the phone first).
+- Updates, as in Screencup (`tauri-plugin-updater`): 15 s after start and then every 6 hours,
+  while `updates` is on in `settings.json` (the default), the app downloads
+  `https://github.com/goodmagma/photocoop/releases/latest/download/latest.json`. A newer
+  version shows a button in the top bar; installing is the user's choice, downloads the
+  installer, checks its signature against the public key in `tauri.conf.json`, runs it and
+  restarts. It is refused while photos are copied or deleted.
+- "Informazioni" (the `i` in the top bar): version, the GitHub page, the licences folder
+  installed with the app, "Verifica aggiornamenti", and the box that turns the automatic check
+  off.
+- Licence: MIT. The installer carries `LICENSE`, `THIRD-PARTY-NOTICES.md` and the licence
+  texts of every library compiled in, collected by `scripts/collect-licenses.mjs` before each
+  build.
+- CI (`.github/workflows/ci.yml`): format, clippy and tests on Windows, Linux and macOS at
+  every push. Release (`release.yml`): a `v*` tag builds the NSIS installer, `.deb` and
+  AppImage, `.app` and `.dmg` with `tauri-action`, signs the updater files with the private
+  key kept as a repository secret, and publishes them with `latest.json`. The installers are
+  not signed for Windows or notarised for macOS.
+
 ## Sources
 
 A common `Source` trait lists files with basic metadata and reads a file as a stream. Where
@@ -188,7 +214,7 @@ the app runs imports on worker threads.
 1. Local folder (first to implement, M1).
 2. Phone over USB (MTP):
    - Windows: Windows Portable Devices (WPD) through the `windows` crate. No extra driver.
-   - Linux and macOS: `libmtp`.
+   - Linux and macOS: not yet (M6): `mtp-rs` (pure Rust) or `libmtp`.
    - MTP is slow and unstable: standby, the "Allow access to data" prompt, disconnections.
      Every call has a timeout, errors are classified, and messages are clear.
 3. ADB, optional fallback for advanced users.
@@ -274,7 +300,8 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 - **M3**: gallery of the archive, viewer with details and mini map, global map. Results in
   `docs/m3-report.md`.
 - **M4**: albums and filters, freeing space on the phone. Results in `docs/m4-report.md`.
-- **M5**: Linux and macOS, signed binaries, release CI.
+- **M5**: Linux and macOS builds, updates, licence, release CI. Results in `docs/m5-report.md`.
+- **M6**: phones on Linux and macOS.
 
 ## Open questions
 
@@ -285,7 +312,8 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 3. macOS: real requirement or nice to have?
 4. License: decided, MIT, as Screencup. LGPL libraries (libmtp, libheif) only linked
    dynamically; ffmpeg only as a separate program.
-5. Updates: an update check is network traffic; manual check, off by default?
+5. Updates: decided, an automatic check on GitHub, on by default, which can be turned off (M5).
+   Signing the installers (Windows certificate, Apple notarisation) is left for later.
 6. HEIC and video thumbnails: on Windows the system makes them (M3), with no library. Linux
    and macOS (M5) will need their own way: `libheif` and an ffmpeg sidecar, or the desktop's
    thumbnailers.

@@ -10,8 +10,9 @@ as *co-op*, which suits an open-source project.
 > **Status: early development.** Nothing here is ready for everyday use yet. The Windows app
 > can copy photos from a phone or a folder into the archive (milestone M2), shows the archive
 > as a gallery, with a viewer and a map of the photos (milestone M3), keeps albums, and frees
-> space on the phone by deleting photos already safe in the archive (milestone M4). Linux and
-> macOS come next.
+> space on the phone by deleting photos already safe in the archive (milestone M4). It is also
+> built for Linux and macOS, which for now import from folders only, and it updates itself
+> from GitHub Releases (milestone M5). Phones on Linux and macOS come next.
 
 ## Privacy and data safety
 
@@ -24,12 +25,16 @@ as *co-op*, which suits an open-source project.
   after you confirm, one file at a time: just before each one it hashes the archive copy again,
   and checks that the phone's file is still the one that was copied. Every file deleted or
   kept is written to a log you can read.
-- **Local-first.** No account, no cloud, no telemetry. The only network traffic PhotoCoop
-  will ever make is downloading map tiles, from a provider you can configure, and only after
-  you agree to it: until you open the map and say yes, PhotoCoop makes no connection at all,
-  and you can turn the map off again. The tiles are downloaded by the app itself and kept on
-  your computer. The map provider (OpenStreetMap by default) learns which areas of the map you
-  look at, like any website showing a map; it never receives your photos or their places.
+- **Local-first.** No account, no cloud, no telemetry. PhotoCoop connects to two places only,
+  and never sends them your photos or their places:
+  - **GitHub, to look for a new version**, at start and every 6 hours. It downloads a small
+    file with the number of the latest version; GitHub sees your IP address, as for any
+    download. You can turn this off in "Informazioni" and check by hand there. An update is
+    installed only when you choose to, and only if it is signed with the project's key.
+  - **The map tiles**, from a provider you can configure, only after you agree to it, and you
+    can turn the map off again. The tiles are downloaded by the app itself and kept on your
+    computer. The map provider (OpenStreetMap by default) learns which areas of the map you
+    look at, like any website showing a map.
 - **Your archive is plain files.** Photos are stored as ordinary files in ordinary folders
   (`<archive>/<year>/<month>/`), and albums are real folders. The archive stays readable and
   useful without PhotoCoop.
@@ -66,9 +71,16 @@ src/                its screens (React, TypeScript), texts in Italian and Englis
 - Thumbnails and map tiles: `%LOCALAPPDATA%\PhotoCoop` on Windows. They can be deleted at any
   time; PhotoCoop makes them again.
 
+## Download
+
+Installers for Windows, Linux and macOS are on the
+[Releases page](https://github.com/goodmagma/photocoop/releases). They are not signed yet:
+Windows SmartScreen and macOS warn the first time; the release notes say how to go on.
+
 ## Building
 
-Requires a recent stable Rust toolchain and Node.js.
+Requires a recent stable Rust toolchain and Node.js. On Linux, also the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (WebKitGTK).
 
 ```sh
 npm install
