@@ -3,6 +3,7 @@
 //! the phone, and the archive shown as a gallery, with its folders. The Tauri
 //! layer turns the methods of [`Engine`] into commands and its [`Event`]s into window events.
 
+mod cache;
 mod copy;
 mod error;
 mod folders;
@@ -169,6 +170,8 @@ pub struct Engine {
 
 struct Inner {
     data_dir: PathBuf,
+    /// Thumbnails and map tiles: what can be made again.
+    cache_dir: PathBuf,
     emit: Emit,
     settings: Mutex<Settings>,
     phone: Mutex<PhoneSlot>,
@@ -203,6 +206,7 @@ impl Engine {
         Engine {
             inner: Arc::new(Inner {
                 data_dir,
+                cache_dir: cache_dir.clone(),
                 emit,
                 settings: Mutex::new(settings),
                 phone: Mutex::default(),
@@ -308,6 +312,27 @@ impl Engine {
         }
         self.update_settings(|s| s.theme = theme.to_string())?;
         Ok(self.settings())
+    }
+
+    /// The bytes of the cache: thumbnails and map tiles, made again when they are needed.
+    pub fn cache_size(&self) -> u64 {
+        cache::size(&self.cache_dirs())
+    }
+
+    /// Empties the cache: the thumbnails, on disk and in memory, and the map tiles. A file in
+    /// use is left for next time. Returns the bytes freed.
+    pub fn clear_cache(&self) -> u64 {
+        let dirs = self.cache_dirs();
+        let before = cache::size(&dirs);
+        self.inner.thumbs.forget();
+        for dir in &dirs {
+            cache::empty(dir);
+        }
+        before.saturating_sub(cache::size(&dirs))
+    }
+
+    fn cache_dirs(&self) -> [PathBuf; 2] {
+        [self.inner.cache_dir.join("thumbs"), self.inner.cache_dir.join("tiles")]
     }
 
     /// Whether a copy, or a deletion that frees space on the phone, is running.

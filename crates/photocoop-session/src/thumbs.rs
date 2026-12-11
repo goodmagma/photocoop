@@ -135,6 +135,11 @@ impl Thumbs {
         }
     }
 
+    /// Forgets the thumbnails kept in memory: they are made again when asked for.
+    pub fn forget(&self) {
+        lock(&self.shared.queue).cache = Cache::default();
+    }
+
     /// Answers "no thumbnail" to every request waiting.
     pub fn clear(&self) {
         let dropped: Vec<Job> = lock(&self.shared.queue).jobs.drain(..).collect();

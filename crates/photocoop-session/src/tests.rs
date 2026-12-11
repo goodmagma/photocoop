@@ -474,6 +474,50 @@ fn folders_of_the_archive() {
 }
 
 #[test]
+fn the_cache_is_measured_and_emptied() {
+    let s = setup();
+    let cache = s.dir.path().join("cache");
+    assert_eq!((s.engine.cache_size(), s.engine.clear_cache()), (0, 0));
+    let thumb = cache.join("thumbs/ab/abcd.jpg");
+    let tile = cache.join("tiles/osm/3/4/2.tile");
+    for (path, len) in [(&thumb, 300), (&tile, 200)] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![0u8; len]).unwrap();
+    }
+    // The settings and the index are not in the cache.
+    s.engine.set_theme("dark").unwrap();
+    assert_eq!(s.engine.cache_size(), 500);
+
+    assert_eq!(s.engine.clear_cache(), 500);
+    assert_eq!(s.engine.cache_size(), 0);
+    assert!(!thumb.exists() && !cache.join("thumbs/ab").exists() && !cache.join("tiles/osm").exists());
+    assert_eq!(Settings::load(&s.dir.path().join("data")).theme, "dark");
+}
+
+#[test]
+fn emptying_the_cache_forgets_the_thumbnails_in_memory() {
+    let s = setup();
+    let root = s.dir.path().join("Foto");
+    s.engine.set_archive(&root).unwrap();
+    fs::write(root.join("IMG_20260103_101010.jpg"), b"not a real photo").unwrap();
+    let (gallery, _) = open_gallery(&s);
+    let id = s.engine.items_of(gallery).unwrap()[0].id;
+    let hash = blake3::hash(b"not a real photo").to_hex().to_string();
+    let kept = s.dir.path().join("cache/thumbs").join(&hash[..2]).join(format!("{hash}.jpg"));
+    let keep = |bytes: &[u8]| {
+        fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        fs::write(&kept, bytes).unwrap();
+    };
+
+    keep(b"old thumbnail");
+    assert_eq!(thumb(&s, gallery, id).unwrap().bytes.as_slice(), b"old thumbnail");
+    assert_eq!(s.engine.clear_cache(), 13);
+    // Kept again, as if made from the photo: the one in memory is not used any more.
+    keep(b"new thumbnail");
+    assert_eq!(thumb(&s, gallery, id).unwrap().bytes.as_slice(), b"new thumbnail");
+}
+
+#[test]
 fn no_map_tile_until_the_map_is_on() {
     let s = setup();
     let tile = |z, x, y| {

@@ -192,6 +192,18 @@ async fn places(engine: State<'_, Engine>, session: u64) -> Result<Vec<Place>> {
     engine.places(session)
 }
 
+/// The bytes of the cache: thumbnails and map tiles.
+#[tauri::command]
+async fn cache_size(engine: State<'_, Engine>) -> Result<u64> {
+    Ok(engine.cache_size())
+}
+
+/// Empties the cache; answers the bytes freed.
+#[tauri::command]
+async fn clear_cache(engine: State<'_, Engine>) -> Result<u64> {
+    Ok(engine.clear_cache())
+}
+
 /// Turns the automatic check for a new version on or off.
 #[tauri::command]
 async fn set_updates(engine: State<'_, Engine>, on: bool) -> Result<Settings> {
@@ -523,6 +535,8 @@ pub fn run() {
             set_updates,
             set_language,
             set_theme,
+            cache_size,
+            clear_cache,
             about::about_info,
             about::open_repository,
             about::open_licenses,
