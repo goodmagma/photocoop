@@ -271,6 +271,10 @@ export const api = {
   /** `auto` or a language code; the page must reload to show it. */
   setLanguage: (language: string) => invoke<Settings>("set_language", { language }),
   setTheme: (theme: string) => invoke<Settings>("set_theme", { theme }),
+  /** The bytes of the cache: thumbnails and map tiles. */
+  cacheSize: () => invoke<number>("cache_size"),
+  /** Empties the cache; answers the bytes freed. */
+  clearCache: () => invoke<number>("clear_cache"),
   aboutInfo: () => invoke<AboutInfo>("about_info"),
   openRepository: () => invoke<void>("open_repository"),
   openLicenses: () => invoke<void>("open_licenses"),

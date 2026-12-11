@@ -410,4 +410,9 @@ export const fr: Record<Key, string> = {
   "settings.themeHint": "Automatique suit le thème clair ou sombre de l'ordinateur.",
   "settings.map": "Afficher la carte",
   "settings.mapHint": "Télécharge la carte depuis OpenStreetMap, uniquement pour les zones que vous regardez. Les photos et leurs lieux ne quittent pas cet ordinateur.",
+  "settings.cache": "Cache des images",
+  "settings.cacheSize": "Miniatures des photos et morceaux de la carte : {size}.",
+  "settings.cacheHint": "Si vous le videz, PhotoCoop les refait quand il le faut. Les photos ne sont pas touchées.",
+  "settings.cacheClear": "Vider",
+  "settings.cacheCleared": "Cache vidé : {size} libérés",
 };

@@ -399,4 +399,9 @@ export const es: Record<Key, string> = {
   "settings.themeHint": "Automático sigue el tema claro u oscuro del ordenador.",
   "settings.map": "Mostrar el mapa",
   "settings.mapHint": "Descarga el mapa de OpenStreetMap, solo de las zonas que miras. Las fotos y sus lugares no salen de este ordenador.",
+  "settings.cache": "Caché de imágenes",
+  "settings.cacheSize": "Miniaturas de las fotos y trozos del mapa: {size}.",
+  "settings.cacheHint": "Si la vacías, PhotoCoop los vuelve a crear cuando hagan falta. Las fotos no se tocan.",
+  "settings.cacheClear": "Vaciar",
+  "settings.cacheCleared": "Caché vaciada: {size} liberados",
 };

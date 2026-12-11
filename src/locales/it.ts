@@ -413,6 +413,11 @@ export const it = {
   "settings.themeHint": "Automatico segue il tema chiaro o scuro del computer.",
   "settings.map": "Mostra la mappa",
   "settings.mapHint": "Scarica la cartina da OpenStreetMap, solo per le zone che guardi. Le foto e i loro luoghi non escono da questo computer.",
+  "settings.cache": "Cache delle immagini",
+  "settings.cacheSize": "Miniature delle foto e pezzi della mappa: {size}.",
+  "settings.cacheHint": "Se la svuoti, PhotoCoop li rifà quando servono. Le foto non vengono toccate.",
+  "settings.cacheClear": "Svuota",
+  "settings.cacheCleared": "Cache svuotata: {size} liberati",
 };
 
 export type Key = keyof typeof it;

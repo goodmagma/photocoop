@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { api, errorText, type Settings } from "../api";
+import { bytes } from "../format";
 import { t, type Key, type Lang } from "../i18n";
 import { applyTheme, type Theme } from "../theme";
 import { Dialog } from "../ui";
@@ -21,7 +23,7 @@ const THEMES: { value: Theme; label: Key; icon: typeof Sun }[] = [
   { value: "dark", label: "settings.themeDark", icon: Moon },
 ];
 
-/** "Impostazioni": language, light or dark look, the map and the automatic updates. */
+/** "Impostazioni": language, light or dark look, the map, the automatic updates and the cache. */
 export function SettingsDialog(props: {
   settings: Settings;
   onSettings: (settings: Settings) => void;
@@ -33,6 +35,13 @@ export function SettingsDialog(props: {
   onClose: () => void;
 }) {
   const { settings, notify } = props;
+  /** The bytes of the cache, once measured. */
+  const [cache, setCache] = useState<number | null>(null);
+  const [clearing, setClearing] = useState(false);
+
+  useEffect(() => {
+    api.cacheSize().then(setCache, () => {});
+  }, []);
 
   const setLanguage = (language: string) =>
     api.setLanguage(language).then(
@@ -46,6 +55,19 @@ export function SettingsDialog(props: {
       applyTheme(settings.theme);
       notify(errorText(e));
     });
+  };
+
+  const clearCache = () => {
+    setClearing(true);
+    api
+      .clearCache()
+      .then(
+        (freed) => notify(t("settings.cacheCleared", { size: bytes(freed) })),
+        (e) => notify(errorText(e)),
+      )
+      .then(() => api.cacheSize())
+      .then(setCache, () => {})
+      .finally(() => setClearing(false));
   };
 
   return (
@@ -102,6 +124,15 @@ export function SettingsDialog(props: {
             <small>{t("about.updatesHint")}</small>
           </span>
         </label>
+        <div className="set-row">
+          <span>{t("settings.cache")}</span>
+          <button className="secondary small" disabled={clearing || !cache} onClick={clearCache}>
+            {t("settings.cacheClear")}
+          </button>
+        </div>
+        <p className="set-hint">
+          {t("settings.cacheSize", { size: cache === null ? "…" : bytes(cache) })} {t("settings.cacheHint")}
+        </p>
         <div className="actions-row end">
           <button className="ghost" onClick={props.onClose}>
             {t("common.close")}

@@ -410,4 +410,9 @@ export const de: Record<Key, string> = {
   "settings.themeHint": "Automatisch folgt dem hellen oder dunklen Design des Computers.",
   "settings.map": "Karte anzeigen",
   "settings.mapHint": "Lädt die Karte von OpenStreetMap herunter, nur für die Gegenden, die du dir ansiehst. Die Fotos und ihre Orte verlassen diesen Computer nicht.",
+  "settings.cache": "Bilder-Cache",
+  "settings.cacheSize": "Vorschaubilder der Fotos und Kartenteile: {size}.",
+  "settings.cacheHint": "Wenn du ihn leerst, erstellt PhotoCoop sie bei Bedarf neu. Die Fotos bleiben unberührt.",
+  "settings.cacheClear": "Leeren",
+  "settings.cacheCleared": "Cache geleert: {size} freigegeben",
 };
