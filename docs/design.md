@@ -212,6 +212,25 @@ src/                frontend: React screens, typed i18n dictionaries (it, en, de
   only: in the dark they are inverted and turned back to their hues with a CSS filter; the
   photos on the map are not touched.
 
+## The hen
+
+The hen of the logo shows up in a few places, to make the app a little friendlier. Each scene
+is an inline SVG with SMIL animations (`<animate>`, `<animateTransform>`), no library, in
+`src/hen.tsx`:
+
+| Where | Scene |
+| --- | --- |
+| Reading the phone | pecks three grains, walks to the right, looks around, walks back |
+| Copying | walks along the progress bar towards the coop with a photo in her beak; her place follows the real progress, and the bar turns pale when the copy is paused |
+| Copy finished | jumps for joy, with sparkles ("Fatto! … al sicuro nel pollaio") |
+| Empty archive, no folders yet | dozes on an empty nest ("Il nido è ancora vuoto") |
+| No phone found | looks puzzled at an unplugged cable |
+| Reading or copying failed, copy with problems | shakes, ruffled, and loses a feather |
+
+When the system asks for less motion (`prefers-reduced-motion`, on Windows "Animation effects"
+off) the hens stand still. The screens that delete from the phone have no hen: deleting stays
+serious.
+
 ## Sources
 
 A common `Source` trait lists files with basic metadata and reads a file as a stream. Where
