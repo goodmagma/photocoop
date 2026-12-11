@@ -29,6 +29,9 @@ pub struct Item {
     pub archived: Option<String>,
     /// In the archive: whether the index knows where it was taken. Elsewhere always false.
     pub place: bool,
+    /// In the archive: another file has the same content, in another folder; the photos are
+    /// shown once, as that file. Elsewhere always false.
+    pub duplicate: bool,
 }
 
 /// Sorts newest first; files without a date go last.
@@ -61,6 +64,7 @@ pub(crate) fn item(id: u32, listed: &Listed, archived: Option<String>) -> Item {
         size: listed.entry.size,
         archived,
         place: false,
+        duplicate: false,
     }
 }
 
@@ -82,5 +86,6 @@ pub(crate) fn archived(p: &ArchivedPhoto) -> Item {
         size: p.photo.size,
         archived: Some(path.clone()),
         place: p.meta.location.is_some(),
+        duplicate: false,
     }
 }

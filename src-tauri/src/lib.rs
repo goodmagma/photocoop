@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use photocoop_session::{
-    AlbumAdded, AlbumList, AlbumRemoved, ArchiveStatus, DestRequest, Details, Engine, FreeInfo, FreeRequest,
-    Image, Item, PhoneOptions, PhoneState, Place, PlanInfo, SessionInfo, Settings, UiError,
+    ArchiveStatus, DestRequest, Details, Engine, FolderInfo, FreeInfo, FreeRequest, Image, Item, Moved,
+    PhoneOptions, PhoneState, Place, PlanInfo, SessionInfo, Settings, UiError,
 };
 use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response};
@@ -249,44 +249,22 @@ async fn reveal_file(app: AppHandle, engine: State<'_, Engine>, session: u64, id
     app.opener().reveal_item_in_dir(path).map_err(|e| UiError::new("other", e.to_string()))
 }
 
+/// The folders of the user in the archive.
 #[tauri::command]
-async fn albums(engine: State<'_, Engine>, session: u64) -> Result<AlbumList> {
-    engine.albums(session)
+async fn folders(engine: State<'_, Engine>) -> Result<Vec<FolderInfo>> {
+    engine.folders()
 }
 
+/// Moves files of the gallery into a folder of the user, or back by date when `folder` is
+/// missing.
 #[tauri::command]
-async fn create_album(engine: State<'_, Engine>, session: u64, name: String) -> Result<i64> {
-    engine.create_album(session, &name)
-}
-
-#[tauri::command]
-async fn add_to_album(
+async fn move_to_folder(
     engine: State<'_, Engine>,
     session: u64,
-    album: i64,
     ids: Vec<u32>,
-) -> Result<AlbumAdded> {
-    engine.add_to_album(session, album, &ids)
-}
-
-#[tauri::command]
-async fn remove_from_album(
-    engine: State<'_, Engine>,
-    session: u64,
-    album: i64,
-    ids: Vec<u32>,
-) -> Result<AlbumRemoved> {
-    engine.remove_from_album(session, album, &ids)
-}
-
-#[tauri::command]
-async fn rename_album(engine: State<'_, Engine>, session: u64, album: i64, name: String) -> Result<()> {
-    engine.rename_album(session, album, &name)
-}
-
-#[tauri::command]
-async fn delete_album(engine: State<'_, Engine>, session: u64, album: i64) -> Result<AlbumRemoved> {
-    engine.delete_album(session, album)
+    folder: Option<String>,
+) -> Result<Moved> {
+    engine.move_to_folder(session, &ids, folder.as_deref())
 }
 
 /// What freeing space on the phone open now would delete.
@@ -316,15 +294,10 @@ async fn open_free_log(app: AppHandle, engine: State<'_, Engine>) -> Result<()> 
         .map_err(|e| UiError::new("other", e.to_string()))
 }
 
-/// Opens the folder of an album in the file manager.
+/// Opens a folder of the archive in the file manager.
 #[tauri::command]
-async fn open_album_folder(
-    app: AppHandle,
-    engine: State<'_, Engine>,
-    session: u64,
-    album: i64,
-) -> Result<()> {
-    let path = engine.album_folder(session, album)?;
+async fn open_archive_folder(app: AppHandle, engine: State<'_, Engine>, folder: String) -> Result<()> {
+    let path = engine.folder_path(&folder)?;
     app.opener()
         .open_path(path.display().to_string(), None::<&str>)
         .map_err(|e| UiError::new("other", e.to_string()))
@@ -539,13 +512,9 @@ pub fn run() {
             open_path,
             open_file,
             reveal_file,
-            albums,
-            create_album,
-            add_to_album,
-            remove_from_album,
-            rename_album,
-            delete_album,
-            open_album_folder,
+            folders,
+            move_to_folder,
+            open_archive_folder,
             plan_free,
             start_free,
             cancel_free,

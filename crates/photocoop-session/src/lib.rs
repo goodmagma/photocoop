@@ -1,11 +1,11 @@
 //! What the PhotoCoop app does, without its user interface: the settings, the phone connected
 //! over USB, the files of the chosen source with their thumbnails, the copy, freeing space on
-//! the phone, and the archive shown as a gallery, with its albums. The Tauri
+//! the phone, and the archive shown as a gallery, with its folders. The Tauri
 //! layer turns the methods of [`Engine`] into commands and its [`Event`]s into window events.
 
-mod albums;
 mod copy;
 mod error;
+mod folders;
 mod free;
 mod items;
 mod phone;
@@ -30,9 +30,9 @@ use photocoop_core::platform;
 use photocoop_core::source::SourceEntry;
 use serde::Serialize;
 
-pub use albums::{AlbumAdded, AlbumInfo, AlbumList, AlbumRemoved};
 pub use copy::{CopySummary, DestRequest, FailedFile, PlanInfo};
 pub use error::UiError;
+pub use folders::{FolderInfo, Moved};
 pub use free::{Count, FreeInfo, FreeMonth, FreeReport, FreeRequest, KeptFile};
 pub use items::Item;
 pub use phone::PhoneState;
@@ -485,8 +485,15 @@ impl Engine {
     }
 
     fn open_dest(&self, session: &Session, request: &DestRequest) -> Result<Dest, UiError> {
-        let archive = self.settings().archive;
-        Dest::open(request, archive.as_deref(), &self.index_path(), session.folder_root().as_deref())
+        match request {
+            DestRequest::Archive { split_by_date, folder } => Ok(Dest::Archive {
+                archive: self.archive()?,
+                index: Index::open(&self.index_path())?,
+                split_by_date: *split_by_date,
+                folder: folder.as_deref().map(|f| self.check_folder(f)).transpose()?,
+            }),
+            DestRequest::Folder { path } => Dest::folder(path, session.folder_root().as_deref()),
+        }
     }
 
     /// Starts copying `ids` to `dest` in the background; [`Event`]s tell how it goes.
@@ -497,8 +504,13 @@ impl Engine {
             return Err(UiError::new("copyRunning", "a copy is running"));
         }
         let dest = self.open_dest(&session, &request)?;
-        if let DestRequest::Archive { split_by_date } = request {
-            self.update_settings(|s| s.split_by_date = split_by_date)?;
+        match &dest {
+            Dest::Archive { folder: Some(folder), .. } => self.remember_folder(folder)?,
+            Dest::Archive { split_by_date, folder: None, .. } => {
+                let split_by_date = *split_by_date;
+                self.update_settings(|s| s.split_by_date = split_by_date)?;
+            }
+            Dest::Folder(_) => {}
         }
         let cancel = Cancel::new();
         *running = Some(cancel.clone());
@@ -576,13 +588,13 @@ fn copy_files(
         let _ = session.mark_archived(archive, index);
         let gallery = lock(&inner.gallery).clone().filter(|g| g.archive() == Some(archive));
         if let Some(gallery) = gallery
-            && summary.copied > 0
+            && summary.copied + summary.moved > 0
             && gallery.load_gallery(index).is_ok()
         {
             emit(Event::ItemsChanged { session: gallery.generation() });
         }
     }
-    Ok(copy::summary(summary, dest.root()))
+    Ok(copy::summary(summary, dest))
 }
 
 #[cfg(test)]

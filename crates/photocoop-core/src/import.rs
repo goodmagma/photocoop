@@ -5,6 +5,11 @@
 //! name, or from another phone). Each new file goes to its year and month folder, or straight
 //! into the archive folder, and is recorded in the index.
 //!
+//! **Into a folder of the archive** chosen by the user, every file ends up in that folder (see
+//! [`crate::folders`]): a new one is copied there; one in the year and month folders is moved
+//! there; one only in other folders of the user is copied there as well. A file the index
+//! knows is moved or copied within the archive, without reading the source.
+//!
 //! **Into another folder**, every file is copied straight into it, including those already in
 //! the archive. The index is not touched.
 //!
@@ -22,6 +27,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::archive::{self, Archive};
 use crate::datetime::DateTime;
 use crate::dating;
+use crate::folders::{self, FolderError, NameError, Placing};
 use crate::index::{Index, IndexError, NewPhoto};
 use crate::metadata;
 use crate::paths::sanitize_component;
@@ -41,8 +47,10 @@ const MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
 /// Where the files go.
 pub enum Destination<'a> {
-    /// Into the archive: files already there are skipped; the index is updated.
-    Archive { archive: &'a Archive, index: &'a Index, split_by_date: bool },
+    /// Into the archive: files already there are skipped; the index is updated. With a
+    /// `folder` of the user (relative to the root, see [`folders::check_path`]), everything
+    /// goes into it.
+    Archive { archive: &'a Archive, index: &'a Index, split_by_date: bool, folder: Option<&'a str> },
     /// Straight into a folder: everything is copied; the index is not touched.
     Folder(&'a Path),
 }
@@ -130,6 +138,9 @@ pub enum FailReason {
 pub enum FileResult {
     /// Copied to this path.
     Copied(PathBuf),
+    /// The archive had it in the year and month folders: moved to this path, in the folder
+    /// of the user.
+    Moved(PathBuf),
     /// The same content is already at this path: nothing was written.
     AlreadyThere(PathBuf),
     /// Not copied.
@@ -155,6 +166,8 @@ pub enum Stop {
 pub struct Summary {
     pub copied: usize,
     pub bytes_copied: u64,
+    /// Files of the archive moved into the folder of the user.
+    pub moved: usize,
     /// Files skipped because they were already at the destination, by the index or by hash.
     pub already: usize,
     pub failed: Vec<(SourceEntry, FailReason, String)>,
@@ -191,6 +204,8 @@ pub enum ImportError {
     Destination(#[from] io::Error),
     #[error(transparent)]
     Index(#[from] IndexError),
+    #[error(transparent)]
+    Folder(#[from] NameError),
 }
 
 /// Works out what an import of `entries` from `source` to `dest` will copy.
@@ -200,15 +215,32 @@ pub fn plan(
     dest: &Destination<'_>,
 ) -> Result<Plan, ImportError> {
     let (to_copy, already) = match dest {
-        Destination::Archive { archive, index, .. } => {
+        Destination::Archive { archive, index, folder, .. } => {
+            if let Some(dir) = folder
+                && folders::check_path(dir)? != *dir
+            {
+                return Err(NameError::Character.into());
+            }
             let archive_id = index.archive_id(archive)?;
-            let found = index.archived(archive_id, source.id(), &entries)?;
+            let found = index.archived_copies(archive_id, source.id(), &entries)?;
             let mut to_copy = Vec::new();
             let mut already = Vec::new();
-            for (entry, path) in entries.into_iter().zip(found) {
-                match path {
-                    Some(path) if archive.path_of(&path).is_file() => already.push((entry, path)),
-                    _ => to_copy.push(entry),
+            for (entry, found) in entries.into_iter().zip(found) {
+                let there = match (found, folder) {
+                    (None, _) => None,
+                    (Some((hash, _)), None) => {
+                        folders::copies(archive, index, archive_id, &hash)?.into_iter().next()
+                    }
+                    (Some((hash, _)), Some(dir)) => {
+                        match folders::placing(archive, index, archive_id, &hash, dir)? {
+                            Placing::There(photo) => Some(photo),
+                            _ => None,
+                        }
+                    }
+                };
+                match there {
+                    Some(photo) => already.push((entry, photo.rel_path)),
+                    None => to_copy.push(entry),
                 }
             }
             (to_copy, already)
@@ -263,6 +295,16 @@ impl From<IndexError> for Failure {
     }
 }
 
+impl From<FolderError> for Failure {
+    fn from(err: FolderError) -> Failure {
+        match err {
+            FolderError::Index(err) => Failure::Index(err),
+            FolderError::Io(err) => Failure::Write(err),
+            FolderError::Name(err) => Failure::File(FailReason::Write, err.to_string()),
+        }
+    }
+}
+
 /// Runs an import worked out by [`plan`].
 ///
 /// Fails before copying anything if the files do not fit. Problems during the copy end up
@@ -306,8 +348,14 @@ pub fn run(
         events(Event::File { index: i, total, entry: &entry });
         let mut progress = |n: u64| events(Event::Bytes { done: done_bytes + n, total: total_bytes });
         let attempt = match (dest, archive_id) {
-            (Destination::Archive { archive, index, split_by_date }, Some(id)) => {
-                let target = ArchiveTarget { archive, index, archive_id: id, split_by_date: *split_by_date };
+            (Destination::Archive { archive, index, split_by_date, folder }, Some(id)) => {
+                let target = ArchiveTarget {
+                    archive,
+                    index,
+                    archive_id: id,
+                    split_by_date: *split_by_date,
+                    folder: *folder,
+                };
                 copy_to_archive(source, &entry, &target, &tmp, cancel, &mut progress)
             }
             (Destination::Folder(dir), _) => copy_to_folder(source, &entry, dir, &tmp, cancel, &mut progress),
@@ -380,6 +428,10 @@ pub fn run(
                 summary.bytes_copied += entry.size;
                 write_failures = 0;
             }
+            FileResult::Moved(_) => {
+                summary.moved += 1;
+                write_failures = 0;
+            }
             FileResult::AlreadyThere(_) => {
                 summary.already += 1;
                 write_failures = 0;
@@ -403,6 +455,7 @@ struct ArchiveTarget<'a> {
     index: &'a Index,
     archive_id: i64,
     split_by_date: bool,
+    folder: Option<&'a str>,
 }
 
 fn copy_to_archive(
@@ -413,26 +466,69 @@ fn copy_to_archive(
     cancel: &Cancel,
     progress: &mut dyn FnMut(u64),
 ) -> Result<FileResult, Failure> {
-    let ArchiveTarget { archive, index, archive_id, split_by_date } = *target;
+    let ArchiveTarget { archive, index, archive_id, split_by_date, folder } = *target;
+    // Into a folder of the user, a file the index knows is taken from the archive: the
+    // source is not read.
+    if let Some(dir) = folder
+        && let Some(Some((hash, _))) =
+            index.archived_copies(archive_id, source.id(), std::slice::from_ref(entry))?.pop()
+    {
+        match folders::placing(archive, index, archive_id, &hash, dir)? {
+            Placing::There(photo) => return Ok(FileResult::AlreadyThere(archive.path_of(&photo.rel_path))),
+            Placing::Move(photo) => {
+                let rel_path = folders::move_photo(archive, index, &photo, dir)?;
+                return Ok(FileResult::Moved(archive.path_of(&rel_path)));
+            }
+            Placing::Copy(photo) => {
+                let rel_path = folders::copy_photo(archive, index, &photo, dir)?;
+                return Ok(FileResult::Copied(archive.path_of(&rel_path)));
+            }
+            Placing::New => {}
+        }
+    }
+
     let staged = stage_from(source, entry, tmp, cancel, progress)?;
     let hash = staged.hash();
 
     // The same photo may be in the archive under another name, or from another phone.
-    if let Some(photo) = index.find_by_hash(archive_id, &hash)? {
-        let path = archive.path_of(&photo.rel_path);
-        if fs::metadata(&path).is_ok_and(|m| m.len() == photo.size) {
-            index.record_source_file(archive_id, source.id(), entry, &hash)?;
-            return Ok(FileResult::AlreadyThere(path));
+    let copies = folders::copies(archive, index, archive_id, &hash)?;
+    match folder {
+        None => {
+            if let Some(photo) = copies.first() {
+                index.record_source_file(archive_id, source.id(), entry, &hash)?;
+                return Ok(FileResult::AlreadyThere(archive.path_of(&photo.rel_path)));
+            }
         }
-        // Removed from the folder behind PhotoCoop's back: forget it and copy again.
-        index.remove_photo(photo.id)?;
+        Some(dir) => match folders::placing(archive, index, archive_id, &hash, dir)? {
+            Placing::There(photo) => {
+                index.record_source_file(archive_id, source.id(), entry, &hash)?;
+                return Ok(FileResult::AlreadyThere(archive.path_of(&photo.rel_path)));
+            }
+            Placing::Move(photo) => {
+                let rel_path = folders::move_photo(archive, index, &photo, dir)?;
+                index.record_source_file(archive_id, source.id(), entry, &hash)?;
+                return Ok(FileResult::Moved(archive.path_of(&rel_path)));
+            }
+            // The copy read from the source goes into the folder.
+            Placing::Copy(_) | Placing::New => {}
+        },
+    }
+    // Removed from the folder behind PhotoCoop's back: forget them and copy again.
+    if copies.is_empty() {
+        for photo in index.photos_with_hash(archive_id, &hash)? {
+            index.remove_photo(photo.id)?;
+        }
     }
 
     let name = entry.name();
     let meta = metadata::read(staged.path()).ok();
     let taken = dating::taken(name, meta.as_ref(), entry.modified, source.clock());
     let day = taken.map(|t| t.local).unwrap_or_else(today);
-    let dest = archive.root().join(archive::folder_for(&day, split_by_date)).join(safe_name(name));
+    let dir = match folder {
+        Some(dir) => archive.path_of(dir),
+        None => archive.root().join(archive::folder_for(&day, split_by_date)),
+    };
+    let dest = dir.join(safe_name(name));
     let copied = staged.commit(&dest)?;
     let rel_path = archive.relative(&copied.path).ok_or_else(|| {
         Failure::File(FailReason::Write, format!("{} is outside the archive", copied.path.display()))
@@ -552,7 +648,8 @@ fn safe_name(name: &str) -> String {
 }
 
 /// The computer's wall-clock time now: the folder for files with no date at all.
-fn today() -> DateTime {
+/// Today, in the computer's time zone: the folder of a file with no date.
+pub(crate) fn today() -> DateTime {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default();
     DateTime::from_seconds(now + i64::from(platform::local_offset_at(now)))
 }
@@ -614,7 +711,25 @@ mod tests {
 
     impl Setup {
         fn dest(&self, split_by_date: bool) -> Destination<'_> {
-            Destination::Archive { archive: &self.archive, index: &self.index, split_by_date }
+            Destination::Archive { archive: &self.archive, index: &self.index, split_by_date, folder: None }
+        }
+
+        fn folder<'a>(&'a self, dir: &'a str) -> Destination<'a> {
+            Destination::Archive {
+                archive: &self.archive,
+                index: &self.index,
+                split_by_date: true,
+                folder: Some(dir),
+            }
+        }
+
+        /// The files of the archive in the index, sorted.
+        fn indexed(&self) -> Vec<String> {
+            let id = self.index.archive_id(&self.archive).unwrap();
+            let mut paths: Vec<String> =
+                self.index.photos(id).unwrap().into_iter().map(|p| p.rel_path).collect();
+            paths.sort();
+            paths
         }
 
         fn files(&self) -> Vec<String> {
@@ -682,6 +797,122 @@ mod tests {
         let entry = entries(&source).into_iter().find(|e| e.name() == "VID_20250102_101010.mp4").unwrap();
         let expected = modified_time(&source, &entry).unwrap();
         assert!(close(fs::metadata(video).unwrap().modified().unwrap(), expected));
+    }
+
+    const IN_NATALE: [&str; 4] = [
+        "Natale/IMG-20240305-WA0001.jpg",
+        "Natale/IMG_20200101_000000.jpg",
+        "Natale/VID_20250102_101010.mp4",
+        "Natale/big.jpg",
+    ];
+
+    #[test]
+    fn new_files_go_straight_into_the_folder() {
+        let s = setup();
+        let source = phone();
+        let summary = import(&source, &s.folder("Natale"), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.moved, summary.already, summary.stopped), (4, 0, 0, None));
+        assert_eq!(s.files(), IN_NATALE);
+        assert_eq!(s.indexed(), IN_NATALE);
+        no_leftovers(s.archive.root());
+
+        // Again: all there, nothing read.
+        let before = source.opened().len();
+        let plan = plan(&source, entries(&source), &s.folder("Natale")).unwrap();
+        assert_eq!((plan.to_copy.len(), plan.already.len()), (0, 4));
+        let summary = import(&source, &s.folder("natale"), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already), (0, 4));
+        assert_eq!(source.opened().len(), before);
+        assert_eq!(s.files(), IN_NATALE);
+    }
+
+    #[test]
+    fn files_in_the_months_are_moved_without_reading_the_phone() {
+        let s = setup();
+        let source = phone();
+        import(&source, &s.dest(true), &ImportOptions::default());
+        let before = source.opened().len();
+        let summary = import(&source, &s.folder("Natale"), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.moved, summary.already), (0, 4, 0));
+        assert_eq!(source.opened().len(), before);
+        assert_eq!(s.files(), IN_NATALE);
+        assert_eq!(s.indexed(), IN_NATALE);
+        // The month folders left empty are gone.
+        assert!(!s.archive.path_of("2024").exists());
+
+        // Copying into the archive now finds them in the folder: nothing to do.
+        let summary = import(&source, &s.dest(true), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already), (0, 4));
+        assert_eq!(s.files(), IN_NATALE);
+    }
+
+    #[test]
+    fn files_in_another_folder_are_copied_there_too() {
+        let s = setup();
+        let source = phone();
+        import(&source, &s.folder("Mare"), &ImportOptions::default());
+        let before = source.opened().len();
+        let summary = import(&source, &s.folder("Natale"), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.moved), (4, 0));
+        assert_eq!(source.opened().len(), before);
+        let in_mare = IN_NATALE.map(|p| p.replace("Natale/", "Mare/"));
+        let both: Vec<String> = in_mare.iter().cloned().chain(IN_NATALE.map(String::from)).collect();
+        assert_eq!(s.files(), both);
+        assert_eq!(s.indexed(), both);
+        assert_eq!(fs::read(s.archive.path_of("Natale/big.jpg")).unwrap(), vec![7u8; 200_000]);
+        no_leftovers(s.archive.root());
+    }
+
+    #[test]
+    fn the_same_photo_from_another_phone_is_moved_from_the_months() {
+        let s = setup();
+        import(&phone(), &s.dest(true), &ImportOptions::default());
+        let other = MockSource::new("mock:other", "Other phone").with_file(
+            "DCIM/Camera/copy.jpg",
+            vec![7u8; 200_000],
+            Some(wall(2024, 6, 30)),
+        );
+        let summary = import(&other, &s.folder("Natale"), &ImportOptions::default());
+        assert_eq!((summary.copied, summary.moved), (0, 1));
+        assert!(s.files().contains(&"Natale/big.jpg".to_string()));
+        assert!(!s.archive.path_of("2024/06").exists());
+        // Known from now on: nothing is read the next time.
+        let before = other.opened().len();
+        assert_eq!(import(&other, &s.folder("Natale"), &ImportOptions::default()).already, 1);
+        assert_eq!(other.opened().len(), before);
+    }
+
+    #[test]
+    fn copying_into_a_folder_resumes_on_the_next_run() {
+        let s = setup();
+        let source = phone();
+        source.add_fault(Fault::Unplug { path: format!("{CAMERA}/big.jpg"), after: 1000 });
+        source.fail_reconnects(1000);
+        let options = ImportOptions { reconnect_wait: Some(Duration::ZERO), ..ImportOptions::default() };
+        let summary = import(&source, &s.folder("Natale"), &options);
+        assert_eq!(summary.copied, 3);
+        assert!(matches!(summary.stopped, Some(Stop::SourceGone(_))));
+        no_leftovers(s.archive.root());
+
+        source.fail_reconnects(0);
+        source.reconnect(Duration::ZERO).unwrap();
+        let before = source.opened().len();
+        let summary = import(&source, &s.folder("Natale"), &options);
+        assert_eq!((summary.copied, summary.already), (1, 3));
+        assert_eq!(source.opened()[before..], [format!("{CAMERA}/big.jpg")]);
+        assert_eq!(s.files(), IN_NATALE);
+    }
+
+    #[test]
+    fn a_folder_must_be_a_folder_of_the_user() {
+        let s = setup();
+        let source = phone();
+        for dir in ["2026/11", "a:b", ""] {
+            assert!(
+                matches!(plan(&source, entries(&source), &s.folder(dir)), Err(ImportError::Folder(_))),
+                "{dir}"
+            );
+        }
     }
 
     #[test]

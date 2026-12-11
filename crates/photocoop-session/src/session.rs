@@ -5,11 +5,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use photocoop_core::album;
 use photocoop_core::archive::Archive;
 use photocoop_core::dating;
 use photocoop_core::index::{ArchivedPhoto, Index};
@@ -157,8 +156,6 @@ pub(crate) struct Session {
     /// open ("busy"), and the preview and the details of a photo ask for it together.
     reading: Mutex<()>,
     relocated: Mutex<Option<Instant>>,
-    /// In the archive: whether its disk has hard links, found out once.
-    links: OnceLock<bool>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -191,7 +188,6 @@ impl Session {
             previews: Mutex::default(),
             reading: Mutex::default(),
             relocated: Mutex::default(),
-            links: OnceLock::new(),
         }
     }
 
@@ -234,11 +230,6 @@ impl Session {
             Handle::Archive(_, archive) => Some(archive),
             _ => None,
         }
-    }
-
-    /// Whether the disk of `archive` has hard links: albums then take no extra space.
-    pub fn links_supported(&self, archive: &Archive) -> bool {
-        *self.links.get_or_init(|| album::links_supported(archive))
     }
 
     pub fn items(&self) -> Vec<Item> {
@@ -332,9 +323,16 @@ impl Session {
     pub fn load_gallery(&self, index: &Index) -> Result<(), UiError> {
         let archive = self.archive().ok_or_else(|| UiError::new("other", "not the archive"))?;
         let photos = index.gallery(index.archive_id(archive)?)?;
+        // A photo in several folders is shown once among all photos: the first recorded.
+        let mut first: HashMap<blake3::Hash, i64> = HashMap::new();
+        for p in &photos {
+            let id = first.entry(p.photo.hash).or_insert(p.photo.id);
+            *id = (*id).min(p.photo.id);
+        }
         let mut files = Files { listed: true, ..Files::default() };
         for (i, p) in photos.iter().enumerate() {
-            let item = items::archived(p);
+            let mut item = items::archived(p);
+            item.duplicate = first.get(&p.photo.hash) != Some(&p.photo.id);
             files.positions.insert(item.id, i);
             files.items.push(item);
             files.entries.push(SourceEntry {

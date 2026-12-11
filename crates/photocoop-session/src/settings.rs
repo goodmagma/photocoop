@@ -27,6 +27,8 @@ pub struct Settings {
     pub updates: bool,
     /// The look of the window: one of [`THEMES`].
     pub theme: String,
+    /// The folders of the user that files were last copied or moved into, the last first.
+    pub recent_folders: Vec<String>,
 }
 
 /// `auto` follows the system.
@@ -43,6 +45,7 @@ impl Default for Settings {
             map_tiles: None,
             updates: true,
             theme: "auto".into(),
+            recent_folders: Vec::new(),
         }
     }
 }

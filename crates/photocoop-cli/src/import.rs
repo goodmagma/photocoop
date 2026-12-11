@@ -126,7 +126,12 @@ pub fn run(args: ImportArgs) -> Result<()> {
         (Some(root), None) => {
             archive = Archive::open_or_create(root)?;
             index = open_index(args.index.as_deref())?;
-            Destination::Archive { archive: &archive, index: &index, split_by_date: !args.no_split }
+            Destination::Archive {
+                archive: &archive,
+                index: &index,
+                split_by_date: !args.no_split,
+                folder: None,
+            }
         }
         (None, Some(dir)) => Destination::Folder(dir),
         _ => bail!("choose one of --archive and --to"),

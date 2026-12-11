@@ -108,7 +108,7 @@ fn lists_newest_first_and_marks_what_the_archive_has() {
     assert_eq!(items[2].date_source, Some("filename"));
     assert!(items.iter().all(|i| i.archived.is_none()));
 
-    let archive = DestRequest::Archive { split_by_date: true };
+    let archive = DestRequest::Archive { split_by_date: true, folder: None };
     let plan = s.engine.plan_copy(&[0, 1, 2], &archive).unwrap();
     assert_eq!((plan.files, plan.already, plan.bytes, plan.fits), (3, 0, 32, true));
 
@@ -135,7 +135,7 @@ fn a_photo_removed_from_the_archive_by_hand_is_no_longer_marked() {
     s.engine.set_archive(&root).unwrap();
     let source = phone();
     open_mock(&s, source.clone());
-    copy(&s, vec![0, 1, 2], DestRequest::Archive { split_by_date: false });
+    copy(&s, vec![0, 1, 2], DestRequest::Archive { split_by_date: false, folder: None });
     fs::remove_file(root.join("IMG_20261129_135259.jpg")).unwrap();
 
     open_mock(&s, source);
@@ -158,7 +158,10 @@ fn another_folder_gets_copies_but_not_inside_the_source() {
     let inside = DestRequest::Folder { path: src.join("copia") };
     assert_eq!(s.engine.plan_copy(&[0, 1], &inside).unwrap_err().code, "insideSource");
     assert_eq!(
-        s.engine.plan_copy(&[0], &DestRequest::Archive { split_by_date: true }).unwrap_err().code,
+        s.engine
+            .plan_copy(&[0], &DestRequest::Archive { split_by_date: true, folder: None })
+            .unwrap_err()
+            .code,
         "noArchive"
     );
 
@@ -271,13 +274,16 @@ fn a_copy_waits_for_the_phone_and_can_be_cancelled() {
     source.add_fault(Fault::Unplug { path: format!("{CAMERA}/IMG_20261129_135259.jpg"), after: 3 });
     source.fail_reconnects(u32::MAX);
 
-    s.engine.start_copy(vec![2], DestRequest::Archive { split_by_date: true }).unwrap();
+    s.engine.start_copy(vec![2], DestRequest::Archive { split_by_date: true, folder: None }).unwrap();
     let file = s.events.wait(|e| matches!(e, Event::CopyFile { .. }));
     assert!(matches!(file, Event::CopyFile { index: 0, total: 1, id: Some(2), .. }));
     let waiting = s.events.wait(|e| matches!(e, Event::CopyWaiting { .. }));
     assert!(matches!(waiting, Event::CopyWaiting { error } if error.code == "phoneGone"));
     assert_eq!(
-        s.engine.start_copy(vec![0], DestRequest::Archive { split_by_date: true }).unwrap_err().code,
+        s.engine
+            .start_copy(vec![0], DestRequest::Archive { split_by_date: true, folder: None })
+            .unwrap_err()
+            .code,
         "copyRunning"
     );
     s.engine.cancel_copy();
@@ -290,7 +296,7 @@ fn a_copy_waits_for_the_phone_and_can_be_cancelled() {
     // The next copy starts normally.
     source.fail_reconnects(0);
     source.reconnect(Duration::ZERO).unwrap();
-    let summary = copy(&s, vec![2], DestRequest::Archive { split_by_date: true });
+    let summary = copy(&s, vec![2], DestRequest::Archive { split_by_date: true, folder: None });
     assert_eq!(summary.copied, 1);
 }
 
@@ -317,7 +323,7 @@ fn the_gallery_shows_the_archive_and_follows_the_copies() {
 
     let source = phone();
     open_mock(&s, source);
-    copy(&s, vec![0, 2], DestRequest::Archive { split_by_date: true });
+    copy(&s, vec![0, 2], DestRequest::Archive { split_by_date: true, folder: None });
     // The gallery stays open meanwhile and is read again after the copy, before it ends.
     assert_eq!(s.engine.open_archive().unwrap().session, gallery);
     let items = s.engine.items_of(gallery).unwrap();
@@ -393,52 +399,78 @@ fn the_gallery_finds_files_changed_by_hand_and_their_places() {
 }
 
 #[test]
-fn albums_of_the_gallery() {
+fn folders_of_the_archive() {
     let s = setup();
     let root = s.dir.path().join("Foto");
     s.engine.set_archive(&root).unwrap();
-    open_mock(&s, phone());
-    copy(&s, vec![0, 1, 2], DestRequest::Archive { split_by_date: true });
+    let source = phone();
+    open_mock(&s, source.clone());
+    let into = |f: &str| DestRequest::Archive { split_by_date: true, folder: Some(f.into()) };
+    assert_eq!(s.engine.plan_copy(&[0], &into("Natale: 2026")).unwrap_err().code, "folderCharacter");
+    assert_eq!(s.engine.plan_copy(&[0], &into("2026")).unwrap_err().code, "folderYear");
+    let plan = s.engine.plan_copy(&[0, 1], &into(" Natale ")).unwrap();
+    assert_eq!((plan.files, plan.destination), (2, root.join("Natale").display().to_string()));
+
+    // Straight into a folder from the phone; another by date.
+    let summary = copy(&s, vec![0, 1], into("Natale"));
+    assert_eq!((summary.copied, summary.moved), (2, 0));
+    copy(&s, vec![2], DestRequest::Archive { split_by_date: true, folder: None });
+    // The one by date, into the folder later: moved, without reading the phone.
+    let read = source.opened().len();
+    let summary = copy(&s, vec![2], into("Natale"));
+    assert_eq!((summary.copied, summary.moved, summary.already), (0, 1, 0));
+    assert_eq!(source.opened().len(), read);
+    assert!(!root.join("2026").exists());
+    // Into a second folder: a copy.
+    assert_eq!(copy(&s, vec![0], into("Mare")).copied, 1);
+    assert_eq!(s.engine.settings().recent_folders, ["Mare", "Natale"]);
+
+    let folders = s.engine.folders().unwrap();
+    let shown =
+        |folders: &[FolderInfo]| folders.iter().map(|f| (f.path.clone(), f.ids.len())).collect::<Vec<_>>();
+    assert_eq!(shown(&folders), [("Mare".to_string(), 1), ("Natale".to_string(), 3)]);
+
+    // The gallery shows the photo in two folders once: the first copy.
     let (gallery, _) = open_gallery(&s);
     let items = s.engine.items_of(gallery).unwrap();
-    let ids: Vec<u32> = items.iter().map(|i| i.id).collect();
+    assert_eq!(items.len(), 4);
+    let twice: Vec<(&str, bool)> = items
+        .iter()
+        .filter(|i| i.name == "IMG-20261201-WA0001.jpg")
+        .map(|i| (i.folder.as_str(), i.duplicate))
+        .collect();
+    assert_eq!(twice.len(), 2);
+    assert!(twice.contains(&("Natale", false)) && twice.contains(&("Mare", true)));
 
-    let list = s.engine.albums(gallery).unwrap();
-    assert!(list.albums.is_empty());
-    assert!(list.links);
-    assert_eq!(PathBuf::from(&list.folder), root.join("Album"));
-
-    assert_eq!(s.engine.create_album(gallery, "Gita: Siena").unwrap_err().code, "albumCharacter");
-    assert_eq!(s.engine.create_album(gallery, " ").unwrap_err().code, "albumEmpty");
-    let album = s.engine.create_album(gallery, "Gita a Siena").unwrap();
-    assert_eq!(s.engine.create_album(gallery, "gita a siena").unwrap_err().code, "albumExists");
-    let added = s.engine.add_to_album(gallery, album, &[ids[0], ids[1]]).unwrap();
-    assert_eq!(added, AlbumAdded { added: 2, copied: 0, already: 0, failed: 0 });
-    assert_eq!(s.engine.add_to_album(gallery, album, &[ids[1]]).unwrap().already, 1);
-    let list = s.engine.albums(gallery).unwrap();
-    assert_eq!(list.albums.len(), 1);
-    let mut shown = list.albums[0].ids.clone();
-    shown.sort();
-    let mut wanted = vec![ids[0], ids[1]];
-    wanted.sort();
-    assert_eq!((list.albums[0].name.as_str(), shown), ("Gita a Siena", wanted));
-
-    let removed = s.engine.remove_from_album(gallery, album, &[ids[0]]).unwrap();
-    assert_eq!((removed.removed, removed.kept), (1, 0));
-    s.engine.rename_album(gallery, album, "Siena").unwrap();
+    // Moved in the gallery: to another folder, then back by date.
+    let moved = s.engine.move_to_folder(gallery, &folders[0].ids, Some("Viaggi\\Siena")).unwrap();
+    assert_eq!(moved, Moved { moved: 1, already: 0, failed: 0 });
     s.events.wait(|e| matches!(e, Event::ItemsChanged { session } if *session == gallery));
-    assert_eq!(s.engine.album_folder(gallery, album).unwrap(), root.join("Album").join("Siena"));
-    // The gallery shows the same files: album folders are not files of their own.
-    assert_eq!(s.engine.items_of(gallery).unwrap().len(), items.len());
+    let back = s.engine.move_to_folder(gallery, &folders[1].ids, None).unwrap();
+    assert_eq!(back.moved, 3);
+    assert_eq!(shown(&s.engine.folders().unwrap()), [("Viaggi/Siena".to_string(), 1)]);
+    let mut by_date: Vec<String> =
+        s.engine.items_of(gallery).unwrap().into_iter().filter_map(|i| i.archived).collect();
+    by_date.sort();
+    assert_eq!(
+        by_date,
+        [
+            "2026/11/IMG_20261129_135259.jpg",
+            "2026/11/VID_20261130_101010.mp4",
+            "2026/12/IMG-20261201-WA0001.jpg",
+            "Viaggi/Siena/IMG-20261201-WA0001.jpg",
+        ]
+    );
+    assert_eq!(s.engine.settings().recent_folders, ["Viaggi/Siena", "Mare", "Natale"]);
+    assert_eq!(
+        s.engine.move_to_folder(gallery, &folders[1].ids, Some("2026")).unwrap_err().code,
+        "folderYear"
+    );
 
-    let deleted = s.engine.delete_album(gallery, album).unwrap();
-    assert_eq!((deleted.removed, deleted.kept, deleted.folder_left), (1, 0, false));
-    assert!(!root.join("Album").join("Siena").exists());
-    assert!(s.engine.albums(gallery).unwrap().albums.is_empty());
-    for item in &items {
-        assert!(s.engine.file_path(gallery, item.id).unwrap().is_file());
-    }
-    assert_eq!(s.engine.delete_album(gallery, album).unwrap_err().code, "notFound");
+    // The folders the user made stay, even empty.
+    assert_eq!(s.engine.folder_path("Viaggi/Siena").unwrap(), root.join("Viaggi").join("Siena"));
+    assert_eq!(s.engine.folder_path("Natale").unwrap(), root.join("Natale"));
+    assert_eq!(s.engine.folder_path("Montagna").unwrap_err().code, "notFound");
 }
 
 #[test]
@@ -502,7 +534,7 @@ fn events_are_camel_case_json() {
         r#"{"type":"listingProgress","session":1,"found":2,"byOrigin":[1,0,1,0],"folderDone":3,"folderTotal":4}"#
     );
     let dest: DestRequest = serde_json::from_str(r#"{"kind":"archive","splitByDate":false}"#).unwrap();
-    assert_eq!(dest, DestRequest::Archive { split_by_date: false });
+    assert_eq!(dest, DestRequest::Archive { split_by_date: false, folder: None });
 }
 
 #[test]
@@ -516,7 +548,7 @@ fn frees_space_on_the_phone_only_for_what_the_archive_has() {
     let plan = s.engine.plan_free(keep_none).unwrap();
     assert_eq!((plan.files, plan.not_archived.files), (0, 3));
 
-    let summary = copy(&s, vec![0, 1, 2], DestRequest::Archive { split_by_date: true });
+    let summary = copy(&s, vec![0, 1, 2], DestRequest::Archive { split_by_date: true, folder: None });
     assert_eq!(summary.copied, 3);
     let plan = s.engine.plan_free(keep_none).unwrap();
     assert_eq!((plan.files, plan.bytes), (2, 24));

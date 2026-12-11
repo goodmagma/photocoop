@@ -6,17 +6,17 @@
 //! - [`walk`]: a recursive walker that applies the scan rules to any tree of folders.
 //! - [`datetime`], [`name_date`], [`metadata`], [`dating`]: when a photo was taken.
 //! - [`archive`]: the archive folder; [`index`]: the SQLite index of what it holds;
-//!   [`album`]: the album folders.
+//!   [`folders`]: its folders, by year and month or chosen by the user.
 //! - [`listing`]: listing the photos of a phone or a folder; [`import`]: copying them;
 //!   [`free`]: deleting from the phone what is safe in the archive.
 //! - [`paths`]: turning a source path into a safe local path.
 //! - [`verified_copy`]: copying a file through a temporary name, verified by BLAKE3.
 //! - [`platform`]: time zone, free space and hidden files.
 
-pub mod album;
 pub mod archive;
 pub mod datetime;
 pub mod dating;
+pub mod folders;
 pub mod free;
 pub mod import;
 pub mod index;

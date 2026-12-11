@@ -466,7 +466,8 @@ mod tests {
             .with_file(&cam("c.jpg"), vec![3u8; 5000], Some(wall(2025, 3, 10)))
             .with_file(&cam("recent.jpg"), vec![4u8; 6000], Some(wall(2026, 12, 5)))
             .with_file(WA, vec![5u8; 700], Some(wall(2025, 3, 1)));
-        let dest = Destination::Archive { archive: &archive, index: &index, split_by_date: true };
+        let dest =
+            Destination::Archive { archive: &archive, index: &index, split_by_date: true, folder: None };
         let plan = import::plan(&phone, listed(&phone), &dest).unwrap();
         let summary =
             import::run(&phone, plan, &dest, &ImportOptions::default(), &Cancel::new(), &mut |_| {}).unwrap();
@@ -610,16 +611,16 @@ mod tests {
     fn another_good_copy_is_enough() {
         let s = setup();
         let plan = s.plan(&rules(30, false));
-        // The month copy is damaged, but the album has an intact one.
-        let album = s.archive.path_of("Album/Mare/a.jpg");
+        // The month copy is damaged, but a folder of the user has an intact one.
+        let album = s.archive.path_of("Mare/a.jpg");
         fs::create_dir_all(album.parent().unwrap()).unwrap();
         fs::copy(s.month_copy("a.jpg"), &album).unwrap();
         let mut files = plan.files;
-        files[0].copies.push("Album/Mare/a.jpg".into());
+        files[0].copies.push("Mare/a.jpg".into());
         fs::write(s.month_copy("a.jpg"), vec![0u8; 3000]).unwrap();
         let (summary, lines, _) = s.run(files, &Cancel::new());
         assert_eq!(summary.deleted, 3);
-        assert!(lines[0].contains("Album/Mare/a.jpg"), "{lines:?}");
+        assert!(lines[0].contains("Mare/a.jpg"), "{lines:?}");
     }
 
     #[test]

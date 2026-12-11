@@ -226,7 +226,7 @@ pub fn hash_file(path: &Path) -> io::Result<(blake3::Hash, u64)> {
     Ok((hasher.finalize(), total))
 }
 
-enum Placement {
+pub(crate) enum Placement {
     /// The destination already holds this content.
     Same,
     /// A free path to rename to.
@@ -235,7 +235,7 @@ enum Placement {
 
 /// Finds where the new file goes: `dest`, or `dest` with a number if the name is taken by
 /// different content.
-fn place(dest: &Path, hash: blake3::Hash, bytes: u64) -> io::Result<Placement> {
+pub(crate) fn place(dest: &Path, hash: blake3::Hash, bytes: u64) -> io::Result<Placement> {
     let file_name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
     let mut candidate = dest.to_path_buf();
     for n in 1.. {
