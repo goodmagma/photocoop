@@ -1,8 +1,8 @@
 //! The few things the standard library does not offer: the local time zone, the free space of
 //! a disk, hidden files, whether two paths name the same file.
 //!
-//! Only Windows is implemented for now. On other systems the time zone is taken as UTC, the
-//! free space is unknown and nothing is hidden (milestone M5).
+//! Windows uses its own API; Linux and macOS use the C library (`localtime_r`, `statvfs`).
+//! Files are hidden only on Windows: elsewhere a name starting with a dot hides them.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -170,10 +170,41 @@ mod imp {
     use std::io;
     use std::path::Path;
 
+    #[cfg(unix)]
+    pub fn local_offset_at(utc: i64) -> i32 {
+        let time = utc as libc::time_t;
+        // SAFETY: an all-zero `tm` is a valid value; it is only written by `localtime_r`.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: both pointers are valid for the call; `localtime_r` keeps no reference.
+        if unsafe { libc::localtime_r(&time, &mut tm) }.is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff as i32
+    }
+
+    #[cfg(not(unix))]
     pub fn local_offset_at(_utc: i64) -> i32 {
         0
     }
 
+    #[cfg(unix)]
+    pub fn available_space(path: &Path) -> io::Result<Option<u64>> {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let path = CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a NUL byte in the path"))?;
+        // SAFETY: an all-zero `statvfs` is a valid value; it is only written by `statvfs`.
+        let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `path` is a valid C string and `stats` a valid place to write.
+        if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // The blocks available to a user who is not root, as `df` counts them.
+        Ok(Some((stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64)))
+    }
+
+    #[cfg(not(unix))]
     pub fn available_space(_path: &Path) -> io::Result<Option<u64>> {
         Ok(None)
     }
@@ -203,6 +234,15 @@ mod tests {
     fn offset_is_within_a_day() {
         for utc in [0, 1_700_000_000, 1_795_810_203] {
             assert!(local_offset_at(utc).abs() <= 14 * 3600);
+        }
+    }
+
+    #[test]
+    fn offset_follows_the_time_zone() {
+        // Checked when the tests run with TZ=America/New_York, as the CI does on Linux and macOS.
+        if cfg!(unix) && std::env::var("TZ").as_deref() == Ok("America/New_York") {
+            assert_eq!(local_offset_at(1_768_000_000), -5 * 3600); // 9 January 2026
+            assert_eq!(local_offset_at(1_783_000_000), -4 * 3600); // 2 July 2026, summer time
         }
     }
 
@@ -239,7 +279,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("a").join("b");
         let free = available_space(&missing).unwrap();
-        if cfg!(windows) {
+        if cfg!(any(windows, unix)) {
             assert!(free.unwrap() > 0);
         }
     }
