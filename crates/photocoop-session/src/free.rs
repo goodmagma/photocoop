@@ -355,6 +355,8 @@ fn open_log(data_dir: &Path, words: &Words) -> Result<(PathBuf, File), UiError> 
 struct Words {
     /// The decimal separator.
     point: char,
+    /// A million bytes: `MB`, or `Mo` in French.
+    mb: &'static str,
     file: &'static str,
     title: &'static str,
     phone: &'static str,
@@ -381,6 +383,7 @@ struct Words {
 
 const IT: Words = Words {
     point: ',',
+    mb: "MB",
     file: "spazio liberato",
     title: "PhotoCoop: spazio liberato sul telefono",
     phone: "Telefono:",
@@ -407,6 +410,7 @@ const IT: Words = Words {
 
 const EN: Words = Words {
     point: '.',
+    mb: "MB",
     file: "freed space",
     title: "PhotoCoop: space freed on the phone",
     phone: "Phone:",
@@ -433,6 +437,7 @@ const EN: Words = Words {
 
 const DE: Words = Words {
     point: ',',
+    mb: "MB",
     file: "freigegebener Speicher",
     title: "PhotoCoop: Speicher auf dem Handy freigegeben",
     phone: "Handy:",
@@ -459,6 +464,7 @@ const DE: Words = Words {
 
 const ES: Words = Words {
     point: ',',
+    mb: "MB",
     file: "espacio liberado",
     title: "PhotoCoop: espacio liberado en el teléfono",
     phone: "Teléfono:",
@@ -485,6 +491,7 @@ const ES: Words = Words {
 
 const FR: Words = Words {
     point: ',',
+    mb: "Mo",
     file: "espace libéré",
     title: "PhotoCoop : espace libéré sur le téléphone",
     phone: "Téléphone :",
@@ -511,6 +518,7 @@ const FR: Words = Words {
 
 const PT: Words = Words {
     point: ',',
+    mb: "MB",
     file: "espaço liberado",
     title: "PhotoCoop: espaço liberado no celular",
     phone: "Celular:",
@@ -574,7 +582,8 @@ impl Words {
 
     /// A size: `3,2 MB` in Italian.
     fn mb(&self, bytes: u64) -> String {
-        format!("{:.1} MB", bytes as f64 / 1e6).replace('.', &self.point.to_string())
+        let size = format!("{:.1}", bytes as f64 / 1e6).replace('.', &self.point.to_string());
+        format!("{size} {}", self.mb)
     }
 
     fn footer(&self, summary: &FreeSummary, total: usize) -> String {

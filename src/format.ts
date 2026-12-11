@@ -3,11 +3,13 @@ import { language, t, tn } from "./i18n";
 
 export function bytes(b: number): string {
   const n = (v: number, digits: number) => v.toLocaleString(language(), { maximumFractionDigits: digits });
-  if (b >= 1e12) return `${n(b / 1e12, 1)} TB`;
-  if (b >= 1e9) return `${n(b / 1e9, 1)} GB`;
-  if (b >= 1e6) return `${n(b / 1e6, 0)} MB`;
-  if (b > 0) return `${n(Math.max(1, b / 1e3), 0)} KB`;
-  return "0 MB";
+  // French counts in octets: Go, Mo, Ko.
+  const B = language() === "fr" ? "o" : "B";
+  if (b >= 1e12) return `${n(b / 1e12, 1)} T${B}`;
+  if (b >= 1e9) return `${n(b / 1e9, 1)} G${B}`;
+  if (b >= 1e6) return `${n(b / 1e6, 0)} M${B}`;
+  if (b > 0) return `${n(Math.max(1, b / 1e3), 0)} K${B}`;
+  return `0 M${B}`;
 }
 
 export const items = (n: number) => tn("items", n);

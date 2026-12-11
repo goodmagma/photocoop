@@ -7,15 +7,20 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { it, type Key } from "./locales/it";
+import { de } from "./locales/de";
 import { en } from "./locales/en";
+import { es } from "./locales/es";
+import { fr } from "./locales/fr";
+import { pt } from "./locales/pt";
 
 export type { Key };
 
-/** Mirrors `get_language` in src-tauri/src/lib.rs. */
-export type Lang = "it" | "en";
+/** Mirrors `LANGUAGES` in src-tauri/src/lib.rs. */
+export type Lang = "de" | "en" | "es" | "fr" | "it" | "pt";
 
-const DICTIONARIES: Record<Lang, Record<Key, string>> = { it, en };
+const DICTIONARIES: Record<Lang, Record<Key, string>> = { de, en, es, fr, it, pt };
 let current: Lang = "it";
+let plurals = new Intl.PluralRules(current);
 
 /** The language the window renders in. */
 export const language = () => current;
@@ -27,6 +32,8 @@ export async function initI18n(): Promise<void> {
   } catch {
     current = "it";
   }
+  if (!(current in DICTIONARIES)) current = "en";
+  plurals = new Intl.PluralRules(current);
   document.documentElement.lang = current;
 }
 
@@ -37,9 +44,10 @@ export function t(key: Key, params?: Record<string, string | number>): string {
 
 type PluralBase<K> = K extends `${infer B}.one` ? B : never;
 
-/** A plural text: `{base}.one` for 1, `{base}.other` otherwise; `{n}` is the formatted count. */
+/** A plural text: `{base}.one` where the language uses the singular (1; also 0 in French and
+ * Portuguese), `{base}.other` otherwise; `{n}` is the formatted count. */
 export function tn(base: PluralBase<Key>, n: number, params?: Record<string, string | number>): string {
-  return t(`${base}.${n === 1 ? "one" : "other"}` as Key, { n: num(n), ...params });
+  return t(`${base}.${plurals.select(n) === "one" ? "one" : "other"}` as Key, { n: num(n), ...params });
 }
 
 /** A number in the current language: 1.234 in Italian. */
