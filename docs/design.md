@@ -133,10 +133,56 @@ src/                frontend: React screens, typed i18n dictionaries (it, en)
   there are. A click zooms in until the group splits; photos taken at the same spot open in
   the viewer. The side panel lists what is in view.
 
+## Albums, filters and freeing space (M4)
+
+- The gallery filters by place too ("Con luogo", "Senza luogo"), together with the other
+  filters (camera, videos, screenshots, WhatsApp) and with years, months and days.
+- An album is a folder `<archive>/Album/<name>/`. It holds a second name (a hard link) of each
+  of its files: the photo stays in its month folder and takes no extra space. On a disk without
+  hard links (exFAT, FAT, some network drives) the album holds verified copies instead, and the
+  window says how much space they take. A photo can be in several albums; two different photos
+  with the same file name get a number. Album names follow the rules of Windows (no `<>:"/\|?*`,
+  no reserved names such as `CON`, at most 80 characters) and differ in more than case.
+- The folders are the truth: the archive check reads `Album/` again, so a file put into an
+  album folder by hand shows up in that album; the tables `album` and `album_file` are a cache.
+  A file found only in album folders is a file of the archive like any other.
+- Taking files out of an album, or deleting it, removes only files of the album folder that are
+  another name or an identical copy of a file still in the archive. A file that is the only
+  copy is never removed, and the month folders are never touched. Each change asks first.
+- In the window: a tab "Album" between Foto and Mappa; "Seleziona" in the gallery, then
+  "Aggiungi all'album…"; an album opens in the same grid and viewer; the viewer lists the albums
+  of a photo.
+- Freeing space opens from the phone on the source screen ("Libera spazio sul telefono…") or
+  from the summary after a copy. It proposes only the files copied into this archive from this
+  phone and unchanged since (the same size and time as when they were copied), whose copy is
+  still in the archive. The files of the last 30 days stay by default (7, 30, 90, 365 days or
+  none), and so do WhatsApp files, whose deletion takes them out of the chats. The plan shows
+  what would go, month by month, and what stays, with a way to copy what is not archived yet.
+  A dialog says the files cannot be recovered from the phone, not even from the Gallery's bin;
+  it deletes only after "Ho capito".
+- Just before each deletion the copy in the archive is hashed again (BLAKE3) and compared with
+  the hash recorded when it was copied; another identical copy in the archive is enough. The
+  phone's file is read again by its object id and must have the same name, size and date. If
+  either check fails the file stays on the phone, with the reason in the log.
+- The phone is opened read-only (`GENERIC_READ`). Only to free space a second WPD connection is
+  opened for writing, on a thread of its own, and closed at the end. After
+  `IPortableDeviceContent::Delete` the object is read again: "not found" confirms the deletion
+  (the phone may answer with the MTP code Invalid_ObjectHandle, passed on as `0x80042009`).
+  Nothing else is read from the phone while it deletes.
+- Files are deleted one at a time; each goes to the log and to the table `freed_file` as it
+  goes. If the phone stops answering, the run pauses, waits for the same phone and goes on.
+  "Ferma" leaves nothing half done, and a new plan proposes only what is left. The log is a
+  text file in `%APPDATA%\PhotoCoop\logs`, in the language of the window, one line per file
+  deleted or kept with the reason.
+- `photocoop free --plan` prints the same plan from the command line; it never deletes.
+- Development builds only: `PHOTOCOOP_DEMO_PHONE=<folder>` replaces the phone with a phone in
+  memory filled from that folder, and `PHOTOCOOP_DEMO_UNPLUG` makes it go away while deleting,
+  to try freeing space without a real phone.
+
 ## Sources
 
-A common `Source` trait lists files with basic metadata, reads a file as a stream and, where
-supported, deletes it. The API is synchronous (`std::io::Read`): MTP calls block anyway, and
+A common `Source` trait lists files with basic metadata and reads a file as a stream. Where
+supported, it also gives a `Deleter`, opened only to free space (M4). The API is synchronous (`std::io::Read`): MTP calls block anyway, and
 the app runs imports on worker threads.
 
 1. Local folder (first to implement, M1).
@@ -189,7 +235,7 @@ the user unchecks the split by date, with name collision handling in both cases.
 
 Freeing space on the phone is a separate, explicit action. It lists the files to delete
 (only indexed and verified ones), checks again that each archived copy exists and has the
-right hash, and logs everything.
+right hash, and logs everything (see M4 above).
 
 ## Index
 
@@ -208,7 +254,10 @@ archive again.
   archived: path, size, modification time and hash. A phone file with the same size and time
   is "already in the archive" without reading it. It is joined to `photo` by hash, so rebuilding
   `photo` from the folder keeps it valid.
-- Later: `album`, `album_photo`.
+- `album`, `album_file`: the albums of an archive and the files of their folders, by name,
+  size and hash. Read again from the folders by the archive check.
+- `freed_file`: every file deleted from a phone, with its size, time, hash and the path of its
+  copy in the archive.
 
 Schema changes go through numbered migrations (`PRAGMA user_version`).
 
@@ -224,13 +273,13 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
   Results in `docs/m2-report.md`.
 - **M3**: gallery of the archive, viewer with details and mini map, global map. Results in
   `docs/m3-report.md`.
-- **M4**: albums and filters, freeing space on the phone.
+- **M4**: albums and filters, freeing space on the phone. Results in `docs/m4-report.md`.
 - **M5**: Linux and macOS, signed binaries, release CI.
 
 ## Open questions
 
-1. Albums: hardlinks where the file system allows them (NTFS), copies otherwise (exFAT, FAT,
-   network shares)? A photo may be in several albums.
+1. Albums: decided, hard links where the file system allows them (NTFS), verified copies
+   otherwise (M4).
 2. Archive location: decided, the user chooses the folder (internal disk, external disk or NAS)
    and the index stays in the user profile. Still open: a second backup destination?
 3. macOS: real requirement or nice to have?
@@ -241,3 +290,5 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
    and macOS (M5) will need their own way: `libheif` and an ffmpeg sidecar, or the desktop's
    thumbnailers.
 7. Thumbnail cache: a size limit, or clean-up of thumbnails of files no longer in any archive?
+8. Freeing space: on the phone tested, MTP stops answering after deleting, until the cable is
+   plugged in again or for a while (see the M4 report). Other phones? A way around it?

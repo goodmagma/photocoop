@@ -8,14 +8,22 @@ The name comes from the chicken coop, the safe place where the hens come home. I
 as *co-op*, which suits an open-source project.
 
 > **Status: early development.** Nothing here is ready for everyday use yet. The Windows app
-> can copy photos from a phone or a folder into the archive (milestone M2), and shows the
-> archive as a gallery, with a viewer and a map of the photos (milestone M3). Albums come next.
+> can copy photos from a phone or a folder into the archive (milestone M2), shows the archive
+> as a gallery, with a viewer and a map of the photos (milestone M3), keeps albums, and frees
+> space on the phone by deleting photos already safe in the archive (milestone M4). Linux and
+> macOS come next.
 
 ## Privacy and data safety
 
 - **Your originals are never changed or deleted without your explicit confirmation.** Files
   are removed from the phone only on request, and only once their copy in the archive has
   been verified by hash (BLAKE3).
+- **Freeing space is the only time PhotoCoop writes to the phone.** Otherwise the phone is
+  opened read-only. Freeing space proposes only files copied into the archive and unchanged
+  on the phone since; by default it keeps the last 30 days and WhatsApp media. It deletes only
+  after you confirm, one file at a time: just before each one it hashes the archive copy again,
+  and checks that the phone's file is still the one that was copied. Every file deleted or
+  kept is written to a log you can read.
 - **Local-first.** No account, no cloud, no telemetry. The only network traffic PhotoCoop
   will ever make is downloading map tiles, from a provider you can configure, and only after
   you agree to it: until you open the map and say yes, PhotoCoop makes no connection at all,
@@ -54,6 +62,7 @@ src/                its screens (React, TypeScript), texts in Italian and Englis
 
 - The archive: the folder you choose, plain files by year and month.
 - The index and the settings: `%APPDATA%\PhotoCoop` on Windows.
+- The lists of what was deleted from the phone: `%APPDATA%\PhotoCoop\logs`, as text files.
 - Thumbnails and map tiles: `%LOCALAPPDATA%\PhotoCoop` on Windows. They can be deleted at any
   time; PhotoCoop makes them again.
 
@@ -79,9 +88,11 @@ photocoop import --archive D:\Photos --plan # what an import from the phone woul
 photocoop import --archive D:\Photos        # copy into the archive, by year and month
 photocoop import --from E:\DCIM --to F:\Copy # copy a folder into another folder
 photocoop rescan D:\Photos                  # rebuild the index of an archive
+photocoop free --archive D:\Photos --plan   # what freeing space on the phone would delete
 ```
 
-The phone is opened read-only: the tool never writes to it or deletes from it. The index of
+The tool opens the phone read-only: it never writes to it or deletes from it. Freeing space
+is done from the app; `free --plan` only lists. The index of
 the archives is a SQLite file in the user profile (`%APPDATA%\PhotoCoop` on Windows).
 
 ## License
