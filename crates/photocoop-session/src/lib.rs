@@ -294,6 +294,22 @@ impl Engine {
         Ok(self.settings())
     }
 
+    /// Sets the language of the interface: `auto` for the system's, or a language code. The
+    /// window checks the code: this crate does not know which languages it has.
+    pub fn set_language(&self, language: &str) -> Result<Settings, UiError> {
+        self.update_settings(|s| s.language = language.to_string())?;
+        Ok(self.settings())
+    }
+
+    /// Sets the look of the window: one of [`settings::THEMES`].
+    pub fn set_theme(&self, theme: &str) -> Result<Settings, UiError> {
+        if !settings::THEMES.contains(&theme) {
+            return Err(UiError::new("other", format!("unknown theme: {theme}")));
+        }
+        self.update_settings(|s| s.theme = theme.to_string())?;
+        Ok(self.settings())
+    }
+
     /// Whether a copy, or a deletion that frees space on the phone, is running.
     pub fn is_busy(&self) -> bool {
         lock(&self.inner.copy).is_some()

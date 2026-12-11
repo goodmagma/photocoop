@@ -13,7 +13,10 @@ use photocoop_session::{
 };
 use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response};
-use tauri::{AppHandle, Emitter, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
+use tauri::window::Color;
+use tauri::{
+    AppHandle, Emitter, Manager, Runtime, State, Theme, UriSchemeContext, UriSchemeResponder, WebviewWindow,
+};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -70,8 +73,12 @@ const EVENT: &str = "engine";
 
 type Result<T> = std::result::Result<T, UiError>;
 
+/// The languages of the interface. Keep in sync with `Lang` in src/i18n.ts, and with the words
+/// of the log in crates/photocoop-session/src/free.rs.
+const LANGUAGES: [&str; 6] = ["de", "en", "es", "fr", "it", "pt"];
+
 /// The language of the interface: the one in the settings, else the system's when the app
-/// has it, else English. Keep in sync with `Lang` in src/i18n.ts.
+/// has it, else English.
 #[tauri::command]
 async fn get_language(engine: State<'_, Engine>) -> Result<&'static str> {
     Ok(language(&engine))
@@ -79,12 +86,49 @@ async fn get_language(engine: State<'_, Engine>) -> Result<&'static str> {
 
 fn language(engine: &Engine) -> &'static str {
     let picked = engine.settings().language;
-    let supported = |code: &str| match code.get(..2).map(str::to_ascii_lowercase).as_deref() {
-        Some("it") => Some("it"),
-        Some("en") => Some("en"),
-        _ => None,
+    let supported = |code: &str| {
+        let code = code.get(..2)?.to_ascii_lowercase();
+        LANGUAGES.into_iter().find(|l| *l == code)
     };
     supported(&picked).or_else(|| sys_locale::get_locale().and_then(|l| supported(&l))).unwrap_or("en")
+}
+
+/// Sets the language of the interface: `auto` for the system's, or one of [`LANGUAGES`]. The
+/// page reloads to show it.
+#[tauri::command]
+async fn set_language(engine: State<'_, Engine>, language: String) -> Result<Settings> {
+    if language != "auto" && !LANGUAGES.contains(&language.as_str()) {
+        return Err(UiError::new("other", format!("unknown language: {language}")));
+    }
+    engine.set_language(&language)
+}
+
+/// Sets the look of the window: `auto` (the system's), `light` or `dark`. The page changes its
+/// own colours; this does the title bar and the background behind the page.
+#[tauri::command]
+async fn set_theme<R: Runtime>(
+    window: WebviewWindow<R>,
+    engine: State<'_, Engine>,
+    theme: String,
+) -> Result<Settings> {
+    let settings = engine.set_theme(&theme)?;
+    apply_theme(&window, &settings.theme);
+    Ok(settings)
+}
+
+/// The title bar in the chosen theme, and the background behind the page in its colour, so that
+/// a dark window does not flash white while the page loads. Keep the colours in step with
+/// `--bg` in src/styles.css.
+fn apply_theme<R: Runtime>(window: &WebviewWindow<R>, theme: &str) {
+    let forced = match theme {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    };
+    let _ = window.set_theme(forced);
+    let dark = forced.or_else(|| window.theme().ok()) == Some(Theme::Dark);
+    let bg = if dark { Color(0x1a, 0x18, 0x16, 0xff) } else { Color(0xf6, 0xf4, 0xef, 0xff) };
+    let _ = window.set_background_color(Some(bg));
 }
 
 #[tauri::command]
@@ -467,6 +511,9 @@ pub fn run() {
             let engine = Engine::new(data_dir(app.handle()), cache_dir(app.handle()), emit);
             #[cfg(debug_assertions)]
             demo::setup(&engine);
+            if let Some(window) = app.get_webview_window("main") {
+                apply_theme(&window, &engine.settings().theme);
+            }
             app.manage(engine);
             updater::start(app.handle());
             Ok(())
@@ -505,6 +552,8 @@ pub fn run() {
             open_free_log,
             open_map_copyright,
             set_updates,
+            set_language,
+            set_theme,
             about::about_info,
             about::open_repository,
             about::open_licenses,

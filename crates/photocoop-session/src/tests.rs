@@ -462,6 +462,17 @@ fn no_map_tile_until_the_map_is_on() {
 }
 
 #[test]
+fn language_and_theme_are_saved() {
+    let s = setup();
+    let data = s.dir.path().join("data");
+    assert_eq!(s.engine.set_language("fr").unwrap().language, "fr");
+    assert_eq!(s.engine.set_theme("dark").unwrap().theme, "dark");
+    assert_eq!(s.engine.set_theme("purple").unwrap_err().code, "other");
+    let saved = Settings::load(&data);
+    assert_eq!((saved.language.as_str(), saved.theme.as_str()), ("fr", "dark"));
+}
+
+#[test]
 fn archive_folder_rules() {
     let s = setup();
     assert_eq!(s.engine.archive_status().state, "unset");

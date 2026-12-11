@@ -25,7 +25,12 @@ pub struct Settings {
     pub map_tiles: Option<String>,
     /// Whether to look for a new version on GitHub at start and every few hours.
     pub updates: bool,
+    /// The look of the window: one of [`THEMES`].
+    pub theme: String,
 }
+
+/// `auto` follows the system.
+pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -37,6 +42,7 @@ impl Default for Settings {
             map: None,
             map_tiles: None,
             updates: true,
+            theme: "auto".into(),
         }
     }
 }
@@ -77,5 +83,7 @@ mod tests {
         assert_eq!(Settings::load(dir.path()), Settings { whatsapp: false, ..Settings::default() });
         // Settings saved before updates were checked: the check is on.
         assert!(Settings::load(dir.path()).updates);
+        // Settings saved before there was a theme: the system's.
+        assert_eq!(Settings::load(dir.path()).theme, "auto");
     }
 }
