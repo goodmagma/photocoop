@@ -28,7 +28,8 @@ phone into a tidy archive on your computer, and lets you browse and organise the
 a gallery by date, a detail view with the place on a map, and folders you name yourself.
 
 The name comes from the chicken coop, the safe place where the hens come home. It also reads
-as *co-op*, which suits an open-source project.
+as *co-op*, which suits an open-source project. The logo is one of those hens, with a camera
+round her neck.
 
 The screenshots show a made-up archive: painted landscapes with places in Tuscany.
 
