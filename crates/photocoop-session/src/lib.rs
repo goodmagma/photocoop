@@ -288,6 +288,17 @@ impl Engine {
         Ok(self.settings())
     }
 
+    /// Turns the automatic check for a new version on or off.
+    pub fn set_updates(&self, on: bool) -> Result<Settings, UiError> {
+        self.update_settings(|s| s.updates = on)?;
+        Ok(self.settings())
+    }
+
+    /// Whether a copy, or a deletion that frees space on the phone, is running.
+    pub fn is_busy(&self) -> bool {
+        lock(&self.inner.copy).is_some()
+    }
+
     /// Answers with a tile of the map, or `None`; always `None` while the map is off.
     pub fn tile(&self, z: u32, x: u32, y: u32, respond: Respond) {
         let settings = self.settings();

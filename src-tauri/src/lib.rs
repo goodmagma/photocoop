@@ -1,6 +1,6 @@
 //! The PhotoCoop window: Tauri commands over `photocoop-session`, its events forwarded to the
 //! page, and the schemes that serve it images (`thumb:`, `preview:`), videos (`video:`) and
-//! map tiles (`tile:`).
+//! map tiles (`tile:`). The About dialog and the updates are in `about` and `updater`.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -16,6 +16,9 @@ use tauri::http::{Request, Response};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+mod about;
+mod updater;
 
 /// A phone in memory, made from a folder, for trying the app in development without a real
 /// one: `PHOTOCOOP_DEMO_PHONE=<folder>`, whose subfolders play the phone's (`DCIM/Camera`…).
@@ -143,6 +146,12 @@ async fn items(engine: State<'_, Engine>, session: u64) -> Result<Vec<Item>> {
 #[tauri::command]
 async fn places(engine: State<'_, Engine>, session: u64) -> Result<Vec<Place>> {
     engine.places(session)
+}
+
+/// Turns the automatic check for a new version on or off.
+#[tauri::command]
+async fn set_updates(engine: State<'_, Engine>, on: bool) -> Result<Settings> {
+    engine.set_updates(on)
 }
 
 #[tauri::command]
@@ -445,6 +454,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("thumb", thumb_protocol)
         .register_asynchronous_uri_scheme_protocol("preview", preview_protocol)
         .register_asynchronous_uri_scheme_protocol("tile", tile_protocol)
@@ -458,6 +468,7 @@ pub fn run() {
             #[cfg(debug_assertions)]
             demo::setup(&engine);
             app.manage(engine);
+            updater::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -493,6 +504,12 @@ pub fn run() {
             cancel_free,
             open_free_log,
             open_map_copyright,
+            set_updates,
+            about::about_info,
+            about::open_repository,
+            about::open_licenses,
+            updater::check_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PhotoCoop");

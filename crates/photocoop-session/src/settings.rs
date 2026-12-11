@@ -23,6 +23,8 @@ pub struct Settings {
     pub map: Option<bool>,
     /// The address of the map tiles, with `{z}`, `{x}` and `{y}`; OpenStreetMap's when not set.
     pub map_tiles: Option<String>,
+    /// Whether to look for a new version on GitHub at start and every few hours.
+    pub updates: bool,
 }
 
 impl Default for Settings {
@@ -34,6 +36,7 @@ impl Default for Settings {
             whatsapp: true,
             map: None,
             map_tiles: None,
+            updates: true,
         }
     }
 }
@@ -72,5 +75,7 @@ mod tests {
         assert_eq!(Settings::load(dir.path()), Settings::default());
         fs::write(dir.path().join(FILE), r#"{"whatsapp": false}"#).unwrap();
         assert_eq!(Settings::load(dir.path()), Settings { whatsapp: false, ..Settings::default() });
+        // Settings saved before updates were checked: the check is on.
+        assert!(Settings::load(dir.path()).updates);
     }
 }
