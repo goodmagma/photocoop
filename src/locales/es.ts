@@ -194,7 +194,7 @@ export const es: Record<Key, string> = {
   "copying.failed": "La copia no ha empezado",
 
   "summary.stopped": "Copia detenida",
-  "summary.doneArchive": "¡Listo! {items} a salvo",
+  "summary.doneArchive": "¡Listo! {items} a salvo en el gallinero",
   "summary.stoppedLead": "Puedes continuar cuando quieras: las fotos ya copiadas no se copian otra vez.",
   "summary.split": "Están en {path}, en carpetas por año y mes.",
   "summary.flat": "Están en {path}.",
@@ -219,7 +219,7 @@ export const es: Record<Key, string> = {
   "home.back": "Archivo",
   "home.backTitle": "Volver a la galería del archivo",
   "gallery.checking": "Comprobando el archivo…",
-  "gallery.emptyTitle": "El archivo aún está vacío",
+  "gallery.emptyTitle": "El nido aún está vacío",
   "gallery.emptyLead": "Aquí verás las fotos y los vídeos copiados en {path}, por orden de fecha, como en la galería del teléfono.",
   "viewer.info": "Detalles (I)",
   "viewer.prev": "Anterior (←)",

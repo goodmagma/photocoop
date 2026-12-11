@@ -194,7 +194,7 @@ export const en: Record<Key, string> = {
   "copying.failed": "The copy did not start",
 
   "summary.stopped": "Copy stopped",
-  "summary.doneArchive": "Done! {items} safe",
+  "summary.doneArchive": "Done! {items} safe in the coop",
   "summary.stoppedLead": "You can resume whenever you like: the photos already copied are not copied again.",
   "summary.split": "They are in {path}, in folders by year and month.",
   "summary.flat": "They are in {path}.",
@@ -219,7 +219,7 @@ export const en: Record<Key, string> = {
   "home.back": "Archive",
   "home.backTitle": "Back to the archive gallery",
   "gallery.checking": "Checking the archive…",
-  "gallery.emptyTitle": "The archive is still empty",
+  "gallery.emptyTitle": "The nest is still empty",
   "gallery.emptyLead": "Here you will see the photos and videos copied to {path}, by date, as in the phone's gallery.",
   "viewer.info": "Details (I)",
   "viewer.prev": "Previous (←)",

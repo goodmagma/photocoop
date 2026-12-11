@@ -208,7 +208,7 @@ export const it = {
 
   // summary
   "summary.stopped": "Copia interrotta",
-  "summary.doneArchive": "Fatto! {items} al sicuro",
+  "summary.doneArchive": "Fatto! {items} al sicuro nel pollaio",
   "summary.stoppedLead": "Puoi riprendere quando vuoi: le foto già copiate non vengono copiate di nuovo.",
   "summary.split": "Sono in {path}, in cartelle per anno e mese.",
   "summary.flat": "Sono in {path}.",
@@ -233,7 +233,7 @@ export const it = {
   "home.back": "Archivio",
   "home.backTitle": "Torna alla galleria dell'archivio",
   "gallery.checking": "Controllo l'archivio…",
-  "gallery.emptyTitle": "L'archivio è ancora vuoto",
+  "gallery.emptyTitle": "Il nido è ancora vuoto",
   "gallery.emptyLead": "Qui vedrai le foto e i video copiati in {path}, in ordine di data, come nella galleria del telefono.",
   "viewer.info": "Dettagli (I)",
   "viewer.prev": "Precedente (←)",

@@ -205,7 +205,7 @@ export const de: Record<Key, string> = {
 
   // summary
   "summary.stopped": "Kopieren gestoppt",
-  "summary.doneArchive": "Fertig! {items} in Sicherheit",
+  "summary.doneArchive": "Fertig! {items} sicher im Hühnerstall",
   "summary.stoppedLead": "Du kannst jederzeit weitermachen: Schon kopierte Fotos werden nicht noch einmal kopiert.",
   "summary.split": "Sie liegen in {path}, in Ordnern nach Jahr und Monat.",
   "summary.flat": "Sie liegen in {path}.",
@@ -230,7 +230,7 @@ export const de: Record<Key, string> = {
   "home.back": "Archiv",
   "home.backTitle": "Zurück zur Galerie des Archivs",
   "gallery.checking": "Ich prüfe das Archiv…",
-  "gallery.emptyTitle": "Das Archiv ist noch leer",
+  "gallery.emptyTitle": "Das Nest ist noch leer",
   "gallery.emptyLead": "Hier siehst du die Fotos und Videos, die nach {path} kopiert wurden, nach Datum geordnet, wie in der Galerie des Handys.",
   "viewer.info": "Details (I)",
   "viewer.prev": "Zurück (←)",
