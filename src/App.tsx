@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Album, ChevronLeft, FolderOpen, HardDrive, Images, Map as MapIcon, Plus, Smartphone } from "lucide-react";
+import {
+  Album,
+  ChevronLeft,
+  Download,
+  FolderOpen,
+  HardDrive,
+  Images,
+  Info,
+  Map as MapIcon,
+  Plus,
+  Smartphone,
+} from "lucide-react";
 import {
   api,
   errorText,
   onEngine,
+  onUpdateAvailable,
   type AlbumInfo,
   type AlbumList,
   type ArchiveStatus,
@@ -17,6 +29,7 @@ import {
   type SessionInfo,
   type Settings,
   type UiError,
+  type UpdateInfo,
 } from "./api";
 import { num, t, tn } from "./i18n";
 import { Logo, rich, useToast } from "./ui";
@@ -28,6 +41,7 @@ import { CopyScreen, type CopyRun } from "./screens/Copying";
 import { SummaryScreen } from "./screens/Summary";
 import { MapScreen } from "./screens/MapView";
 import { FreeScreen, NEW_RUN, type FreeRun } from "./screens/Free";
+import { AboutDialog } from "./screens/About";
 import {
   AddToAlbumDialog,
   AlbumActions,
@@ -128,6 +142,11 @@ export function App() {
   /** Where the listing of the source leads once done. */
   const afterReading = useRef<Screen>("grid");
   const deleting = screen === "free" && freeRun !== null && !freeRun.report && !freeRun.error;
+  // Updates (src-tauri/src/updater.rs): a newer version found, and the About dialog.
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [about, setAbout] = useState(false);
+  /** A copy or a deletion is running: installing an update would restart in the middle. */
+  const busy = screen === "copy" || deleting;
 
   // Listing events can arrive before `open_phone` answers: they wait here for their session.
   const sessionRef = useRef<number | null>(null);
@@ -327,6 +346,23 @@ export function App() {
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    onUpdateAvailable(setUpdate).then((u) => (gone ? u() : (unlisten = u)));
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const installUpdate = () => {
+    showToast(t("update.downloading"));
+    api.installUpdate().catch((e) => showToast(t("update.failed", { error: String(e) })));
+  };
+  const setUpdates = (on: boolean) =>
+    api.setUpdates(on).then(setSettings, (e) => showToast(errorText(e)));
 
   const startReading = (info: SessionInfo, then: Screen = "grid") => {
     afterReading.current = then;
@@ -646,7 +682,27 @@ export function App() {
             {t("home.add")}
           </button>
         )}
+        {update && !busy && (
+          <button className="update-chip" title={t("update.available", { version: update.version })} onClick={installUpdate}>
+            <Download size={16} />
+            {t("update.install")}
+          </button>
+        )}
+        <button className="ghost icon" title={t("about.open")} aria-label={t("about.open")} onClick={() => setAbout(true)}>
+          <Info size={18} />
+        </button>
       </header>
+      {about && (
+        <AboutDialog
+          updates={settings?.updates ?? true}
+          onUpdates={setUpdates}
+          found={update}
+          busy={busy}
+          onInstall={installUpdate}
+          notify={showToast}
+          onClose={() => setAbout(false)}
+        />
+      )}
       <main>
         {screen === "archive" &&
           gallery &&

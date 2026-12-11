@@ -38,7 +38,25 @@ export interface Settings {
   /** Whether the map may be downloaded; null until the user is asked. */
   map: boolean | null;
   mapTiles: string | null;
+  /** Whether to look for a new version on GitHub at start and every few hours. */
+  updates: boolean;
 }
+
+/** Mirrors `AboutInfo` in src-tauri/src/about.rs. */
+export interface AboutInfo {
+  version: string;
+  repository: string;
+}
+
+/** Mirrors `UpdateInfo` in src-tauri/src/updater.rs. */
+export interface UpdateInfo {
+  version: string;
+  notes: string | null;
+}
+
+/** A newer version found by the background check (src-tauri/src/updater.rs). */
+export const onUpdateAvailable = (handler: (info: UpdateInfo) => void): Promise<UnlistenFn> =>
+  listen<UpdateInfo>("update-available", (e) => handler(e.payload));
 
 export interface ArchiveStatus {
   path: string | null;
@@ -255,6 +273,13 @@ export const api = {
   items: (session: number) => invoke<Item[]>("items", { session }),
   places: (session: number) => invoke<Place[]>("places", { session }),
   setMap: (on: boolean) => invoke<Settings>("set_map", { on }),
+  setUpdates: (on: boolean) => invoke<Settings>("set_updates", { on }),
+  aboutInfo: () => invoke<AboutInfo>("about_info"),
+  openRepository: () => invoke<void>("open_repository"),
+  openLicenses: () => invoke<void>("open_licenses"),
+  /** `null` when this is the latest version. */
+  checkUpdate: () => invoke<UpdateInfo | null>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
   details: (session: number, id: number) => invoke<Details>("details", { session, id }),
   planCopy: (ids: number[], dest: DestRequest) => invoke<PlanInfo>("plan_copy", { ids, dest }),
   startCopy: (ids: number[], dest: DestRequest) => invoke<void>("start_copy", { ids, dest }),

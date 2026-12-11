@@ -58,6 +58,9 @@ button.small { padding: 4px 10px; font-size: 13px; }
 .where { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 button.archive-chip { background: transparent; color: var(--muted); font-size: 13px; font-weight: 400; padding: 6px 10px; }
 button.archive-chip:hover { background: #f1ede5; color: var(--text); }
+/* A long archive path gives way to the buttons, which stay on one line. */
+.topbar > button:not(.archive-chip) { white-space: nowrap; flex: none; }
+button.archive-chip { min-width: 0; overflow-wrap: anywhere; }
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .center { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 36px 24px; }
 .lead { color: var(--muted); margin: 0 0 26px; font-size: 15px; text-align: center; max-width: 560px; }
@@ -374,3 +377,15 @@ button.map-off { position: absolute; left: 12px; bottom: 10px; z-index: 1000; }
 .dialog .check { margin: 0 0 14px; }
 .dialog p { overflow-wrap: anywhere; }
 .free-log { max-width: 620px; overflow-wrap: anywhere; text-align: center; }
+/* --- about and updates ---------------------------------------------------------------------- */
+button.icon { padding: 6px; }
+.update-chip { background: #1e88e5; }
+.update-chip:hover { background: #1976d2; }
+.about { text-align: center; }
+.about-icon img { width: 72px; height: 72px; }
+.about h2 { margin: 6px 0 2px; }
+.about-version { color: var(--muted); font-size: 13px; }
+.about-links, .about-update { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 10px 0; }
+.about-update { flex-direction: column; align-items: center; gap: 4px; }
+.about-auto { text-align: left; margin: 14px 0 10px; }
+.about-legal { color: var(--muted); font-size: 12px; }

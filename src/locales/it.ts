@@ -403,6 +403,26 @@ export const it = {
   "free.continue": "Continua",
   "free.home": "Torna all'archivio",
   "free.openLog": "Apri l'elenco",
+  // about and updates
+  "about.open": "Informazioni su PhotoCoop",
+  "about.version": "Versione {version}",
+  "about.tagline": "Copia le foto del telefono sul tuo computer e le tiene in ordine.",
+  "about.github": "Pagina GitHub",
+  "about.licenses": "Licenze",
+  "about.licensesMissing": "La cartella delle licenze non c'è: {path}",
+  "about.license": "Licenza MIT",
+  "about.updates": "Cerca gli aggiornamenti da solo",
+  "about.updatesHint": "All'avvio e ogni 6 ore chiede a GitHub se c'è una versione nuova. Non manda niente delle tue foto.",
+  "update.available": "È disponibile PhotoCoop {version}",
+  "update.install": "Aggiorna e riavvia",
+  "update.installVersion": "Installa la versione {version}",
+  "update.busy": "Puoi aggiornare quando la copia o la cancellazione è finita.",
+  "update.downloading": "Scarico l'aggiornamento…",
+  "update.failed": "Aggiornamento non riuscito: {error}",
+  "update.check": "Verifica aggiornamenti",
+  "update.checking": "Verifica in corso…",
+  "update.upToDate": "Hai già l'ultima versione.",
+  "update.unreachable": "Non riesco a verificare gli aggiornamenti: GitHub non risponde.",
 };
 
 export type Key = keyof typeof it;
