@@ -11,7 +11,7 @@ must be simple, and the safety of the photos comes before everything else.
 
 1. Import from the phone over USB (MTP) or from a local folder, as automatically as possible.
 2. Keep the files safe in an ordered archive, with integrity verification.
-3. Browse and catalogue: gallery by date, details, map, albums.
+3. Browse and catalogue: gallery by date, details, map, folders named by the user.
 4. Only after verification, help free space on the phone.
 
 ## Import flow
@@ -24,13 +24,13 @@ debugging. Clickable mockup: [`docs/mockup/index.html`](mockup/index.html).
 3. Show the files grouped by period (years, months, days), as in a phone gallery app. Files
    already in the archive are marked.
 4. Select some files, or take all the new ones, and copy them. Every file can be selected,
-   archived ones included. Before copying, a dialog shows where the files go and whether there
-   is enough free space, with two destinations:
-   - the archive: files already there are skipped, so the archive holds each photo once. A
-     checkbox, on by default, sorts the files into one folder per year and month of capture;
-     unchecked, they go straight into the archive folder;
-   - another folder, e.g. a USB stick: an extra copy of everything selected, duplicates
-     included, straight into that folder. The archive and the index do not change.
+   archived ones included; with nothing selected the copy buttons are off. Before copying, a
+   dialog shows where the files go and whether there is enough free space. Two buttons:
+   - "Copia nell'archivio": files already there are skipped, so the archive holds each photo
+     once. A checkbox, on by default, sorts the files into one folder per year and month of
+     capture; unchecked, they go straight into the archive folder;
+   - "Copia in una cartella…": the files go straight into a folder of the user, such as
+     "Vacanze di Natale 2026", inside the archive (see "Folders" below).
 
 The archive folder is chosen once, with the standard folder dialog, which can also create a
 new folder. It can be changed later.
@@ -41,7 +41,8 @@ new folder. It can be changed later.
   the phone only if they were copied and verified by hash.
 - Local-first: no telemetry, no cloud. The only network traffic allowed is map tiles and the
   check for a new version on GitHub (M5), which can be turned off.
-- Albums are real folders on disk: the archive stays readable without PhotoCoop.
+- The archive is plain folders on disk, the folders of the user too: it stays readable
+  without PhotoCoop.
 - Imports are resumable: if the phone disconnects halfway, nothing is lost or corrupted.
 - Simple UI for non-technical users. UI texts written in Italian first, then translated
   (en, de, es, fr, pt). Code, identifiers and comments in English.
@@ -134,25 +135,12 @@ src/                frontend: React screens, typed i18n dictionaries (it, en, de
   there are. A click zooms in until the group splits; photos taken at the same spot open in
   the viewer. The side panel lists what is in view.
 
-## Albums, filters and freeing space (M4)
+## Filters and freeing space (M4)
 
 - The gallery filters by place too ("Con luogo", "Senza luogo"), together with the other
   filters (camera, videos, screenshots, WhatsApp) and with years, months and days.
-- An album is a folder `<archive>/Album/<name>/`. It holds a second name (a hard link) of each
-  of its files: the photo stays in its month folder and takes no extra space. On a disk without
-  hard links (exFAT, FAT, some network drives) the album holds verified copies instead, and the
-  window says how much space they take. A photo can be in several albums; two different photos
-  with the same file name get a number. Album names follow the rules of Windows (no `<>:"/\|?*`,
-  no reserved names such as `CON`, at most 80 characters) and differ in more than case.
-- The folders are the truth: the archive check reads `Album/` again, so a file put into an
-  album folder by hand shows up in that album; the tables `album` and `album_file` are a cache.
-  A file found only in album folders is a file of the archive like any other.
-- Taking files out of an album, or deleting it, removes only files of the album folder that are
-  another name or an identical copy of a file still in the archive. A file that is the only
-  copy is never removed, and the month folders are never touched. Each change asks first.
-- In the window: a tab "Album" between Foto and Mappa; "Seleziona" in the gallery, then
-  "Aggiungi all'album…"; an album opens in the same grid and viewer; the viewer lists the albums
-  of a photo.
+- M4 also had albums, folders `<archive>/Album/<name>/` of hard links to the month folders.
+  They were replaced by the folders of the user before the first release: see "Folders".
 - Freeing space opens from the phone on the source screen ("Libera spazio sul telefono…") or
   from the summary after a copy. It proposes only the files copied into this archive from this
   phone and unchanged since (the same size and time as when they were copied), whose copy is
@@ -263,6 +251,51 @@ off, most of them on many phones) are scanned despite their `.nomedia`; `Sent` f
 - Always store the date source (`exif`, `filename`, `video`, `modified`) and the origin
   (`camera`, `whatsapp`, `screenshot`, `other`).
 
+## Folders
+
+The albums of M4 were too far from how the files are used: the user wants to choose some
+photos and put them into a folder with a name of their choice, as in Windows Explorer, and
+find them there, not in a year and month folder as well. So an archive holds two kinds of folders:
+
+- **by date**: `<YYYY>/<MM>/`, `<YYYY>/`, or the archive folder itself when the split by date
+  is off. "Copia nell'archivio" fills them;
+- **of the user**: every other folder, nested ones included (`Viaggi/Giappone`, shown as
+  "Viaggi › Giappone"). A photo in a folder of the user is not also in a month folder. To have
+  the same photo in two folders, the user makes two copies, as in Explorer.
+
+Names follow the rules of Windows for each part (no `<>:"|?*`, no reserved names such as
+`CON`, no final dot, at most 80 characters); `/` or `\` in a name makes a folder inside a
+folder. A name that is only a year or a year and a month (`2026`, `2026/12`) is refused: it
+would be a folder by date.
+
+| The photo is… | "Copia nell'archivio" | "Copia in una cartella" X, from the phone | "Sposta in una cartella" X, in the gallery |
+| --- | --- | --- | --- |
+| not in the archive | copied to `<YYYY>/<MM>` | copied to X | — |
+| in a folder by date | skipped | moved to X; the phone is not read | moved to X |
+| in a folder of the user Y | skipped | copied into X too; Y keeps its copy | moved from Y to X |
+| already in X | skipped | skipped | skipped |
+
+- Moving is a rename inside the archive. A file with the same name already there gets a
+  number; if it has the same content, the moved file is dropped instead, only after its own
+  hash has been checked against the index.
+- "Sposta in una cartella" also offers "Nessuna cartella: anno e mese": the photos go back to
+  the folders by date (or the archive folder, when the split by date is off).
+- Folders by date left empty are removed; folders of the user stay, even empty, until the user
+  removes them in Explorer.
+- The folders are the truth: the archive check reads every folder alike, so a folder made or
+  filled by hand in Explorer shows up in the "Cartelle" tab.
+- The gallery "Foto" and the map show each content once (the file with the lowest id); the
+  "Cartelle" tab and a folder show every file.
+- The dialogs list the folders, the last used first (20 remembered in `settings.json`,
+  `recentFolders`), then by name, and "Nuova cartella".
+- In the window: "Copia in una cartella…" next to "Copia nell'archivio" on the phone; a tab
+  "Cartelle" between Foto and Mappa, with each folder's photos, size and "Apri la cartella";
+  "Seleziona" in the gallery, then "Sposta in una cartella…"; the viewer shows the folder of
+  a photo and moves it.
+- Index migration 4 drops the tables `album` and `album_file`. Old `Album/<name>/` folders
+  stay on disk and show up as the folders "Album › <name>". Their files were hard links: they
+  stay two names of the same file, which takes no extra space.
+
 ## Import pipeline
 
 1. Discover: list the files of the source.
@@ -275,8 +308,8 @@ off, most of them on many phones) are scanned despite their `.nomedia`; `Sent` f
 7. Progress and a final summary (new, duplicates, errors).
 
 Archive layout: `<archive>/<YYYY>/<MM>/<file name>` by default, or `<archive>/<file name>` when
-the user unchecks the split by date, with name collision handling in both cases. Albums live in
-`<archive>/Album/<album name>/`.
+the user unchecks the split by date, with name collision handling in both cases. Folders of
+the user are any other folder: `<archive>/<folder name>/`.
 
 Freeing space on the phone is a separate, explicit action. It lists the files to delete
 (only indexed and verified ones), checks again that each archived copy exists and has the
@@ -299,8 +332,6 @@ archive again.
   archived: path, size, modification time and hash. A phone file with the same size and time
   is "already in the archive" without reading it. It is joined to `photo` by hash, so rebuilding
   `photo` from the folder keeps it valid.
-- `album`, `album_file`: the albums of an archive and the files of their folders, by name,
-  size and hash. Read again from the folders by the archive check.
 - `freed_file`: every file deleted from a phone, with its size, time, hash and the path of its
   copy in the archive.
 
@@ -321,13 +352,14 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 - **M4**: albums and filters, freeing space on the phone. Results in `docs/m4-report.md`.
 - **M5**: Linux and macOS builds, updates, licence, release CI. Results in `docs/m5-report.md`.
 - Before the first release: a Settings dialog, six languages, a dark theme. Results in
-  `docs/settings-report.md`.
+  `docs/settings-report.md`. Then folders of the user in place of albums. Results in
+  `docs/folders-report.md`.
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
 
-1. Albums: decided, hard links where the file system allows them (NTFS), verified copies
-   otherwise (M4).
+1. Albums: decided, plain folders named by the user, with the files in them and not in a
+   month folder too (see "Folders"). The hard links of M4 are gone.
 2. Archive location: decided, the user chooses the folder (internal disk, external disk or NAS)
    and the index stays in the user profile. Still open: a second backup destination?
 3. macOS: real requirement or nice to have?

@@ -25,7 +25,7 @@
 
 PhotoCoop is an open-source desktop app that backs up the photos and videos of an Android
 phone into a tidy archive on your computer, and lets you browse and organise them there:
-a gallery by date, a detail view with the place on a map, and albums.
+a gallery by date, a detail view with the place on a map, and folders you name yourself.
 
 The name comes from the chicken coop, the safe place where the hens come home. It also reads
 as *co-op*, which suits an open-source project.
@@ -34,10 +34,10 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
 
 > **Status: early development.** Nothing here is ready for everyday use yet. The Windows app
 > can copy photos from a phone or a folder into the archive (milestone M2), shows the archive
-> as a gallery, with a viewer and a map of the photos (milestone M3), keeps albums, and frees
-> space on the phone by deleting photos already safe in the archive (milestone M4). It is also
-> built for Linux and macOS, which for now import from folders only, and it updates itself
-> from GitHub Releases (milestone M5). It speaks Italian, English, German, Spanish, French and
+> as a gallery, with a viewer and a map of the photos (milestone M3), frees space on the phone
+> by deleting photos already safe in the archive (milestone M4), and puts photos into folders
+> you name. It is also built for Linux and macOS, which for now import from folders only, and
+> it updates itself from GitHub Releases (milestone M5). It speaks Italian, English, German, Spanish, French and
 > Portuguese, and has a light and a dark theme. Phones on Linux and macOS come next.
 
 ## Privacy and data safety
@@ -62,8 +62,8 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
     computer. The map provider (OpenStreetMap by default) learns which areas of the map you
     look at, like any website showing a map.
 - **Your archive is plain files.** Photos are stored as ordinary files in ordinary folders
-  (`<archive>/<year>/<month>/`), and albums are real folders. The archive stays readable and
-  useful without PhotoCoop.
+  (`<archive>/<year>/<month>/`), and the folders you make, such as "Christmas 2026", are
+  ordinary folders too. The archive stays readable and useful without PhotoCoop.
 - **Imports are resumable.** Every file is copied to a temporary name, verified, then moved
   into place. If the phone disconnects halfway, nothing is lost or left half-written.
 
@@ -71,7 +71,7 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
 
 1. Import from an Android phone over USB (MTP), or from a local folder.
 2. Archive by date, with integrity checks and de-duplication by content.
-3. Gallery, single-photo viewer with details and a mini map, map of all photos, albums,
+3. Gallery, single-photo viewer with details and a mini map, map of all photos, folders,
    filters (year, origin such as camera, WhatsApp or screenshots, with or without location).
 4. Free up space on the phone, only for files already copied and verified.
 5. Italian, English, German, Spanish, French and Portuguese; light, dark or the system's theme.
