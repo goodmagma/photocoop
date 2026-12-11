@@ -1,4 +1,27 @@
-# PhotoCoop
+<p align="center">
+  <img src="app-icon.svg" width="112" alt="PhotoCoop">
+</p>
+
+<h1 align="center">PhotoCoop</h1>
+
+<p align="center">
+  Back up the photos of your Android phone to your computer, and browse them there.<br>
+  Local-first. Built with Tauri (Rust) and React.
+</p>
+
+<p align="center">
+  <a href="https://github.com/goodmagma/photocoop/releases/latest"><img src="https://img.shields.io/github/v/release/goodmagma/photocoop?label=release" alt="Latest release"></a>
+  <a href="https://github.com/goodmagma/photocoop/actions/workflows/ci.yml"><img src="https://github.com/goodmagma/photocoop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/goodmagma/photocoop/releases"><img src="https://img.shields.io/github/downloads/goodmagma/photocoop/total" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue" alt="Platforms">
+  <a href="https://v2.tauri.app"><img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB?logo=tauri&logoColor=white" alt="Built with Tauri 2"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/goodmagma/photocoop" alt="License: MIT"></a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/gallery.png" width="49%" alt="The gallery of the archive">
+  <img src="docs/screenshots/map.png" width="49%" alt="The map of the photos">
+</p>
 
 PhotoCoop is an open-source desktop app that backs up the photos and videos of an Android
 phone into a tidy archive on your computer, and lets you browse and organise them there:
@@ -6,6 +29,8 @@ a gallery by date, a detail view with the place on a map, and albums.
 
 The name comes from the chicken coop, the safe place where the hens come home. It also reads
 as *co-op*, which suits an open-source project.
+
+The screenshots show a made-up archive: painted landscapes with places in Tuscany.
 
 > **Status: early development.** Nothing here is ready for everyday use yet. The Windows app
 > can copy photos from a phone or a folder into the archive (milestone M2), shows the archive
