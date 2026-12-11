@@ -283,7 +283,7 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 2. Archive location: decided, the user chooses the folder (internal disk, external disk or NAS)
    and the index stays in the user profile. Still open: a second backup destination?
 3. macOS: real requirement or nice to have?
-4. License: dual MIT OR Apache-2.0 (used for now). LGPL libraries (libmtp, libheif) only linked
+4. License: decided, MIT, as Screencup. LGPL libraries (libmtp, libheif) only linked
    dynamically; ffmpeg only as a separate program.
 5. Updates: an update check is network traffic; manual check, off by default?
 6. HEIC and video thumbnails: on Windows the system makes them (M3), with no library. Linux

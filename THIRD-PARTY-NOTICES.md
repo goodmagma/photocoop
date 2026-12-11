@@ -1,0 +1,34 @@
+# Third-party notices
+
+PhotoCoop is released under the MIT License (see `LICENSE`). It is built with the open-source
+libraries below, which keep their own licences. PhotoCoop bundles no separate program.
+
+## Libraries compiled into PhotoCoop
+
+All of them are under permissive licences: MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0,
+CC0 or CDLA-Permissive-2.0. The main ones are:
+
+- Tauri: MIT or Apache-2.0
+- rusqlite, with SQLite compiled in: MIT; SQLite is in the public domain
+- BLAKE3: CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception
+- nom-exif: MIT
+- windows (Windows Portable Devices, Shell, WIC): MIT or Apache-2.0
+- ureq, to download map tiles: MIT or Apache-2.0; rustls: Apache-2.0, ISC or MIT;
+  aws-lc-rs and aws-lc-sys: ISC, Apache-2.0, MIT, BSD-3-Clause
+- React: MIT
+- Leaflet: BSD-2-Clause
+- supercluster and kdbush: ISC
+- Lucide icons: ISC
+
+The full list, with every library's version, licence and licence text, is in
+`licenses/THIRD-PARTY-LICENSES.txt` in the installation folder. The build generates it with
+`scripts/collect-licenses.mjs`.
+
+Some of the Rust crates (cssparser, selectors, dtoa-short, option-ext) are under the Mozilla
+Public License 2.0. PhotoCoop uses them unmodified, and their source is available on crates.io.
+
+## Map data
+
+The map shows tiles from OpenStreetMap by default. The data is © OpenStreetMap contributors,
+available under the Open Database License; the map shows this attribution. The tiles are
+downloaded when the map is used, not bundled.

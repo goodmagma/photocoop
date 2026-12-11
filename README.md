@@ -97,9 +97,5 @@ the archives is a SQLite file in the user profile (`%APPDATA%\PhotoCoop` on Wind
 
 ## License
 
-Licensed under either of
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
-
-at your option.
+PhotoCoop is released under the [MIT License](LICENSE). The libraries it is built with keep
+their own licences: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

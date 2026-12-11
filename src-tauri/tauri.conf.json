@@ -4,9 +4,9 @@
   "version": "0.0.1",
   "identifier": "com.goodmagma.photocoop",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run build:licenses && npm run dev",
     "devUrl": "http://localhost:1430",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build:licenses && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -35,10 +35,15 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../LICENSE": "licenses/LICENSE.txt",
+      "../THIRD-PARTY-NOTICES.md": "licenses/THIRD-PARTY-NOTICES.md",
+      "binaries/licenses/THIRD-PARTY-LICENSES.txt": "licenses/THIRD-PARTY-LICENSES.txt"
+    },
     "shortDescription": "Copia e cataloga le foto del telefono",
     "publisher": "goodmagma",
     "copyright": "Copyright (c) 2026 goodmagma",
-    "license": "MIT OR Apache-2.0",
+    "license": "MIT",
     "category": "Photography",
     "windows": {
       "nsis": {
