@@ -68,3 +68,25 @@ export function useToast(): [ReactNode, (text: string) => void] {
     show,
   ];
 }
+
+/** Esc closes a dialog. The viewer below leaves the keys alone while one is open (see `dialogOpen`). */
+function useDialogKeys(onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+export function Dialog(props: { wide?: boolean; onClose: () => void; children: ReactNode }) {
+  useDialogKeys(props.onClose);
+  return (
+    <div className="dialog-back top" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
+      <div className={`dialog ${props.wide ? "wide" : ""}`} role="dialog" aria-modal="true">
+        {props.children}
+      </div>
+    </div>
+  );
+}

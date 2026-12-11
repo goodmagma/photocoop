@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Album, Film, FolderOpen, ImageOff, Info, Map as MapIcon, Pause, Play, X } from "lucide-react";
+import { Film, FolderInput, FolderOpen, ImageOff, Info, Map as MapIcon, Pause, Play, X } from "lucide-react";
 import { api, previewUrl, thumbUrl, videoUrl, type Details, type Item, type SessionInfo } from "../api";
 import { bytes, coordinates, duration, longDate, wallClock } from "../format";
 import { t, type Key } from "../i18n";
 import { dialogOpen } from "../ui";
-import type { ViewerAlbums } from "./Albums";
+import { folderName, type ViewerFolders } from "./Folders";
 import { MiniMap } from "./MapView";
 
 interface Props {
@@ -17,8 +17,8 @@ interface Props {
   mapOn: boolean;
   /** Shows the place of a file on the map. */
   onMap: (item: Item) => void;
-  /** The albums of the file, and the way to put it into one. */
-  albums?: ViewerAlbums;
+  /** The folder of the file, and the way to move it. */
+  folders?: ViewerFolders;
 }
 
 /** Whether the panel of details is open; kept while the app runs. */
@@ -28,7 +28,7 @@ let infoOpen = true;
 const localPath = (path: string) => (navigator.userAgent.includes("Windows") ? path.replaceAll("/", "\\") : path);
 
 /** A file of the archive in full screen, with what is known about it. Nothing is changed. */
-export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, albums }: Props) {
+export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, folders }: Props) {
   const item = list[index];
   const [details, setDetails] = useState<Details | null>(null);
   const [info, setInfo] = useState(infoOpen);
@@ -165,21 +165,16 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, 
             <dd>{bytes(item.size)}</dd>
             <dt>{t("preview.from")}</dt>
             <dd>{t(origin)}</dd>
-            {albums && (
+            {folders && (
               <>
-                <dt>{t("viewer.albums")}</dt>
+                <dt>{t("viewer.folder")}</dt>
                 <dd>
-                  {albums.of(item).length ? (
-                    albums.of(item).map((album, k) => (
-                      <span key={album.id}>
-                        {k > 0 && ", "}
-                        <a href="#" onClick={(e) => (e.preventDefault(), albums.onOpen(album.id))}>
-                          {album.name}
-                        </a>
-                      </span>
-                    ))
+                  {folders.of(item) !== null ? (
+                    <a href="#" onClick={(e) => (e.preventDefault(), folders.onOpen(folders.of(item)!))}>
+                      {folderName(folders.of(item)!)}
+                    </a>
                   ) : (
-                    <span className="muted">{t("viewer.noAlbum")}</span>
+                    <span className="muted">{t("viewer.noFolder")}</span>
                   )}
                 </dd>
               </>
@@ -209,10 +204,10 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, 
             </p>
           )}
           <div className="actions vw-actions">
-            {albums && (
-              <button className="secondary" onClick={() => albums.onAdd(item)}>
-                <Album size={16} />
-                {t("viewer.addAlbum")}
+            {folders && (
+              <button className="secondary" onClick={() => folders.onMove(item)}>
+                <FolderInput size={16} />
+                {t("viewer.move")}
               </button>
             )}
             <button className="secondary" onClick={() => api.revealFile(session.session, item.id).catch(() => {})}>

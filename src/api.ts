@@ -25,8 +25,8 @@ const errorKeys: Record<string, true> = Object.fromEntries(
   [
     "phoneGone", "phoneLocked", "timeout", "busy", "notFound", "io", "index", "noPhone", "noArchive",
     "archiveMissing", "driveRoot", "insideSource", "notEnoughSpace", "noSession", "copyRunning",
-    "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "albumExists", "albumEmpty",
-    "albumTooLong", "albumCharacter", "albumDot", "albumReserved", "other",
+    "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "folderEmpty", "folderTooLong",
+    "folderCharacter", "folderDot", "folderReserved", "folderYear", "other",
   ].map((c) => [`error.${c}`, true]),
 );
 
@@ -105,37 +105,22 @@ export interface Item {
   archived: string | null;
   /** In the archive: whether it is known where it was taken. */
   place: boolean;
+  /** In the archive: the same photo is in another folder too, and shown as that file among all photos. */
+  duplicate: boolean;
 }
 
-/** An album of the archive: a folder `Album\<name>`. */
-export interface AlbumInfo {
-  id: number;
-  name: string;
-  /** The files of the gallery in it. */
+/** A folder of the user in the archive: any folder that is not a year or a month. */
+export interface FolderInfo {
+  /** Relative to the archive folder, with `/` between its parts. */
+  path: string;
+  /** The files of the gallery in it, newest first. */
   ids: number[];
 }
 
-export interface AlbumList {
-  albums: AlbumInfo[];
-  /** The disk of the archive has hard links: albums take no extra space. */
-  links: boolean;
-  /** The folder of the albums. */
-  folder: string;
-}
-
-export interface AlbumAdded {
-  added: number;
-  /** Of those, added as copies. */
-  copied: number;
+export interface Moved {
+  moved: number;
   already: number;
   failed: number;
-}
-
-export interface AlbumRemoved {
-  removed: number;
-  /** Left in the album folder: found nowhere else in the archive. */
-  kept: number;
-  folderLeft: boolean;
 }
 
 export interface Details {
@@ -152,7 +137,12 @@ export interface Details {
   durationMs: number | null;
 }
 
-export type DestRequest = { kind: "archive"; splitByDate: boolean } | { kind: "folder"; path: string };
+/** Into the archive: by date, or into `folder`, a folder of the user. */
+export interface DestRequest {
+  kind: "archive";
+  splitByDate: boolean;
+  folder: string | null;
+}
 
 export interface PlanInfo {
   files: number;
@@ -174,6 +164,8 @@ export interface FailedFile {
 export interface CopySummary {
   copied: number;
   bytesCopied: number;
+  /** Moved from the year and month folders into the folder of the user. */
+  moved: number;
   already: number;
   failed: FailedFile[];
   reconnections: number;
@@ -293,15 +285,10 @@ export const api = {
   openFile: (session: number, id: number) => invoke<void>("open_file", { session, id }),
   revealFile: (session: number, id: number) => invoke<void>("reveal_file", { session, id }),
   openMapCopyright: () => invoke<void>("open_map_copyright"),
-  albums: (session: number) => invoke<AlbumList>("albums", { session }),
-  createAlbum: (session: number, name: string) => invoke<number>("create_album", { session, name }),
-  addToAlbum: (session: number, album: number, ids: number[]) =>
-    invoke<AlbumAdded>("add_to_album", { session, album, ids }),
-  removeFromAlbum: (session: number, album: number, ids: number[]) =>
-    invoke<AlbumRemoved>("remove_from_album", { session, album, ids }),
-  renameAlbum: (session: number, album: number, name: string) => invoke<void>("rename_album", { session, album, name }),
-  deleteAlbum: (session: number, album: number) => invoke<AlbumRemoved>("delete_album", { session, album }),
-  openAlbumFolder: (session: number, album: number) => invoke<void>("open_album_folder", { session, album }),
+  folders: () => invoke<FolderInfo[]>("folders"),
+  moveToFolder: (session: number, ids: number[], folder: string | null) =>
+    invoke<Moved>("move_to_folder", { session, ids, folder }),
+  openArchiveFolder: (folder: string) => invoke<void>("open_archive_folder", { folder }),
   planFree: (request: FreeRequest) => invoke<FreeInfo>("plan_free", { request }),
   startFree: (request: FreeRequest) => invoke<void>("start_free", { request }),
   cancelFree: () => invoke<void>("cancel_free"),

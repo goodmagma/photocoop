@@ -3,8 +3,7 @@ import { Check, Pause, ShieldCheck, Smartphone, Trash2, TriangleAlert } from "lu
 import { api, errorText, type FreeInfo, type FreeReport, type FreeRequest, type Item, type SessionInfo, type UiError } from "../api";
 import { bytes, items as itemsLabel, monthTitle } from "../format";
 import { num, t, tn, type Key } from "../i18n";
-import { ErrorBox, rich } from "../ui";
-import { Dialog } from "./Albums";
+import { Dialog, ErrorBox, rich } from "../ui";
 
 /** A deletion under way, as its events told it. */
 export interface FreeRun {

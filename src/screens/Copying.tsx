@@ -132,7 +132,7 @@ export function CopyScreen({ session, items, run, onStop, onBack }: Props) {
 
 /** The folder a file goes to: its year and month inside the archive, when split. */
 function destinationDir(run: CopyRun, item: Item | undefined): string {
-  if (run.dest.kind === "folder" || !run.dest.splitByDate || !item || item.taken === null) return run.destination;
+  if (run.dest.folder || !run.dest.splitByDate || !item || item.taken === null) return run.destination;
   const d = wallClock(item.taken);
   return `${run.destination}\\${d.getUTCFullYear()}\\${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }

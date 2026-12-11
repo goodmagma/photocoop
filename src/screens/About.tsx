@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, ExternalLink, FileText, RefreshCw } from "lucide-react";
 import { api, type AboutInfo, type UpdateInfo } from "../api";
 import { t } from "../i18n";
-import { Logo } from "../ui";
-import { Dialog } from "./Albums";
+import { Dialog, Logo } from "../ui";
 
 /** "Informazioni su PhotoCoop": version, project page, licences and updates, as in Screencup. */
 export function AboutDialog(props: {

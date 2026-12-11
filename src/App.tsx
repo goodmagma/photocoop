@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Album,
   ChevronLeft,
   Download,
+  Folder,
   FolderOpen,
   HardDrive,
   Images,
@@ -17,12 +17,11 @@ import {
   errorText,
   onEngine,
   onUpdateAvailable,
-  type AlbumInfo,
-  type AlbumList,
   type ArchiveStatus,
   type CopySummary,
   type DestRequest,
   type EngineEvent,
+  type FolderInfo,
   type FreeInfo,
   type FreeRequest,
   type Item,
@@ -32,12 +31,12 @@ import {
   type UiError,
   type UpdateInfo,
 } from "./api";
-import { num, t, tn } from "./i18n";
-import { Logo, rich, useToast } from "./ui";
+import { t, tn } from "./i18n";
+import { Logo, useToast } from "./ui";
 import { SourceScreen } from "./screens/Source";
 import { ReadingScreen, type Listing } from "./screens/Reading";
 import { GridScreen, type GridView } from "./screens/Grid";
-import { CopyDialog } from "./screens/CopyDialog";
+import { CopyDialog, CopyToFolderDialog } from "./screens/CopyDialog";
 import { CopyScreen, type CopyRun } from "./screens/Copying";
 import { SummaryScreen } from "./screens/Summary";
 import { MapScreen } from "./screens/MapView";
@@ -45,27 +44,24 @@ import { FreeScreen, NEW_RUN, type FreeRun } from "./screens/Free";
 import { AboutDialog } from "./screens/About";
 import { SettingsDialog } from "./screens/Settings";
 import {
-  AddToAlbumDialog,
-  AlbumActions,
-  AlbumEmpty,
-  AlbumHead,
-  AlbumsScreen,
-  ConfirmDialog,
+  FolderHead,
+  FoldersScreen,
   GalleryBar,
-  NameDialog,
-  albumItems,
-  type ViewerAlbums,
-} from "./screens/Albums";
+  MoveDialog,
+  folderItems,
+  folderName,
+  type ViewerFolders,
+} from "./screens/Folders";
 
 /**
- * `archive`, `albums`, `album` and `map` show the archive; the others add photos to it, and
+ * `archive`, `folders`, `folder` and `map` show the archive; the others add photos to it, and
  * `free` frees space on the phone. `start` until the app knows whether there is an archive.
  */
 type Screen =
   | "start"
   | "archive"
-  | "albums"
-  | "album"
+  | "folders"
+  | "folder"
   | "map"
   | "source"
   | "reading"
@@ -73,13 +69,6 @@ type Screen =
   | "copy"
   | "summary"
   | "free";
-
-/** The dialogs about albums. */
-type AlbumDialog =
-  | { kind: "add"; ids: number[]; fromViewer: boolean }
-  | { kind: "name"; album: AlbumInfo | null }
-  | { kind: "delete"; album: AlbumInfo; count: number }
-  | { kind: "remove"; album: AlbumInfo; ids: number[] };
 
 const NO_LISTING: Listing = {
   found: 0,
@@ -110,7 +99,8 @@ export function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [view, setView] = useState<GridView>(DEFAULT_VIEW);
-  const [copyIds, setCopyIds] = useState<number[] | null>(null);
+  /** The files to copy, into the archive by date or into a folder of the user, while the dialog asks. */
+  const [copyRequest, setCopyRequest] = useState<{ ids: number[]; toFolder: boolean } | null>(null);
   const [copy, setCopy] = useState<CopyRun | null>(null);
   const [summary, setSummary] = useState<CopySummary | null>(null);
   const [toast, showToast] = useToast();
@@ -122,17 +112,14 @@ export function App() {
   const [mapFocus, setMapFocus] = useState<number | null>(null);
   const galleryRef = useRef<number | null>(null);
   const galleryScrolled = useRef(0);
-  // The albums, and the files chosen in the gallery to put into one or take out of one.
-  const [albumList, setAlbumList] = useState<AlbumList | null>(null);
-  const [albumId, setAlbumId] = useState<number | null>(null);
-  const [albumView, setAlbumView] = useState<GridView>(DEFAULT_VIEW);
-  const albumScrolled = useRef(0);
+  // The folders of the user, and the files chosen in the gallery to move into one.
+  const [folderList, setFolderList] = useState<FolderInfo[] | null>(null);
+  const [folderPath, setFolderPath] = useState<string | null>(null);
+  const [folderView, setFolderView] = useState<GridView>(DEFAULT_VIEW);
+  const folderScrolled = useRef(0);
   const [selecting, setSelecting] = useState(false);
   const [chosenIds, setChosenIds] = useState<Set<number>>(new Set());
-  /** The album the files chosen go to, when it was picked before them. */
-  const [addTo, setAddTo] = useState<number | null>(null);
-  const [lastAlbum, setLastAlbum] = useState<number | null>(null);
-  const [albumDialog, setAlbumDialog] = useState<AlbumDialog | null>(null);
+  const [moving, setMoving] = useState<{ ids: number[]; fromViewer: boolean } | null>(null);
   /** Galleries whose check is over, even before they are known here. */
   const checked = useRef(new Set<number>());
   // Freeing space on the phone: what stays on it, the deletion under way, where to go back.
@@ -185,15 +172,10 @@ export function App() {
     );
   }, [showToast]);
 
-  /** Reads the albums again; resolves once they are shown. */
-  const reloadAlbums = useCallback(async () => {
-    const wanted = galleryRef.current;
-    if (wanted === null) return;
-    await api.albums(wanted).then(
-      (list) => galleryRef.current === wanted && setAlbumList(list),
-      (e) => showToast(errorText(e)),
-    );
-  }, [showToast]);
+  /** Reads the folders of the archive again; resolves once they are known. */
+  const reloadFolders = useCallback(async () => {
+    await api.folders().then(setFolderList, () => setFolderList([]));
+  }, []);
 
   /** Opens the gallery of the archive; false when there is none to show. */
   const openGallery = useCallback(async (): Promise<boolean> => {
@@ -204,18 +186,18 @@ export function App() {
         galleryScrolled.current = 0;
         setGallery(info);
         setGalleryItems(null);
-        setAlbumList(null);
+        setFolderList(null);
         setChecking(info.checking && !checked.current.has(info.session));
       }
       reloadGallery();
-      reloadAlbums();
+      reloadFolders();
       return true;
     } catch {
       galleryRef.current = null;
       setGallery(null);
       return false;
     }
-  }, [reloadGallery, reloadAlbums]);
+  }, [reloadGallery, reloadFolders]);
 
   useEffect(() => {
     api.settings().then((s) => {
@@ -240,14 +222,14 @@ export function App() {
       setChecking(false);
       if (e.changed) {
         reloadGallery();
-        reloadAlbums();
+        reloadFolders();
       }
       if (e.warning) showToast(errorText(e.warning));
       return;
     }
     if (e.type === "itemsChanged" && e.session === galleryRef.current) {
       reloadGallery();
-      reloadAlbums();
+      reloadFolders();
       return;
     }
     if ("session" in e && e.session !== sessionRef.current) {
@@ -471,8 +453,8 @@ export function App() {
 
   const startCopy = async (ids: number[], dest: DestRequest, plan: Pick<PlanInfo, "files" | "bytes" | "destination">) => {
     await api.startCopy(ids, dest);
-    if (dest.kind === "archive") setSettings((s) => s && { ...s, splitByDate: dest.splitByDate });
-    setCopyIds(null);
+    if (dest.folder === null) setSettings((s) => s && { ...s, splitByDate: dest.splitByDate });
+    setCopyRequest(null);
     setSummary(null);
     setCopy({
       ids,
@@ -495,20 +477,31 @@ export function App() {
     setScreen("copy");
   };
 
-  // --- albums ---------------------------------------------------------------------------------
-  const album = albumList?.albums.find((a) => a.id === albumId);
-  const members = useMemo(() => albumItems(album, galleryItems ?? []), [album, galleryItems]);
-  const chosen = useMemo(() => (galleryItems ?? []).filter((i) => chosenIds.has(i.id)), [galleryItems, chosenIds]);
-  const target = albumList?.albums.find((a) => a.id === addTo) ?? null;
+  /** Asks where to copy files of the source: the folders are read again first, for the folder dialog. */
+  const askCopy = async (ids: number[], toFolder: boolean) => {
+    if (toFolder) await reloadFolders();
+    setCopyRequest({ ids, toFolder });
+  };
 
-  // A deleted album, or one renamed by hand while shown: back to the list.
+  // --- folders --------------------------------------------------------------------------------
+  // A photo in several folders is shown once among all photos, and on the map.
+  const photos = useMemo(() => galleryItems?.filter((i) => !i.duplicate) ?? null, [galleryItems]);
+  const folder = folderList?.find((f) => f.path === folderPath);
+  const members = useMemo(() => folderItems(folder, galleryItems ?? []), [folder, galleryItems]);
+  const chosen = useMemo(() => (galleryItems ?? []).filter((i) => chosenIds.has(i.id)), [galleryItems, chosenIds]);
+  const folderOf = useMemo(() => {
+    const of = new Map<number, string>();
+    folderList?.forEach((f) => f.ids.forEach((id) => of.set(id, f.path)));
+    return of;
+  }, [folderList]);
+
+  // A folder emptied, or renamed by hand while shown: back to the list.
   useEffect(() => {
-    if (screen === "album" && albumList && !album) setScreen("albums");
-  }, [screen, albumList, album]);
+    if (screen === "folder" && folderList && !folder) setScreen("folders");
+  }, [screen, folderList, folder]);
 
   const endSelecting = () => {
     setSelecting(false);
-    setAddTo(null);
     setChosenIds(new Set());
   };
 
@@ -517,86 +510,46 @@ export function App() {
     setScreen(to);
   };
 
-  const openAlbum = (id: number) => {
+  const openFolderView = (path: string) => {
     endSelecting();
-    setAlbumId(id);
-    setAlbumView((v) => ({ ...DEFAULT_VIEW, zoom: v.zoom }));
-    albumScrolled.current = 0;
-    setScreen("album");
+    setFolderPath(path);
+    setFolderView((v) => ({ ...DEFAULT_VIEW, zoom: v.zoom }));
+    folderScrolled.current = 0;
+    setScreen("folder");
   };
 
-  /** Chooses in the gallery the files for an album that has none yet. */
-  const chooseFor = (id: number) => {
-    setChosenIds(new Set());
-    setGalleryView((v) => ({ ...DEFAULT_VIEW, zoom: v.zoom }));
-    galleryScrolled.current = 0;
-    setSelecting(true);
-    setAddTo(id);
-    setScreen("archive");
+  /** Moves the files chosen; fails with the reason, which the dialog shows. */
+  const moveTo = async (to: string | null) => {
+    if (!gallery || !moving) return;
+    const { ids, fromViewer } = moving;
+    const done = await api.moveToFolder(gallery.session, ids, to);
+    setMoving(null);
+    if (!fromViewer) endSelecting();
+    await reloadFolders();
+    let text = !done.moved
+      ? tn("moved.already", ids.length)
+      : to === null
+        ? tn("moved.byDate", done.moved)
+        : tn("moved", done.moved, { name: folderName(to.trim().replace(/\\/g, "/")) });
+    if (done.failed) text = `${text}. ${tn("moved.failed", done.failed)}`;
+    showToast(text);
   };
 
-  const addToAlbum = async (id: number, name: string, ids: number[], fromViewer: boolean) => {
-    if (!gallery) return;
-    try {
-      const done = await api.addToAlbum(gallery.session, id, ids);
-      setAlbumDialog(null);
-      setLastAlbum(id);
-      await reloadAlbums();
-      let text = done.added ? tn("added", done.added, { name }) : tn("added.already", ids.length, { name });
-      if (done.copied) text = t("added.copies", { text });
-      if (done.failed) text = `${text}. ${tn("added.failed", done.failed)}`;
-      showToast(text);
-      if (!fromViewer) {
-        const back = addTo === id;
-        endSelecting();
-        if (back) openAlbum(id);
-      }
-    } catch (e) {
-      setAlbumDialog(null);
-      showToast(errorText(e));
-    }
-  };
-
-  const removeFromAlbum = async (from: AlbumInfo, ids: number[]) => {
-    if (!gallery) return;
-    try {
-      const done = await api.removeFromAlbum(gallery.session, from.id, ids);
-      endSelecting();
-      reloadAlbums();
-      const parts = [done.removed ? tn("removeAlbum.done", done.removed) : "", done.kept ? tn("removeAlbum.kept", done.kept) : ""];
-      showToast(parts.filter(Boolean).join(". "));
-    } catch (e) {
-      showToast(errorText(e));
-    }
-    setAlbumDialog(null);
-  };
-
-  const deleteAlbum = async (gone: AlbumInfo) => {
-    if (!gallery) return;
-    try {
-      const done = await api.deleteAlbum(gallery.session, gone.id);
-      reloadAlbums();
-      if (done.folderLeft) {
-        showToast(done.kept ? tn("removeAlbum.kept", done.kept) : t("deleteAlbum.left"));
-      } else {
-        endSelecting();
-        setScreen("albums");
-        showToast(t("deleteAlbum.done", { name: gone.name }));
-      }
-    } catch (e) {
-      showToast(errorText(e));
-    }
-    setAlbumDialog(null);
-  };
-
-  const viewerAlbums: ViewerAlbums | undefined = albumList
+  const viewerFolders: ViewerFolders | undefined = folderList
     ? {
-        of: (item) =>
-          albumList.albums.filter((a) => a.ids.includes(item.id)).sort((a, b) => a.name.localeCompare(b.name)),
-        onOpen: openAlbum,
-        onAdd: (item) => setAlbumDialog({ kind: "add", ids: [item.id], fromViewer: true }),
+        of: (item) => folderOf.get(item.id) ?? null,
+        onOpen: openFolderView,
+        onMove: (item) => setMoving({ ids: [item.id], fromViewer: true }),
       }
     : undefined;
+
+  const bar = (
+    <GalleryBar
+      chosen={chosen}
+      onCancel={endSelecting}
+      onMove={() => setMoving({ ids: [...chosenIds], fromViewer: false })}
+    />
+  );
 
   const galleryCommon = gallery && {
     checking,
@@ -610,12 +563,12 @@ export function App() {
     },
     selecting,
     onSelect: () => setSelecting(true),
-    albums: viewerAlbums,
+    folders: viewerFolders,
   };
 
   const showSource = session && screen !== "source";
-  const home = screen === "archive" || screen === "albums" || screen === "album" || screen === "map";
-  const tab = screen === "album" ? "albums" : screen;
+  const home = screen === "archive" || screen === "folders" || screen === "folder" || screen === "map";
+  const tab = screen === "folder" ? "folders" : screen;
   return (
     <div className="app">
       <header className="topbar">
@@ -629,9 +582,9 @@ export function App() {
               <Images size={17} />
               {t("home.photos")}
             </button>
-            <button className={tab === "albums" ? "on" : ""} onClick={() => goHome("albums")}>
-              <Album size={17} />
-              {t("home.albums")}
+            <button className={tab === "folders" ? "on" : ""} onClick={() => goHome("folders")}>
+              <Folder size={17} />
+              {t("home.folders")}
             </button>
             <button className={tab === "map" ? "on" : ""} onClick={() => goHome("map")}>
               <MapIcon size={17} />
@@ -730,85 +683,61 @@ export function App() {
         {screen === "archive" &&
           gallery &&
           galleryCommon &&
-          (galleryItems ? (
+          (photos ? (
             <GridScreen
               session={gallery}
-              items={galleryItems}
+              items={photos}
               selected={chosenIds}
               setSelected={setChosenIds}
               view={galleryView}
               setView={setGalleryView}
               onCopy={ignore}
               scrolled={galleryScrolled}
-              gallery={{
-                ...galleryCommon,
-                bar: (
-                  <GalleryBar
-                    chosen={chosen}
-                    target={target}
-                    inAlbum={false}
-                    onCancel={endSelecting}
-                    onDone={() =>
-                      target
-                        ? addToAlbum(target.id, target.name, [...chosenIds], false)
-                        : setAlbumDialog({ kind: "add", ids: [...chosenIds], fromViewer: false })
-                    }
-                  />
-                ),
-              }}
+              gallery={{ ...galleryCommon, bar }}
             />
           ) : (
             <div className="center reading">
               <span className="spinner" />
             </div>
           ))}
-        {screen === "albums" && gallery && (
-          <AlbumsScreen
-            session={gallery}
-            list={albumList}
+        {screen === "folders" && gallery && (
+          <FoldersScreen
+            session={gallery.session}
+            folders={folderList}
             items={galleryItems ?? []}
-            onOpen={openAlbum}
-            onNew={() => setAlbumDialog({ kind: "name", album: null })}
+            archivePath={archive?.path ?? gallery.label}
+            onOpen={openFolderView}
           />
         )}
-        {screen === "album" && gallery && galleryCommon && galleryItems && album && (
+        {screen === "folder" && gallery && galleryCommon && galleryItems && folder && (
           <GridScreen
-            key={album.id}
+            key={folder.path}
             session={gallery}
             items={members}
             selected={chosenIds}
             setSelected={setChosenIds}
-            view={albumView}
-            setView={setAlbumView}
+            view={folderView}
+            setView={setFolderView}
             onCopy={ignore}
-            scrolled={albumScrolled}
+            scrolled={folderScrolled}
             gallery={{
               ...galleryCommon,
-              head: <AlbumHead album={album} members={members} onBack={() => goHome("albums")} />,
-              actions: (
-                <AlbumActions
-                  onRename={() => setAlbumDialog({ kind: "name", album })}
-                  onReveal={() => api.openAlbumFolder(gallery.session, album.id).catch((e) => showToast(errorText(e)))}
-                  onDelete={() => setAlbumDialog({ kind: "delete", album, count: members.length })}
+              head: (
+                <FolderHead
+                  folder={folder}
+                  members={members}
+                  onBack={() => goHome("folders")}
+                  onReveal={() => api.openArchiveFolder(folder.path).catch((e) => showToast(errorText(e)))}
                 />
               ),
-              empty: <AlbumEmpty album={album} onChoose={() => chooseFor(album.id)} />,
-              bar: (
-                <GalleryBar
-                  chosen={chosen}
-                  target={null}
-                  inAlbum
-                  onCancel={endSelecting}
-                  onDone={() => setAlbumDialog({ kind: "remove", album, ids: [...chosenIds] })}
-                />
-              ),
+              bar,
             }}
           />
         )}
-        {screen === "map" && gallery && galleryItems && (
+        {screen === "map" && gallery && photos && (
           <MapScreen
             session={gallery}
-            items={galleryItems}
+            items={photos}
             mapOn={settings?.map ?? null}
             onMapSetting={setMap}
             focus={mapFocus}
@@ -838,7 +767,7 @@ export function App() {
             setSelected={setSelected}
             view={view}
             setView={setView}
-            onCopy={setCopyIds}
+            onCopy={askCopy}
             scrolled={gridScrolled}
           />
         )}
@@ -892,66 +821,40 @@ export function App() {
           />
         )}
       </main>
-      {albumDialog?.kind === "add" && gallery && albumList && galleryItems && (
-        <AddToAlbumDialog
-          session={gallery}
-          list={albumList}
-          ids={albumDialog.ids}
-          items={galleryItems}
-          last={lastAlbum}
-          onClose={() => setAlbumDialog(null)}
-          onAdd={(id, name) => addToAlbum(id, name, albumDialog.ids, albumDialog.fromViewer)}
+      {moving && gallery && folderList && galleryItems && (
+        <MoveDialog
+          folders={folderList}
+          ids={moving.ids}
+          covers={{ session: gallery.session, items: galleryItems }}
+          onClose={() => setMoving(null)}
+          onMove={moveTo}
         />
       )}
-      {albumDialog?.kind === "name" && gallery && albumList && (
-        <NameDialog
-          session={gallery}
-          folder={albumList.folder}
-          album={albumDialog.album}
-          onClose={() => setAlbumDialog(null)}
-          onDone={(id) => {
-            const created = !albumDialog.album;
-            setAlbumDialog(null);
-            reloadAlbums().then(() => created && openAlbum(id));
-          }}
-        />
-      )}
-      {albumDialog?.kind === "delete" && (
-        <ConfirmDialog
-          title={t("deleteAlbum.title", { name: albumDialog.album.name })}
-          text={rich(
-            albumDialog.count === 0
-              ? "deleteAlbum.textEmpty"
-              : albumDialog.count === 1
-                ? "deleteAlbum.text.one"
-                : "deleteAlbum.text.other",
-            "path",
-            <code>{`Album\\${albumDialog.album.name}`}</code>,
-            { n: num(albumDialog.count) },
-          )}
-          confirm={t("deleteAlbum.confirm")}
-          danger
-          onClose={() => setAlbumDialog(null)}
-          onConfirm={() => deleteAlbum(albumDialog.album)}
-        />
-      )}
-      {albumDialog?.kind === "remove" && (
-        <ConfirmDialog
-          title={tn("removeAlbum.title", albumDialog.ids.length, { name: albumDialog.album.name })}
-          text={tn("removeAlbum.text", albumDialog.ids.length)}
-          confirm={t("album.removeSelected")}
-          onClose={() => setAlbumDialog(null)}
-          onConfirm={() => removeFromAlbum(albumDialog.album, albumDialog.ids)}
-        />
-      )}
-      {copyIds && settings && (
+      {copyRequest && settings && !copyRequest.toFolder && (
         <CopyDialog
-          ids={copyIds}
+          ids={copyRequest.ids}
           items={items}
           archive={archive}
           splitByDate={settings.splitByDate}
           onArchive={pickArchive}
-          onCancel={() => setCopyIds(null)}
+          onCancel={() => setCopyRequest(null)}
+          onCopy={startCopy}
+        />
+      )}
+      {copyRequest && settings && copyRequest.toFolder && (
+        <CopyToFolderDialog
+          ids={copyRequest.ids}
+          items={items}
+          archive={archive}
+          splitByDate={settings.splitByDate}
+          folders={folderList ?? []}
+          covers={gallery && galleryItems ? { session: gallery.session, items: galleryItems } : null}
+          onArchive={async () => {
+            const changed = await pickArchive();
+            if (changed) await reloadFolders();
+            return changed;
+          }}
+          onCancel={() => setCopyRequest(null)}
           onCopy={startCopy}
         />
       )}

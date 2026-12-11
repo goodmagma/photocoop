@@ -18,15 +18,11 @@ interface Props {
 
 export function SummaryScreen({ summary, run, onResume, onBack, onArchive, onFree }: Props) {
   const stopped = summary.stopped !== null;
-  const toArchive = run.dest.kind === "archive";
-  const split = run.dest.kind === "archive" && run.dest.splitByDate;
-  const safe = summary.copied + (toArchive ? summary.already : 0);
+  const toFolder = run.dest.folder !== null;
+  const split = !toFolder && run.dest.splitByDate;
+  const safe = summary.copied + summary.moved + summary.already;
   const path = <b>{summary.destination}</b>;
-  const title = stopped
-    ? t("summary.stopped")
-    : toArchive
-      ? t("summary.doneArchive", { items: itemsLabel(safe) })
-      : t("summary.doneFolder", { items: itemsLabel(summary.copied) });
+  const title = stopped ? t("summary.stopped") : t("summary.doneArchive", { items: itemsLabel(safe) });
 
   return (
     <div className="center">
@@ -51,10 +47,16 @@ export function SummaryScreen({ summary, run, onResume, onBack, onArchive, onFre
           <b>{num(summary.copied)}</b>
           <span>{t("summary.copied")}</span>
         </li>
+        {summary.moved > 0 && (
+          <li>
+            <b>{num(summary.moved)}</b>
+            <span>{t("summary.moved")}</span>
+          </li>
+        )}
         {summary.already > 0 && (
           <li>
             <b>{num(summary.already)}</b>
-            <span>{t(toArchive ? "summary.already" : "summary.alreadyFolder")}</span>
+            <span>{t(toFolder ? "summary.alreadyFolder" : "summary.already")}</span>
           </li>
         )}
         <li>
@@ -81,19 +83,19 @@ export function SummaryScreen({ summary, run, onResume, onBack, onArchive, onFre
             {t("summary.resume")}
           </button>
         )}
-        {toArchive && onArchive && (
+        {onArchive && (
           <button className={`big ${stopped ? "secondary" : ""}`} onClick={onArchive}>
             {t("summary.toArchive")}
           </button>
         )}
-        <button className={`big ${stopped || (toArchive && onArchive) ? "secondary" : ""}`} onClick={onBack}>
+        <button className={`big ${stopped || onArchive ? "secondary" : ""}`} onClick={onBack}>
           {t("summary.back")}
         </button>
         <button className="big secondary" onClick={() => api.openPath(summary.destination)}>
           {t("summary.open")}
         </button>
       </div>
-      {onFree && toArchive && !stopped && safe > 0 && (
+      {onFree && !stopped && safe > 0 && (
         <section className="card free">
           <Trash2 size={26} className="ic" />
           <div>

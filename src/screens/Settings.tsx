@@ -2,7 +2,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { api, errorText, type Settings } from "../api";
 import { t, type Key, type Lang } from "../i18n";
 import { applyTheme, type Theme } from "../theme";
-import { Dialog } from "./Albums";
+import { Dialog } from "../ui";
 
 /** The languages besides "auto", each named in its own language. Mirrors `LANGUAGES` in
  * src-tauri/src/lib.rs. */

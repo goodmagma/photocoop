@@ -14,7 +14,7 @@ import { thumbUrl, type Item, type SessionInfo } from "../api";
 import { bytes, dayTitle, eta, items as itemsLabel, monthTitle, wallClock } from "../format";
 import { num, t, tn, type Key } from "../i18n";
 import { rich, TriCheck } from "../ui";
-import type { ViewerAlbums } from "./Albums";
+import type { ViewerFolders } from "./Folders";
 import { Preview } from "./Preview";
 import { Viewer } from "./Viewer";
 
@@ -40,7 +40,8 @@ interface Props {
   setSelected: (update: (s: Set<number>) => Set<number>) => void;
   view: GridView;
   setView: (update: (v: GridView) => GridView) => void;
-  onCopy: (ids: number[]) => void;
+  /** Copies the files chosen: into the archive by date, or into a folder of the user. */
+  onCopy: (ids: number[], toFolder: boolean) => void;
   /** Where the grid was scrolled to, kept while the copy screens are shown. */
   scrolled: { current: number };
   /** For the archive gallery, where a click opens the viewer unless files are being chosen. */
@@ -55,20 +56,16 @@ export interface Gallery {
   mapOn: boolean;
   /** Shows the place of a file on the map. */
   onMap: (item: Item) => void;
-  /** Files are being chosen, for an album: a click selects instead of opening. */
+  /** Files are being chosen, to move them: a click selects instead of opening. */
   selecting: boolean;
   /** Starts choosing files. */
   onSelect: () => void;
   /** The bar at the bottom while files are chosen. */
   bar: ReactNode;
-  /** Replaces the grouping and the filters: the top of an album. */
+  /** Replaces the grouping and the filters: the top of a folder. */
   head?: ReactNode;
-  /** After the button that starts choosing: what can be done with an album. */
-  actions?: ReactNode;
-  /** Shown when there is nothing at all: an empty album. */
-  empty?: ReactNode;
-  /** The albums of the file shown in the viewer. */
-  albums?: ViewerAlbums;
+  /** The folder of the file shown in the viewer. */
+  folders?: ViewerFolders;
 }
 
 const GAP = 4;
@@ -244,7 +241,6 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
             {t("grid.select")}
           </button>
         )}
-        {gallery?.actions}
         {gallery && !gallery.head && (
           <span className="astats">
             {gallery.checking && (
@@ -269,9 +265,7 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           />
         </label>
       </div>
-      {items.length === 0 && gallery?.empty ? (
-        gallery.empty
-      ) : items.length === 0 && gallery ? (
+      {items.length === 0 && gallery ? (
         <div className="center reading">
           <div className="done-icon">
             <Images size={40} />
@@ -333,12 +327,12 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
             setPreview(null);
             gallery.onMap(item);
           }}
-          albums={
-            gallery.albums && {
-              ...gallery.albums,
-              onOpen: (id) => {
+          folders={
+            gallery.folders && {
+              ...gallery.folders,
+              onOpen: (path) => {
                 setPreview(null);
-                gallery.albums?.onOpen(id);
+                gallery.folders?.onOpen(path);
               },
             }
           }
@@ -719,7 +713,7 @@ function BottomBar(props: {
   selected: Set<number>;
   onClear: () => void;
   onSelect: (ids: number[]) => void;
-  onCopy: (ids: number[]) => void;
+  onCopy: (ids: number[], toFolder: boolean) => void;
 }) {
   const sum = (l: Item[]) => l.reduce((s, i) => s + i.size, 0);
   if (props.selected.size) {
@@ -737,7 +731,10 @@ function BottomBar(props: {
         <button className="ghost" onClick={props.onClear}>
           {t("grid.clearSelection")}
         </button>
-        <button onClick={() => props.onCopy(chosen.map((i) => i.id))}>{t("grid.copySelected")}</button>
+        <button className="secondary" onClick={() => props.onCopy(chosen.map((i) => i.id), true)}>
+          {t("grid.copyToFolder")}
+        </button>
+        <button onClick={() => props.onCopy(chosen.map((i) => i.id), false)}>{t("grid.copySelected")}</button>
       </div>
     );
   }
@@ -766,6 +763,9 @@ function BottomBar(props: {
       <span className="spacer" />
       <button className="ghost" onClick={() => props.onSelect(fresh.map((i) => i.id))}>
         {tn("grid.selectNew", fresh.length)}
+      </button>
+      <button className="secondary" disabled>
+        {t("grid.copyToFolder")}
       </button>
       <button disabled>{t("grid.copySelected")}</button>
     </div>
