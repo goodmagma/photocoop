@@ -60,7 +60,9 @@ export function FoldersScreen(props: {
               const members = folderItems(folder, items);
               const photos = members.filter((i) => i.kind === "photo");
               const pool = photos.length >= 3 ? photos : members;
-              const picks = [0, 1, 2].map((k) => pool[Math.floor((k * pool.length) / 3)]).filter(Boolean);
+              const picks = [...new Set([0, 1, 2].map((k) => Math.floor((k * pool.length) / 3)))]
+                .map((k) => pool[k])
+                .filter(Boolean);
               return (
                 <button key={folder.path} className="year folder-card" onClick={() => props.onOpen(folder.path)}>
                   <span className="mosaic">
