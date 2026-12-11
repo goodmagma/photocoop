@@ -165,7 +165,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .footnote span { display: flex; align-items: center; gap: 6px; }
 
 /* --- reading -------------------------------------------------------------------------------- */
-.reading { justify-content: center; gap: 14px; }
+/* From the top, not centred: a line that comes or goes below must not move the hen and the count. */
+.reading { padding-top: clamp(36px, 10vh, 120px); gap: 14px; }
 /* The hen of the logo, in its scenes (src/hen.tsx). */
 .hen { display: block; flex: none; height: auto; }
 .reading-hen { width: 240px; }
@@ -178,11 +179,12 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .spinner { width: 56px; height: 56px; border-radius: 50%; border: 5px solid var(--track); border-top-color: var(--accent); animation: spin 1s linear infinite; }
 .spinner.small { width: 22px; height: 22px; border-width: 3px; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.count { display: flex; flex-direction: column; align-items: center; font-size: 42px; font-weight: 700; line-height: 1.1; }
+.count { display: flex; flex-direction: column; align-items: center; font-size: 42px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .count small { font-size: 14px; font-weight: 400; color: var(--muted); }
 .places { list-style: none; padding: 0; margin: 6px 0; min-width: 340px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
 .places li { display: flex; justify-content: space-between; gap: 24px; padding: 10px 16px; border-top: 1px solid var(--border); }
 .places li:first-child { border-top: none; }
+.places .pc { font-variant-numeric: tabular-nums; }
 .places .pc.ok { color: var(--ok); font-weight: 600; }
 .note { color: var(--muted); max-width: 440px; text-align: center; margin: 0; }
 

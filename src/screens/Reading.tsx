@@ -33,6 +33,7 @@ interface Props {
 export function ReadingScreen({ session, listing, whatsapp, onCancel }: Props) {
   const phone = session.kind === "phone";
   const listed = listing.archiveChecked !== null;
+  const inFolder = !listed && listing.folderTotal > 0 && listing.folderDone < listing.folderTotal;
   // The phone shows where it looks even before anything is found there.
   const places = PLACES.filter(
     ([, i]) => listing.byOrigin[i] > 0 || (phone && (i < 2 || (i === 2 && whatsapp))),
@@ -73,8 +74,10 @@ export function ReadingScreen({ session, listing, whatsapp, onCancel }: Props) {
           })}
         </ul>
       )}
-      {!listed && listing.folderTotal > 0 && listing.folderDone < listing.folderTotal && (
-        <p className="note">
+      {!listed && (phone || inFolder) && (
+        // The line keeps its place while the phone goes from folder to folder, so that the
+        // screen does not jump each time it comes and goes.
+        <p className="note" style={{ visibility: inFolder ? "visible" : "hidden" }}>
           {t("reading.phoneList", { done: num(listing.folderDone), total: num(listing.folderTotal) })}
         </p>
       )}
