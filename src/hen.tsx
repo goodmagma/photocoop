@@ -1,8 +1,8 @@
 // The hen of the logo, in a few small scenes: while the phone is read, while files are copied,
 // when they are safe, when the archive is empty, when no phone is found, and on an error.
-// The scenes are SVG with SMIL animations, no library. When the computer asks for less motion,
-// the hens stand still.
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+// The scenes are SVG with SMIL animations, no library. They move even when the computer asks for
+// less motion, as the spinner they replace did: the user's choice.
+import { createContext, useContext, type ReactNode } from "react";
 
 const LINE = "#b45f06";
 const DARK = "#7a3f04";
@@ -12,22 +12,8 @@ const CREAM = "#fcefdc";
 const GRAIN = "#c9862a";
 const GROUND = "#e9c48f";
 
-/** False when the hens stand still. */
+/** False when the hen stands still: a paused copy. */
 const Moving = createContext(true);
-
-/** True when the computer asks for less motion (Windows: "Animation effects" off). */
-function useStill(): boolean {
-  const query = "(prefers-reduced-motion: reduce)";
-  const [still, setStill] = useState(() => window.matchMedia?.(query).matches ?? false);
-  useEffect(() => {
-    const list = window.matchMedia?.(query);
-    if (!list) return;
-    const change = () => setStill(list.matches);
-    list.addEventListener("change", change);
-    return () => list.removeEventListener("change", change);
-  }, []);
-  return still;
-}
 
 interface AnimProps {
   dur: string;
@@ -36,7 +22,7 @@ interface AnimProps {
   begin?: string;
 }
 
-/** A transform that repeats, unless the hens stand still. */
+/** A transform that repeats, unless the hen stands still. */
 function Turn(props: AnimProps & { type: "rotate" | "translate" | "scale" }) {
   if (!useContext(Moving)) return null;
   return (
@@ -52,7 +38,7 @@ function Turn(props: AnimProps & { type: "rotate" | "translate" | "scale" }) {
   );
 }
 
-/** An attribute that changes and repeats, unless the hens stand still. */
+/** An attribute that changes and repeats, unless the hen stands still. */
 function Change(props: AnimProps & { attr: string }) {
   if (!useContext(Moving)) return null;
   return (
@@ -69,9 +55,8 @@ function Change(props: AnimProps & { attr: string }) {
 
 /** The frame of a scene: decorative, the text next to it says the same. */
 function Scene(props: { viewBox: string; className: string; moving?: boolean; children: ReactNode }) {
-  const still = useStill();
   return (
-    <Moving.Provider value={!still && props.moving !== false}>
+    <Moving.Provider value={props.moving !== false}>
       <svg className={`hen ${props.className}`} viewBox={props.viewBox} aria-hidden="true">
         {props.children}
       </svg>
@@ -421,7 +406,7 @@ export function HenPuzzled() {
   );
 }
 
-/** The question mark over the puzzled hen: it comes and goes, or stays when the hens stand still. */
+/** The question mark over the puzzled hen: it comes and goes. */
 function Question(props: { dur: string }) {
   const moving = useContext(Moving);
   return (
