@@ -227,9 +227,10 @@ is an inline SVG with SMIL animations (`<animate>`, `<animateTransform>`), no li
 | No phone found | looks puzzled at an unplugged cable |
 | Reading or copying failed, copy with problems | shakes, ruffled, and loses a feather |
 
-When the system asks for less motion (`prefers-reduced-motion`, on Windows "Animation effects"
-off) the hens stand still. The screens that delete from the phone have no hen: deleting stays
-serious.
+The hens move even when the system asks for less motion (`prefers-reduced-motion`, on Windows
+"Animation effects" off), as the spinner they replace did: the user wants them lively. Only a
+paused copy stops the walking hen. The screens that delete from the phone have no hen: deleting
+stays serious.
 
 ## Sources
 

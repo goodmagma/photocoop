@@ -18,8 +18,8 @@ notes are in [`design.md`](design.md), section "The hen".
 - **No phone found**: the hen looks at an unplugged cable, with a question mark, above the
   steps to connect the phone.
 - **Errors** (reading or copying failed): the hen shakes, ruffled, and loses a feather.
-- **Less motion**: with `prefers-reduced-motion` (Windows: "Animation effects" off) the hens
-  stand still and the walker on the copy bar jumps without sliding.
+- **Always moving**: the hens move even when Windows "Animation effects" is off, as the old
+  spinner did. A first version stopped them then; the user preferred them always moving.
 - **Texts**: "Fatto! {items} al sicuro nel pollaio" and "Il nido è ancora vuoto", in all six
   languages.
 - The screens that delete from the phone have no hen.
@@ -42,7 +42,7 @@ notes are in [`design.md`](design.md), section "The hen".
 | Empty archive | sleeping hen on the nest, "Il nido è ancora vuoto" |
 | Tab "Cartelle" with no folders, dark | sleeping hen on the nest |
 | Source screen with no phone | puzzled hen above the steps |
-| Reduced motion emulated on and off | 6 animations in the nest scene, none with reduced motion |
+| Reduced motion emulated on and off | first version: 6 animations in the nest scene, none with reduced motion; now they always move |
 | Console | no errors |
 
 ## Not tested
@@ -54,6 +54,4 @@ notes are in [`design.md`](design.md), section "The hen".
 
 ## Known limits
 
-- On the computer used for the tests the Windows setting "Animation effects" is off, so the hens
-  stand still there. Turning it on (Settings, Accessibility, Visual effects) makes them move.
 - The new texts in German, Spanish, French and Portuguese were translated by AI.
