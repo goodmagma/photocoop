@@ -116,7 +116,7 @@ src/                frontend: React screens, typed i18n dictionaries (it, en, de
 - Thumbnails of files on disk are kept in `%LOCALAPPDATA%\PhotoCoop\thumbs`, 320 pixels on the
   longer side, named by the content hash for the archive (by path, size and time for a folder):
   the next runs do not make them again. Nothing limits the size of this folder yet (about
-  20 KB a photo); it can be deleted at any time.
+  20 KB a photo); it can be deleted at any time, also from "Impostazioni" (see below).
 - The viewer shows the whole photo (the window shows JPEG, PNG, GIF, WebP; a HEIC is turned
   into a large JPEG by Windows), zooms with double click and the wheel, and drags when zoomed.
   Videos play in the window through the `video:` scheme, which answers byte ranges; a video the
@@ -198,6 +198,11 @@ src/                frontend: React screens, typed i18n dictionaries (it, en, de
 - "Impostazioni" (the gear in the top bar): language, look (automatic, light, dark), the map
   and the automatic check for updates. All in `settings.json`: `language` (`auto` or a code),
   `theme` (`auto`, `light`, `dark`), `map`, `updates`.
+- "Cache delle immagini" in the same dialog shows the size of the thumbnails and the map tiles
+  in `%LOCALAPPDATA%\PhotoCoop` and empties them with "Svuota" (`Engine::clear_cache`): the
+  files on disk, and the thumbnails kept in memory. A file in use is left; the rest is made
+  again when it is needed. The photos, the index and the settings are elsewhere and are not
+  touched.
 - Languages: Italian is the reference dictionary (`src/locales/it.ts`); en, de, es, fr and pt
   are typed `Record<Key, string>`, so a missing text fails the build. `auto` takes the
   system's language when the app has it, else English (`language` in `src-tauri/src/lib.rs`).
