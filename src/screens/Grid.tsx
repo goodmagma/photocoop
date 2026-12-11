@@ -317,6 +317,7 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           items={items}
           selected={selected}
           onClear={() => setSelected(() => new Set())}
+          onSelect={(ids) => setSelected(() => new Set(ids))}
           onCopy={onCopy}
         />
       )}
@@ -717,6 +718,7 @@ function BottomBar(props: {
   items: Item[];
   selected: Set<number>;
   onClear: () => void;
+  onSelect: (ids: number[]) => void;
   onCopy: (ids: number[]) => void;
 }) {
   const sum = (l: Item[]) => l.reduce((s, i) => s + i.size, 0);
@@ -751,6 +753,7 @@ function BottomBar(props: {
       </div>
     );
   }
+  // Nothing is copied without a choice: the new ones are one click away, but still a click.
   const size = sum(fresh);
   return (
     <div className="bottombar">
@@ -761,7 +764,10 @@ function BottomBar(props: {
         <span className="bb-hint">{t("grid.hint")}</span>
       </div>
       <span className="spacer" />
-      <button onClick={() => props.onCopy(fresh.map((i) => i.id))}>{tn("grid.copyNew", fresh.length)}</button>
+      <button className="ghost" onClick={() => props.onSelect(fresh.map((i) => i.id))}>
+        {tn("grid.selectNew", fresh.length)}
+      </button>
+      <button disabled>{t("grid.copySelected")}</button>
     </div>
   );
 }

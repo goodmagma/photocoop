@@ -132,9 +132,9 @@ export const it = {
   "grid.clearSelection": "Annulla selezione",
   "grid.copySelected": "Copia nell'archivio",
   "grid.newCount": "{n} da copiare",
-  "grid.hint": "Clicca sulle foto per sceglierne solo alcune",
-  "grid.copyNew.one": "Copia quella nuova",
-  "grid.copyNew.other": "Copia le {n} nuove",
+  "grid.hint": "Scegli le foto da copiare: cliccale, o usa Seleziona accanto a un mese",
+  "grid.selectNew.one": "Seleziona quella nuova",
+  "grid.selectNew.other": "Seleziona le {n} nuove",
   "grid.allDone": "Tutto quello che vedi è già nell'archivio.",
   "grid.marksChanged": "Archivio cambiato: ho aggiornato i segni «già nell'archivio».",
 

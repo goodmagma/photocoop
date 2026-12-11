@@ -129,9 +129,9 @@ export const fr: Record<Key, string> = {
   "grid.clearSelection": "Annuler la sélection",
   "grid.copySelected": "Copier dans l'archive",
   "grid.newCount": "{n} à copier",
-  "grid.hint": "Cliquez sur les photos pour n'en choisir que quelques-unes",
-  "grid.copyNew.one": "Copier la nouvelle",
-  "grid.copyNew.other": "Copier les {n} nouvelles",
+  "grid.hint": "Choisissez les photos à copier : cliquez dessus, ou utilisez Sélectionner à côté d'un mois",
+  "grid.selectNew.one": "Sélectionner la nouvelle",
+  "grid.selectNew.other": "Sélectionner les {n} nouvelles",
   "grid.allDone": "Tout ce que vous voyez est déjà dans l'archive.",
   "grid.marksChanged": "Archive modifiée : j'ai mis à jour les repères « déjà dans l'archive ».",
 

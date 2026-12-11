@@ -129,9 +129,9 @@ export const de: Record<Key, string> = {
   "grid.clearSelection": "Auswahl aufheben",
   "grid.copySelected": "Ins Archiv kopieren",
   "grid.newCount": "{n} zu kopieren",
-  "grid.hint": "Klicke auf Fotos, um nur einige auszuwählen",
-  "grid.copyNew.one": "Das neue kopieren",
-  "grid.copyNew.other": "Die {n} neuen kopieren",
+  "grid.hint": "Wähle die Fotos zum Kopieren: klicke sie an oder nutze Auswählen neben einem Monat",
+  "grid.selectNew.one": "Das neue auswählen",
+  "grid.selectNew.other": "Die {n} neuen auswählen",
   "grid.allDone": "Alles, was du siehst, ist schon im Archiv.",
   "grid.marksChanged": "Archiv geändert: Ich habe die Markierungen „schon im Archiv“ aktualisiert.",
 
