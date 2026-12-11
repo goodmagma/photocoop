@@ -9,6 +9,7 @@ import {
   Info,
   Map as MapIcon,
   Plus,
+  Settings as Gear,
   Smartphone,
 } from "lucide-react";
 import {
@@ -42,6 +43,7 @@ import { SummaryScreen } from "./screens/Summary";
 import { MapScreen } from "./screens/MapView";
 import { FreeScreen, NEW_RUN, type FreeRun } from "./screens/Free";
 import { AboutDialog } from "./screens/About";
+import { SettingsDialog } from "./screens/Settings";
 import {
   AddToAlbumDialog,
   AlbumActions,
@@ -145,6 +147,7 @@ export function App() {
   // Updates (src-tauri/src/updater.rs): a newer version found, and the About dialog.
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [about, setAbout] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /** A copy or a deletion is running: installing an update would restart in the middle. */
   const busy = screen === "copy" || deleting;
 
@@ -688,10 +691,30 @@ export function App() {
             {t("update.install")}
           </button>
         )}
+        <button
+          className="ghost icon"
+          title={t("settings.open")}
+          aria-label={t("settings.open")}
+          disabled={!settings}
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Gear size={18} />
+        </button>
         <button className="ghost icon" title={t("about.open")} aria-label={t("about.open")} onClick={() => setAbout(true)}>
           <Info size={18} />
         </button>
       </header>
+      {settingsOpen && settings && (
+        <SettingsDialog
+          settings={settings}
+          onSettings={setSettings}
+          onMap={setMap}
+          onUpdates={setUpdates}
+          busy={busy}
+          notify={showToast}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {about && (
         <AboutDialog
           updates={settings?.updates ?? true}

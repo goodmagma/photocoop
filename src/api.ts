@@ -40,6 +40,8 @@ export interface Settings {
   mapTiles: string | null;
   /** Whether to look for a new version on GitHub at start and every few hours. */
   updates: boolean;
+  /** `auto` (the system's), `light` or `dark`. */
+  theme: string;
 }
 
 /** Mirrors `AboutInfo` in src-tauri/src/about.rs. */
@@ -274,6 +276,9 @@ export const api = {
   places: (session: number) => invoke<Place[]>("places", { session }),
   setMap: (on: boolean) => invoke<Settings>("set_map", { on }),
   setUpdates: (on: boolean) => invoke<Settings>("set_updates", { on }),
+  /** `auto` or a language code; the page must reload to show it. */
+  setLanguage: (language: string) => invoke<Settings>("set_language", { language }),
+  setTheme: (theme: string) => invoke<Settings>("set_theme", { theme }),
   aboutInfo: () => invoke<AboutInfo>("about_info"),
   openRepository: () => invoke<void>("open_repository"),
   openLicenses: () => invoke<void>("open_licenses"),

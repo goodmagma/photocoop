@@ -1,6 +1,7 @@
 /**
  * Italian: the reference dictionary, every other locale has the same keys. Keys ending in
- * `.one` / `.other` are plural forms, picked by `tn` in i18n.ts.
+ * `.one` / `.other` are plural forms, picked by `tn` in i18n.ts with the plural rules of each
+ * language.
  */
 export const it = {
   // common
@@ -423,6 +424,19 @@ export const it = {
   "update.checking": "Verifica in corso…",
   "update.upToDate": "Hai già l'ultima versione.",
   "update.unreachable": "Non riesco a verificare gli aggiornamenti: GitHub non risponde.",
+  // settings
+  "settings.open": "Impostazioni",
+  "settings.title": "Impostazioni",
+  "settings.language": "Lingua",
+  "settings.languageAuto": "Automatica (quella del computer)",
+  "settings.languageBusy": "Puoi cambiare lingua quando la copia o la cancellazione è finita.",
+  "settings.theme": "Aspetto",
+  "settings.themeAuto": "Automatico",
+  "settings.themeLight": "Chiaro",
+  "settings.themeDark": "Scuro",
+  "settings.themeHint": "Automatico segue il tema chiaro o scuro del computer.",
+  "settings.map": "Mostra la mappa",
+  "settings.mapHint": "Scarica la cartina da OpenStreetMap, solo per le zone che guardi. Le foto e i loro luoghi non escono da questo computer.",
 };
 
 export type Key = keyof typeof it;

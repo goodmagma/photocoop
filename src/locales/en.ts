@@ -410,4 +410,17 @@ export const en: Record<Key, string> = {
   "update.checking": "Checking…",
   "update.upToDate": "You have the latest version.",
   "update.unreachable": "Cannot check for updates: GitHub does not answer.",
+  // settings
+  "settings.open": "Settings",
+  "settings.title": "Settings",
+  "settings.language": "Language",
+  "settings.languageAuto": "Automatic (the computer's)",
+  "settings.languageBusy": "You can change the language once the copy or the deletion is over.",
+  "settings.theme": "Appearance",
+  "settings.themeAuto": "Automatic",
+  "settings.themeLight": "Light",
+  "settings.themeDark": "Dark",
+  "settings.themeHint": "Automatic follows the light or dark theme of the computer.",
+  "settings.map": "Show the map",
+  "settings.mapHint": "Downloads the map from OpenStreetMap, only for the areas you look at. The photos and their places do not leave this computer.",
 };
