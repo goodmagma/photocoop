@@ -33,13 +33,12 @@ round her neck.
 
 The screenshots show a made-up archive: painted landscapes with places in Tuscany.
 
-> **Status: early development.** Nothing here is ready for everyday use yet. The Windows app
-> can copy photos from a phone or a folder into the archive (milestone M2), shows the archive
-> as a gallery, with a viewer and a map of the photos (milestone M3), frees space on the phone
-> by deleting photos already safe in the archive (milestone M4), and puts photos into folders
-> you name. It is also built for Linux and macOS, which for now import from folders only, and
-> it updates itself from GitHub Releases (milestone M5). It speaks Italian, English, German, Spanish, French and
-> Portuguese, and has a light and a dark theme. Phones on Linux and macOS come next.
+> **Status: first release, 0.1.0.** On Windows PhotoCoop copies photos from an Android phone
+> or a folder into the archive, shows them as a gallery, with a viewer, a map and folders you
+> name, and frees space on the phone by deleting photos already safe in the archive. On Linux
+> and macOS it imports from folders only, for now. It speaks Italian, English, German, Spanish,
+> French and Portuguese, has a light and a dark theme, and updates itself from GitHub Releases.
+> Phones on Linux and macOS come next.
 
 ## Privacy and data safety
 
@@ -97,7 +96,7 @@ src/                its screens (React, TypeScript), texts in six languages
 - The index and the settings: `%APPDATA%\PhotoCoop` on Windows.
 - The lists of what was deleted from the phone: `%APPDATA%\PhotoCoop\logs`, as text files.
 - Thumbnails and map tiles: `%LOCALAPPDATA%\PhotoCoop` on Windows. They can be deleted at any
-  time; PhotoCoop makes them again.
+  time, also with "Svuota" in "Impostazioni"; PhotoCoop makes them again.
 
 ## Download
 
