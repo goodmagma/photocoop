@@ -1,5 +1,6 @@
 import type { SessionInfo, UiError } from "../api";
 import { num, t, type Key } from "../i18n";
+import { HenReading, HenRuffled } from "../hen";
 import { ErrorBox } from "../ui";
 
 /** What the listing told so far. */
@@ -40,6 +41,7 @@ export function ReadingScreen({ session, listing, whatsapp, onCancel }: Props) {
   if (listing.error) {
     return (
       <div className="center reading">
+        <HenRuffled />
         <ErrorBox error={listing.error} title={t("reading.failed")} />
         <button className="secondary" onClick={onCancel}>
           {t("common.back")}
@@ -50,7 +52,7 @@ export function ReadingScreen({ session, listing, whatsapp, onCancel }: Props) {
 
   return (
     <div className="center reading">
-      <div className="spinner" />
+      <HenReading />
       <h1>{phone ? t("reading.phone") : t("reading.folder")}</h1>
       <div className="count">
         <span>{num(listing.found)}</span>

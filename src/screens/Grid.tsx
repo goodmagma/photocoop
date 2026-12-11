@@ -9,9 +9,10 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { Check, Expand, Film, Image as ImageIcon, Images, LayoutGrid, MapPin, MessageCircle, Play, Plus } from "lucide-react";
+import { Check, Expand, Film, Image as ImageIcon, LayoutGrid, MapPin, MessageCircle, Play, Plus } from "lucide-react";
 import { thumbUrl, type Item, type SessionInfo } from "../api";
 import { bytes, dayTitle, eta, items as itemsLabel, monthTitle, wallClock } from "../format";
+import { HenNest } from "../hen";
 import { num, t, tn, type Key } from "../i18n";
 import { rich, TriCheck } from "../ui";
 import type { ViewerFolders } from "./Folders";
@@ -267,9 +268,7 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
       </div>
       {items.length === 0 && gallery ? (
         <div className="center reading">
-          <div className="done-icon">
-            <Images size={40} />
-          </div>
+          <HenNest />
           <h1>{t("gallery.emptyTitle")}</h1>
           <p className="lead">{rich("gallery.emptyLead", "path", <b>{gallery.path}</b>)}</p>
           <button className="big" onClick={gallery.onAdd}>

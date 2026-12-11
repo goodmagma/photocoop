@@ -2,6 +2,7 @@ import { Folder, ShieldCheck, TriangleAlert } from "lucide-react";
 import type { DestRequest, Item, SessionInfo, UiError } from "../api";
 import { bytes, eta, items as itemsLabel, wallClock } from "../format";
 import { num, t } from "../i18n";
+import { HenCopying, HenRuffled } from "../hen";
 import { ErrorBox } from "../ui";
 import { Thumb } from "./Grid";
 
@@ -41,6 +42,7 @@ export function CopyScreen({ session, items, run, onStop, onBack }: Props) {
     return (
       <div className="center">
         <div className="copy-card">
+          <HenRuffled />
           <ErrorBox error={run.error} title={t("copying.failed")} />
           <div className="actions-row">
             <button onClick={onBack}>{t("summary.back")}</button>
@@ -60,9 +62,7 @@ export function CopyScreen({ session, items, run, onStop, onBack }: Props) {
     <div className="center">
       <div className="copy-card">
         <h1>{paused ? t("copying.paused") : t("copying.title", { items: itemsLabel(run.files) })}</h1>
-        <div className="bar">
-          <div className={paused ? "paused" : ""} style={{ width: `${share}%` }} />
-        </div>
+        <HenCopying share={share / 100} paused={paused} />
         <div className="cp-row">
           <span>
             {t("copying.count", {

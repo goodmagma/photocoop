@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FolderOpen, HardDrive, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
 import { api, type ArchiveStatus, type PhoneState, type UiError } from "../api";
 import { bytes } from "../format";
+import { HenPuzzled } from "../hen";
 import { t } from "../i18n";
 import { ErrorBox, rich } from "../ui";
 
@@ -73,12 +74,15 @@ export function SourceScreen(props: Props) {
             </>
           ) : (
             phone && (
-              <ol className="steps">
-                <li>{t("source.step1")}</li>
-                <li>{t("source.step2")}</li>
-                <li>{t("source.step3")}</li>
-                <li>{t("source.step4")}</li>
-              </ol>
+              <>
+                <HenPuzzled />
+                <ol className="steps">
+                  <li>{t("source.step1")}</li>
+                  <li>{t("source.step2")}</li>
+                  <li>{t("source.step3")}</li>
+                  <li>{t("source.step4")}</li>
+                </ol>
+              </>
             )
           )}
           {error?.card === "phone" && <ErrorBox error={error.error} />}

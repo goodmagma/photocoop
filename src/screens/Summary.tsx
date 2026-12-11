@@ -1,6 +1,7 @@
-import { Check, Pause, Trash2 } from "lucide-react";
+import { Pause, Trash2 } from "lucide-react";
 import { api, errorText, type CopySummary } from "../api";
 import { items as itemsLabel } from "../format";
+import { HenHappy, HenRuffled } from "../hen";
 import { num, t, type Key } from "../i18n";
 import { rich } from "../ui";
 import type { CopyRun } from "./Copying";
@@ -26,9 +27,15 @@ export function SummaryScreen({ summary, run, onResume, onBack, onArchive, onFre
 
   return (
     <div className="center">
-      <div className={`done-icon ${stopped || summary.failed.length ? "warn" : ""}`}>
-        {stopped ? <Pause size={40} /> : <Check size={40} />}
-      </div>
+      {stopped ? (
+        <div className="done-icon warn">
+          <Pause size={40} />
+        </div>
+      ) : summary.failed.length > 0 ? (
+        <HenRuffled />
+      ) : (
+        <HenHappy />
+      )}
       <h1>{title}</h1>
       <p className="lead">
         {stopped ? (

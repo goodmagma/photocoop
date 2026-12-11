@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, Folder, FolderInput, FolderOpen, FolderPlus } from "lucide-react";
 import { type FolderInfo, type Item, type UiError, errorText } from "../api";
 import { bytes, items as itemsLabel, monthRange, wallClock } from "../format";
+import { HenNest } from "../hen";
 import { t, tn } from "../i18n";
 import { Dialog, rich } from "../ui";
 import { Thumb } from "./Grid";
@@ -86,9 +87,7 @@ export function FoldersScreen(props: {
           </div>
         ) : (
           <div className="empty-state">
-            <div className="done-icon soft">
-              <Folder size={40} />
-            </div>
+            <HenNest />
             <h1>{t("folders.emptyTitle")}</h1>
             <p className="lead">{t("folders.emptyLead")}</p>
           </div>
