@@ -1,0 +1,97 @@
+# Builds PhotoCoop for Windows, Linux and macOS, as Screencup does.
+# - A version tag (`git tag -a --cleanup=verbatim v0.1.0 -F docs/release-notes/v0.1.0.md && git push origin v0.1.0`) builds all three and publishes
+#   them as a GitHub Release, with the signed updater files and latest.json.
+# - From the Actions tab ("Run workflow") it builds by hand: with a tag it releases that tag,
+#   without one it only keeps the bundles as workflow artifacts, to test a build.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and release (e.g. v0.1.0); empty builds only"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis
+          - os: ubuntu-24.04
+            bundles: deb,appimage
+          - os: macos-latest
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    env:
+      # Empty unless a tag is being released: tauri-action then only builds.
+      TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev patchelf
+
+      - run: npm ci
+
+      # Release text: docs/release-notes/<tag>.md (what changed), then the install notes.
+      - name: Release notes
+        if: env.TAG != ''
+        shell: bash
+        run: |
+          notes="docs/release-notes/$TAG.md"
+          {
+            echo "RELEASE_BODY<<__NOTES__"
+            if [ -f "$notes" ]; then cat "$notes"; echo; else echo "::warning::$notes not found" >&2; fi
+            cat <<'NOTES'
+          ## Install
+
+          **Windows**: download `PhotoCoop_*_x64-setup.exe` and run it. No administrator rights needed. SmartScreen may warn that the app is not recognised, because the installer is not signed yet: choose "More info", then "Run anyway".
+
+          **Linux**: the `.AppImage` runs on most distributions (`chmod +x`, then start it); the `.deb` is for Debian and Ubuntu. Phones are not supported on Linux yet: import from a folder.
+
+          **macOS** (Apple silicon): open the `.dmg` and drag PhotoCoop to Applications. The app is not notarised yet: the first time macOS refuses to open it; then choose "Open Anyway" in System Settings, Privacy & Security. Phones are not supported on macOS yet: import from a folder.
+          NOTES
+            echo "__NOTES__"
+          } >> "$GITHUB_ENV"
+
+      # beforeBuildCommand builds the window and collects the licences.
+      # The updater files are signed with the key pair made by `tauri signer generate`: the
+      # public key is in tauri.conf.json, the private one is a repository secret.
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: --bundles ${{ matrix.bundles }}
+          tagName: ${{ env.TAG }}
+          releaseName: PhotoCoop ${{ env.TAG }}
+          releaseBody: ${{ env.RELEASE_BODY }}
+          releaseDraft: false
+          # Not a pre-release: the updater follows releases/latest, which skips pre-releases.
+          prerelease: false
+          uploadUpdaterJson: true
+          # Builds without a release keep their bundles as workflow artifacts.
+          uploadWorkflowArtifacts: ${{ env.TAG == '' }}
