@@ -167,7 +167,7 @@ export const it = {
   "preview.select": "Seleziona",
   "preview.unselect": "Togli dalla selezione",
   "preview.noImage": "Anteprima non disponibile",
-  "preview.video": "I video non si possono guardare qui: una volta copiati si aprono dalla cartella.",
+  "preview.video": "Il video si può guardare dopo averlo copiato.",
   "preview.loading": "Carico…",
 
   // copy dialog

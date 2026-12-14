@@ -14,7 +14,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** A photo in large, with what is known about it. */
+/** A photo, or the first frame of a video, in large, with what is known about it. */
 export function Preview({ session, list, index, setIndex, selected, onToggle, onClose }: Props) {
   const item = list[index];
   const [details, setDetails] = useState<Details | null>(null);
@@ -51,7 +51,9 @@ export function Preview({ session, list, index, setIndex, selected, onToggle, on
         ? item.sent
           ? "preview.sentOn"
           : "preview.received"
-        : "preview.taken";
+        : item.kind === "video"
+          ? "viewer.recorded"
+          : "preview.taken";
   const origin: Key =
     item.origin === "camera"
       ? "preview.originCamera"
@@ -153,9 +155,13 @@ export function Preview({ session, list, index, setIndex, selected, onToggle, on
   );
 }
 
-/** The whole photo when the window can show it, else its thumbnail, else a sign. */
+/**
+ * The whole photo when the window can show it, else its thumbnail, else a sign. Of a video, the
+ * first frame: it can be watched once copied.
+ */
 function Picture({ session, item }: { session: number; item: Item }) {
-  const sources = item.kind === "photo" ? [previewUrl(session, item.id), thumbUrl(session, item.id)] : [];
+  const sources = [previewUrl(session, item.id), thumbUrl(session, item.id)];
+  const video = item.kind === "video";
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const src = sources[attempt];
@@ -174,11 +180,17 @@ function Picture({ session, item }: { session: number; item: Item }) {
               setAttempt((a) => a + 1);
             }}
           />
+          {video && loaded && !item.archived && (
+            <span className="ov-cap">
+              <Film size={16} />
+              {t("preview.video")}
+            </span>
+          )}
         </>
       ) : (
         <div className="ov-msg">
-          {item.kind === "video" ? <Film size={56} /> : <ImageOff size={56} />}
-          <span>{item.kind === "video" ? t("preview.video") : t("preview.noImage")}</span>
+          {video ? <Film size={56} /> : <ImageOff size={56} />}
+          <span>{t(video && !item.archived ? "preview.video" : "preview.noImage")}</span>
         </div>
       )}
     </div>

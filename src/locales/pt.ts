@@ -164,7 +164,7 @@ export const pt: Record<Key, string> = {
   "preview.select": "Selecionar",
   "preview.unselect": "Tirar da seleção",
   "preview.noImage": "Pré-visualização indisponível",
-  "preview.video": "Os vídeos não podem ser vistos aqui: depois de copiados, abra-os pela pasta.",
+  "preview.video": "O vídeo pode ser visto depois de copiado.",
   "preview.loading": "Carregando…",
 
   // copy dialog

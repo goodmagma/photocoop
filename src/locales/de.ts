@@ -164,7 +164,7 @@ export const de: Record<Key, string> = {
   "preview.select": "Auswählen",
   "preview.unselect": "Aus der Auswahl nehmen",
   "preview.noImage": "Keine Vorschau verfügbar",
-  "preview.video": "Videos kann man hier nicht ansehen: Nach dem Kopieren öffnest du sie im Ordner.",
+  "preview.video": "Das Video kannst du nach dem Kopieren ansehen.",
   "preview.loading": "Lädt…",
 
   // copy dialog

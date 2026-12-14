@@ -156,7 +156,7 @@ export const es: Record<Key, string> = {
   "preview.select": "Seleccionar",
   "preview.unselect": "Quitar de la selección",
   "preview.noImage": "Vista previa no disponible",
-  "preview.video": "Los vídeos no se pueden ver aquí: una vez copiados, se abren desde la carpeta.",
+  "preview.video": "El vídeo se puede ver una vez copiado.",
   "preview.loading": "Cargando…",
 
   "dest.title": "¿Dónde copio {items}?",
