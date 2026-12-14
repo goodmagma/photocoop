@@ -26,7 +26,7 @@ const errorKeys: Record<string, true> = Object.fromEntries(
     "phoneGone", "phoneLocked", "timeout", "busy", "notFound", "io", "index", "noPhone", "noArchive",
     "archiveMissing", "driveRoot", "insideSource", "notEnoughSpace", "noSession", "copyRunning",
     "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "folderEmpty", "folderTooLong",
-    "folderCharacter", "folderDot", "folderReserved", "folderYear", "other",
+    "folderCharacter", "folderDot", "folderReserved", "folderYear", "noPlaces", "other",
   ].map((c) => [`error.${c}`, true]),
 );
 
@@ -81,11 +81,29 @@ export interface SessionInfo {
   checking: boolean;
 }
 
-/** A file of the archive with a place. */
+/** Mirrors `Town` in crates/photocoop-session/src/places.rs. */
+export interface Town {
+  name: string;
+  /** The province of an Italian town, two letters. */
+  province: string | null;
+  /** ISO 3166 code, two letters. */
+  country: string;
+}
+
+/** A file that has a place. */
 export interface Place {
   id: number;
   lat: number;
   lon: number;
+  /** Null far from any town. */
+  town: Town | null;
+}
+
+/** The places of a source or of the archive, as far as they are known. */
+export interface PlacesInfo {
+  places: Place[];
+  /** Files whose place is not known yet. Those in neither list have none. */
+  unread: number[];
 }
 
 export type Origin = "camera" | "whatsapp" | "screenshot" | "other";
@@ -134,6 +152,7 @@ export interface Details {
   height: number | null;
   latitude: number | null;
   longitude: number | null;
+  town: Town | null;
   durationMs: number | null;
 }
 
@@ -233,6 +252,8 @@ export type EngineEvent =
   | { type: "listingDone"; session: number; count: number; warning: UiError | null }
   | { type: "listingFailed"; session: number; error: UiError }
   | { type: "itemsChanged"; session: number }
+  | { type: "placesProgress"; session: number; done: number; total: number }
+  | { type: "placesDone"; session: number; error: UiError | null }
   | { type: "archiveChecking"; session: number; checked: number }
   | { type: "archiveChecked"; session: number; changed: boolean; warning: UiError | null }
   | { type: "copyFile"; index: number; total: number; id: number | null; name: string }
@@ -265,13 +286,15 @@ export const api = {
   closeSession: () => invoke<void>("close_session"),
   openArchive: () => invoke<SessionInfo>("open_archive"),
   items: (session: number) => invoke<Item[]>("items", { session }),
-  places: (session: number) => invoke<Place[]>("places", { session }),
+  places: (session: number) => invoke<PlacesInfo>("places", { session }),
+  /** Reads where the files of a phone or a folder were taken; events tell how it goes. */
+  readPlaces: (session: number) => invoke<void>("read_places", { session }),
   setMap: (on: boolean) => invoke<Settings>("set_map", { on }),
   setUpdates: (on: boolean) => invoke<Settings>("set_updates", { on }),
   /** `auto` or a language code; the page must reload to show it. */
   setLanguage: (language: string) => invoke<Settings>("set_language", { language }),
   setTheme: (theme: string) => invoke<Settings>("set_theme", { theme }),
-  /** The bytes of the cache: thumbnails and map tiles. */
+  /** The bytes of the cache: thumbnails, places and map tiles. */
   cacheSize: () => invoke<number>("cache_size"),
   /** Empties the cache; answers the bytes freed. */
   clearCache: () => invoke<number>("clear_cache"),

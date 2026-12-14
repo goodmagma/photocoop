@@ -1,22 +1,16 @@
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
-import { Check, Expand, Film, Image as ImageIcon, LayoutGrid, MapPin, MessageCircle, Play, Plus } from "lucide-react";
-import { thumbUrl, type Item, type SessionInfo } from "../api";
-import { bytes, dayTitle, eta, items as itemsLabel, monthTitle, wallClock } from "../format";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Check, LayoutGrid, MapPin, Plus } from "lucide-react";
+import { errorText, type Item, type SessionInfo } from "../api";
+import { bytes, dayRange, eta, items as itemsLabel, placeName } from "../format";
+import { byPlace, groupsOf, type Arranged, type Block, type Group } from "../groups";
 import { HenNest } from "../hen";
 import { num, t, tn, type Key } from "../i18n";
+import { usePlaces, type Places } from "../places";
 import { rich, TriCheck } from "../ui";
 import type { ViewerFolders } from "./Folders";
+import { MapPane } from "./MapView";
 import { Preview } from "./Preview";
+import { Thumb, Tile } from "./Tile";
 import { Viewer } from "./Viewer";
 
 export type Filter = "all" | "camera" | "video" | "screenshot" | "whatsapp";
@@ -24,7 +18,7 @@ export type Filter = "all" | "camera" | "video" | "screenshot" | "whatsapp";
 export type PlaceFilter = "any" | "with" | "without";
 
 export interface GridView {
-  view: "years" | "months" | "days";
+  view: "years" | "months" | "days" | "places" | "map";
   filter: Filter;
   place: PlaceFilter;
   onlyNew: boolean;
@@ -32,6 +26,8 @@ export interface GridView {
   zoom: number;
   /** A year to show at the top once the months are laid out. */
   scrollTo: string | null;
+  /** Files to show on the map once it is open. */
+  focus: number[] | null;
 }
 
 interface Props {
@@ -45,6 +41,9 @@ interface Props {
   onCopy: (ids: number[], toFolder: boolean) => void;
   /** Where the grid was scrolled to, kept while the copy screens are shown. */
   scrolled: { current: number };
+  /** Whether the map may be downloaded; null until the user is asked. */
+  mapOn: boolean | null;
+  onMapSetting: (on: boolean) => void;
   /** For the archive gallery, where a click opens the viewer unless files are being chosen. */
   gallery?: Gallery;
 }
@@ -54,9 +53,8 @@ export interface Gallery {
   checking: boolean;
   path: string;
   onAdd: () => void;
-  mapOn: boolean;
-  /** Shows the place of a file on the map. */
-  onMap: (item: Item) => void;
+  /** Shows the place of a file on the map of the archive; without it, the map is in this view. */
+  onMap?: (item: Item) => void;
   /** Files are being chosen, to move them: a click selects instead of opening. */
   selecting: boolean;
   /** Starts choosing files. */
@@ -72,6 +70,8 @@ export interface Gallery {
 const GAP = 4;
 const PAD = 18;
 const HEADER = 52;
+/** The title of a place, inside a month. */
+const PLACE_HEADER = 44;
 const GROUP_SPACE = 8;
 /** Room for the bar at the bottom; the gallery has none. */
 const BOTTOM = 110;
@@ -81,16 +81,9 @@ const OVERSCAN = 900;
 /** Rough copy speeds, verification included, for the time estimate. */
 const SPEED = { phone: 30e6, folder: 100e6, archive: 100e6 };
 
-interface Group {
-  key: string;
-  year: string;
-  title: string;
-  from: number;
-  to: number;
-}
-
 type Row =
   | { kind: "head"; top: number; group: number }
+  | { kind: "place"; top: number; group: number; block: number }
   | { kind: "tiles"; top: number; group: number; from: number; to: number };
 
 const matches = (item: Item, filter: Filter) => {
@@ -108,34 +101,12 @@ const matches = (item: Item, filter: Filter) => {
   }
 };
 
-function groupsOf(list: Item[], view: GridView["view"]): Group[] {
-  const groups: Group[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const taken = list[i].taken;
-    const d = taken === null ? null : wallClock(taken);
-    const year = d ? String(d.getUTCFullYear()) : "";
-    const key = !d
-      ? "none"
-      : view === "days"
-        ? d.toISOString().slice(0, 10)
-        : view === "months"
-          ? d.toISOString().slice(0, 7)
-          : year;
-    const last = groups[groups.length - 1];
-    if (last && last.key === key) {
-      last.to = i + 1;
-    } else {
-      const title = !d ? t("grid.noDate") : view === "days" ? dayTitle(d) : view === "months" ? monthTitle(d) : year;
-      groups.push({ key, year, title, from: i, to: i + 1 });
-    }
-  }
-  return groups;
-}
-
-export function GridScreen({ session, items, selected, setSelected, view, setView, onCopy, scrolled, gallery }: Props) {
+export function GridScreen(props: Props) {
+  const { session, items, selected, setSelected, view, setView, onCopy, scrolled, mapOn, gallery } = props;
   const onlyNew = view.onlyNew && !gallery;
-  const place = gallery ? view.place : "any";
-  const list = useMemo(
+  const map = view.view === "map";
+  const place = gallery && !map ? view.place : "any";
+  const sorted = useMemo(
     () =>
       items.filter(
         (i) =>
@@ -143,7 +114,30 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
       ),
     [items, view.filter, onlyNew, place],
   );
-  const [preview, setPreview] = useState<number | null>(null);
+  const places = usePlaces(session, items, map || view.view === "places");
+  const { known, unread } = places;
+  const arranged = useMemo((): Arranged => {
+    if (view.view === "places" && known) return byPlace(sorted, known, unread);
+    const groups = view.view === "months" || view.view === "days" ? groupsOf(sorted, view.view) : [];
+    return { list: sorted, groups, blocks: [] };
+  }, [sorted, view.view, known, unread]);
+  const { list } = arranged;
+
+  // The file shown large, among the files of the grid or some of the map. The order may change
+  // meanwhile, and the file may leave the list: then the one that took its place is shown.
+  const [preview, setPreview] = useState<{ id: number; among: number[] | null } | null>(null);
+  const previewAt = useRef(0);
+  const previewList = useMemo(() => {
+    if (!preview?.among) return list;
+    const byId = new Map(items.map((i) => [i.id, i]));
+    return preview.among.map((id) => byId.get(id)).filter((i) => i !== undefined);
+  }, [preview?.among, list, items]);
+  let previewIndex = preview ? previewList.findIndex((i) => i.id === preview.id) : -1;
+  if (preview && previewIndex < 0) previewIndex = Math.min(previewAt.current, previewList.length - 1);
+  previewAt.current = previewIndex;
+  const setPreviewIndex = (i: number) => setPreview((p) => p && { ...p, id: previewList[i].id });
+  const closePreview = () => setPreview(null);
+
   const listRef = useRef(list);
   listRef.current = list;
   const lastClicked = useRef<number | null>(null);
@@ -151,39 +145,47 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
   // In the gallery a click opens the file, unless files are being chosen.
   const opens = !!gallery && !gallery.selecting;
   const picking = !gallery || gallery.selecting;
-  const onTile = useCallback(
-    (idx: number, shift: boolean) => {
-      if (opens) {
-        setPreview(idx);
-        return;
-      }
-      const list = listRef.current;
-      const from = lastClicked.current;
+  /** Chooses a file of `list`, or with Shift those from the last one clicked. */
+  const choose = useCallback(
+    (list: Item[], idx: number, shift: boolean) => {
+      const { id } = list[idx];
+      const from = shift ? list.findIndex((i) => i.id === lastClicked.current) : -1;
       setSelected((sel) => {
         const next = new Set(sel);
-        if (shift && from !== null && from < list.length) {
+        if (from >= 0) {
           for (let k = Math.min(from, idx); k <= Math.max(from, idx); k++) next.add(list[k].id);
-        } else if (next.has(list[idx].id)) {
-          next.delete(list[idx].id);
-        } else {
-          next.add(list[idx].id);
+        } else if (!next.delete(id)) {
+          next.add(id);
         }
         return next;
       });
-      lastClicked.current = idx;
+      lastClicked.current = id;
     },
-    [setSelected, opens],
+    [setSelected],
+  );
+  const onZoom = useCallback((idx: number) => setPreview({ id: listRef.current[idx].id, among: null }), []);
+  const onTile = useCallback(
+    (idx: number, shift: boolean) => (opens ? onZoom(idx) : choose(listRef.current, idx, shift)),
+    [opens, onZoom, choose],
   );
 
+  const selectAll = useCallback(
+    (ids: number[], on: boolean) =>
+      setSelected((sel) => {
+        const next = new Set(sel);
+        for (const id of ids) {
+          if (on) next.add(id);
+          else next.delete(id);
+        }
+        return next;
+      }),
+    [setSelected],
+  );
   const setGroup = (from: number, to: number, on: boolean) =>
-    setSelected((sel) => {
-      const next = new Set(sel);
-      for (let k = from; k < to; k++) {
-        if (on) next.add(list[k].id);
-        else next.delete(list[k].id);
-      }
-      return next;
-    });
+    selectAll(
+      list.slice(from, to).map((i) => i.id),
+      on,
+    );
 
   const filters: [Filter, Key][] = [
     ["all", "filter.all"],
@@ -192,19 +194,28 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
     ["screenshot", "filter.screenshot"],
   ];
   if (items.some((i) => i.origin === "whatsapp")) filters.push(["whatsapp", "filter.whatsapp"]);
+  /** What the map was opened from: coming back to it, the grid is where it was. */
+  const beforeMap = useRef<GridView["view"] | null>(null);
   const pick = (change: Partial<GridView>) => {
     lastClicked.current = null;
-    scrolled.current = 0;
-    setView((v) => ({ ...v, ...change }));
+    if (change.view === "map") {
+      if (!map) beforeMap.current = view.view;
+    } else if (!map || change.view !== beforeMap.current) {
+      scrolled.current = 0;
+      beforeMap.current = null;
+    }
+    setView((v) => ({ ...v, focus: null, ...change }));
   };
+  const toMap = (ids: number[]) => pick({ view: "map", focus: ids });
+  const onFocused = useCallback(() => setView((v) => (v.focus ? { ...v, focus: null } : v)), [setView]);
 
   return (
-    <div className={`gridscreen ${gallery ? "archive-view" : ""}`}>
+    <div className={`gridscreen ${gallery ? "archive-view" : ""} ${map ? "with-map" : ""}`}>
       <div className="toolbar">
         {gallery?.head ?? (
           <>
             <div className="seg" role="group" aria-label={t("grid.groupBy")}>
-              {(["years", "months", "days"] as const).map((v) => (
+              {(["years", "months", "days", "places", "map"] as const).map((v) => (
                 <button key={v} className={view.view === v ? "on" : ""} onClick={() => pick({ view: v })}>
                   {t(`grid.${v}`)}
                 </button>
@@ -216,8 +227,8 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
                   {t(key)}
                 </button>
               ))}
-              <span className="chip-sep" />
-              {gallery ? (
+              {!(gallery && map) && <span className="chip-sep" />}
+              {gallery && map ? null : gallery ? (
                 (["with", "without"] as const).map((p) => (
                   <button
                     key={p}
@@ -253,19 +264,22 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
             {items.length > 0 && `${itemsLabel(items.length)} · ${bytes(items.reduce((s, i) => s + i.size, 0))}`}
           </span>
         )}
-        <label className="zoom" title={t("grid.zoom")}>
-          <LayoutGrid size={16} />
-          <input
-            type="range"
-            min={90}
-            max={240}
-            step={10}
-            value={view.zoom}
-            disabled={view.view === "years"}
-            onChange={(e) => setView((v) => ({ ...v, zoom: Number(e.target.value) }))}
-          />
-        </label>
+        {!map && (
+          <label className="zoom" title={t("grid.zoom")}>
+            <LayoutGrid size={16} />
+            <input
+              type="range"
+              min={90}
+              max={240}
+              step={10}
+              value={view.zoom}
+              disabled={view.view === "years"}
+              onChange={(e) => setView((v) => ({ ...v, zoom: Number(e.target.value) }))}
+            />
+          </label>
+        )}
       </div>
+      {(view.view === "places" || (map && mapOn)) && <PlaceBar places={places} />}
       {items.length === 0 && gallery ? (
         <div className="center reading">
           <HenNest />
@@ -287,15 +301,38 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           gallery={!!gallery}
           onYear={(year) => pick({ view: "months", scrollTo: year })}
         />
+      ) : map ? (
+        <MapPane
+          session={session}
+          list={list}
+          places={places}
+          mapOn={mapOn}
+          onMapSetting={props.onMapSetting}
+          onBack={() => pick({ view: "months" })}
+          focus={view.focus}
+          onFocused={onFocused}
+          selected={selected}
+          picking={picking}
+          gallery={!!gallery}
+          onChoose={choose}
+          onSelect={selectAll}
+          onOpen={(id, among) => setPreview({ id, among })}
+        />
+      ) : view.view === "places" && !known ? (
+        <div className="center reading">
+          <span className="spinner" />
+        </div>
       ) : (
         <Tiles
           session={session}
-          list={list}
+          arranged={arranged}
           view={view}
           selected={selected}
           onTile={onTile}
-          onZoom={setPreview}
+          onZoom={onZoom}
           onGroup={setGroup}
+          onPlace={(block) => toMap(list.slice(block.from, block.to).map((i) => i.id))}
+          reading={places.reading}
           onScrolled={() => setView((v) => (v.scrollTo ? { ...v, scrollTo: null } : v))}
           scrolled={scrolled}
           gallery={!!gallery}
@@ -308,65 +345,93 @@ export function GridScreen({ session, items, selected, setSelected, view, setVie
           session={session}
           list={list}
           items={items}
+          map={map && mapOn === true}
           selected={selected}
           onClear={() => setSelected(() => new Set())}
           onSelect={(ids) => setSelected(() => new Set(ids))}
           onCopy={onCopy}
         />
       )}
-      {preview !== null && list[preview] && gallery && (
+      {previewIndex >= 0 && gallery && (
         <Viewer
           session={session}
-          list={list}
-          index={preview}
-          setIndex={setPreview}
-          onClose={() => setPreview(null)}
-          mapOn={gallery.mapOn}
+          list={previewList}
+          index={previewIndex}
+          setIndex={setPreviewIndex}
+          onClose={closePreview}
+          mapOn={mapOn === true}
           onMap={(item) => {
-            setPreview(null);
-            gallery.onMap(item);
+            closePreview();
+            if (gallery.onMap) gallery.onMap(item);
+            else toMap([item.id]);
           }}
           folders={
             gallery.folders && {
               ...gallery.folders,
               onOpen: (path) => {
-                setPreview(null);
+                closePreview();
                 gallery.folders?.onOpen(path);
               },
             }
           }
         />
       )}
-      {preview !== null && list[preview] && !gallery && (
+      {previewIndex >= 0 && !gallery && (
         <Preview
           session={session}
-          list={list}
-          index={preview}
-          setIndex={setPreview}
-          selected={selected.has(list[preview].id)}
-          onToggle={() => {
-            const id = list[preview].id;
-            setSelected((sel) => {
-              const next = new Set(sel);
-              if (!next.delete(id)) next.add(id);
-              return next;
-            });
-          }}
-          onClose={() => setPreview(null)}
+          list={previewList}
+          index={previewIndex}
+          setIndex={setPreviewIndex}
+          selected={selected.has(previewList[previewIndex].id)}
+          onToggle={() => choose(previewList, previewIndex, false)}
+          onClose={closePreview}
         />
       )}
     </div>
   );
 }
 
+/** How far the reading of the places is, or why it stopped. */
+function PlaceBar({ places: { progress, error, retry } }: { places: Places }) {
+  if (error) {
+    return (
+      <div className="placebar">
+        <span>{errorText(error)}</span>
+        {error.code !== "noPlaces" && (
+          <button className="secondary small" onClick={retry}>
+            {t("common.retry")}
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (!progress) return null;
+  return (
+    <div className="placebar">
+      <span className="spinner small" />
+      <span>
+        <b>{t("places.reading")}</b> · {t("places.progress", { done: num(progress.done), total: num(progress.total) })}
+      </span>
+      <div className="bar">
+        <div style={{ width: `${(100 * progress.done) / Math.max(1, progress.total)}%` }} />
+      </div>
+      <span className="muted">{t("places.readingHint")}</span>
+    </div>
+  );
+}
+
 interface TilesProps {
   session: SessionInfo;
-  list: Item[];
+  arranged: Arranged;
   view: GridView;
   selected: Set<number>;
   onTile: (idx: number, shift: boolean) => void;
   onZoom: (idx: number) => void;
   onGroup: (from: number, to: number, on: boolean) => void;
+  /** Shows the files of a place on the map. */
+  onPlace: (block: Block) => void;
+  /** The places are still being read. */
+  reading: boolean;
   onScrolled: () => void;
   scrolled: { current: number };
   /** The look of the archive: no marks of what is already in it. */
@@ -375,9 +440,10 @@ interface TilesProps {
   picking: boolean;
 }
 
-/** The months or days: only the rows on screen are drawn. */
+/** The months, days or places: only the rows on screen are drawn. */
 function Tiles(props: TilesProps) {
-  const { session, list, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled, gallery, picking } = props;
+  const { session, arranged, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled, gallery, picking } = props;
+  const { list, groups, blocks } = arranged;
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [top, setTop] = useState(0);
@@ -392,25 +458,35 @@ function Tiles(props: TilesProps) {
     return () => observer.disconnect();
   }, []);
 
-  const groups = useMemo(() => groupsOf(list, view.view), [list, view.view]);
-
   const layout = useMemo(() => {
     const inner = Math.max(0, box.width - 2 * PAD);
     const cols = Math.max(1, Math.floor((inner + GAP) / (view.zoom + GAP)));
     const tile = Math.max(40, (inner - GAP * (cols - 1)) / cols);
     const rows: Row[] = [];
     let y = 0;
+    const tiles = (group: number, from: number, to: number) => {
+      for (let i = from; i < to; i += cols) {
+        rows.push({ kind: "tiles", top: y, group, from: i, to: Math.min(i + cols, to) });
+        y += tile + GAP;
+      }
+    };
+    let block = 0;
     groups.forEach((g, group) => {
       rows.push({ kind: "head", top: y, group });
       y += HEADER;
-      for (let i = g.from; i < g.to; i += cols) {
-        rows.push({ kind: "tiles", top: y, group, from: i, to: Math.min(i + cols, g.to) });
-        y += tile + GAP;
+      if (blocks.length) {
+        for (; blocks[block]?.group === group; block++) {
+          rows.push({ kind: "place", top: y, group, block });
+          y += PLACE_HEADER;
+          tiles(group, blocks[block].from, blocks[block].to);
+        }
+      } else {
+        tiles(group, g.from, g.to);
       }
       y += GROUP_SPACE;
     });
-    return { cols, tile, rows, height: y + (gallery && !picking ? GALLERY_BOTTOM : BOTTOM) };
-  }, [groups, box.width, view.zoom, gallery, picking]);
+    return { list, width: box.width, tile, rows, height: y + (gallery && !picking ? GALLERY_BOTTOM : BOTTOM) };
+  }, [list, groups, blocks, box.width, view.zoom, gallery, picking]);
 
   // A new filter or grouping starts from the top; a year picked in the years view goes to it;
   // coming back from a copy goes back to where the grid was.
@@ -431,32 +507,33 @@ function Tiles(props: TilesProps) {
     // Only when the content changes, not on every scroll or resize.
   }, [view.view, view.filter, view.place, view.onlyNew, box.width > 0]);
 
-  // Zooming keeps the first visible photo in place: it is looked for in the layout on screen.
-  const anchor = useRef<number | null>(null);
-  const zoomRef = useRef(view.zoom);
-  const onScreen = useRef(layout);
-  if (zoomRef.current !== view.zoom) {
-    zoomRef.current = view.zoom;
-    const old = onScreen.current;
-    const first = old.rows.find((r) => r.kind === "tiles" && r.top + old.tile >= top);
-    anchor.current = first && first.kind === "tiles" ? first.from : null;
-  }
-  onScreen.current = layout;
+  // Zooming, and places that arrive meanwhile, keep the first visible photo where it is: it is
+  // looked for in the layout on screen. A new filter or grouping does not: see above.
+  const content = [view.view, view.filter, view.place, view.onlyNew].join();
+  const onScreen = useRef({ layout, content });
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (anchor.current === null || !el) return;
-    const row = layout.rows.find((r) => r.kind === "tiles" && r.from <= anchor.current! && anchor.current! < r.to);
-    anchor.current = null;
-    if (row) {
-      el.scrollTop = Math.max(0, row.top - HEADER);
+    const old = onScreen.current;
+    onScreen.current = { layout, content };
+    if (!el || !old.layout.width || old.layout === layout || old.content !== content) return;
+    const at = el.scrollTop;
+    if (!at) return;
+    const first = old.layout.rows.find((r) => r.kind === "tiles" && r.top + old.layout.tile >= at + HEADER);
+    if (first?.kind !== "tiles") return;
+    const id = old.layout.list[first.from].id;
+    const idx = layout.list.findIndex((i) => i.id === id);
+    const row = layout.rows.find((r) => r.kind === "tiles" && r.from <= idx && idx < r.to);
+    if (row && row.top !== first.top) {
+      el.scrollTop = Math.max(0, at + row.top - first.top);
       setTop(el.scrollTop);
     }
-  }, [layout]);
+  }, [layout, content]);
 
-  const selectedIn = useMemo(
-    () => groups.map((g) => list.slice(g.from, g.to).reduce((n, i) => n + (selected.has(i.id) ? 1 : 0), 0)),
-    [groups, list, selected],
-  );
+  const chosenIn = useMemo(() => {
+    const count = ({ from, to }: { from: number; to: number }) =>
+      list.slice(from, to).reduce((n, i) => n + (selected.has(i.id) ? 1 : 0), 0);
+    return { groups: groups.map(count), blocks: blocks.map(count) };
+  }, [groups, blocks, list, selected]);
 
   // The rows near the visible area.
   const { rows, tile } = layout;
@@ -494,7 +571,7 @@ function Tiles(props: TilesProps) {
       style={style}
       group={groups[group]}
       list={list}
-      chosen={selectedIn[group]}
+      chosen={chosenIn.groups[group]}
       onGroup={onGroup}
       gallery={gallery}
       picking={picking}
@@ -517,14 +594,29 @@ function Tiles(props: TilesProps) {
       {shown.map((row) =>
         row.kind === "head" ? (
           head(row.group, { top: row.top })
-        ) : (
-          <div key={`r${row.from}`} className="vrow" style={{ top: row.top, height: tile }}>
-            {list.slice(row.from, row.to).map((item, k) => (
+        ) : row.kind === "place" ? (
+          <PlaceHeader
+            key={`p${row.block}`}
+            top={row.top}
+            block={blocks[row.block]}
+            chosen={chosenIn.blocks[row.block]}
+            onGroup={onGroup}
+            onPlace={props.onPlace}
+            reading={props.reading}
+            picking={picking}
+          />
+        ) : null,
+      )}
+      {shown.flatMap((row) =>
+        row.kind === "tiles"
+          ? list.slice(row.from, row.to).map((item, k) => (
               <Tile
                 key={item.id}
                 session={session.session}
                 item={item}
                 idx={row.from + k}
+                left={PAD + k * (tile + GAP)}
+                top={row.top}
                 size={tile}
                 selected={selected.has(item.id)}
                 onTile={onTile}
@@ -532,9 +624,8 @@ function Tiles(props: TilesProps) {
                 gallery={gallery}
                 picking={picking}
               />
-            ))}
-          </div>
-        ),
+            ))
+          : [],
       )}
     </div>
   );
@@ -588,84 +679,50 @@ function GroupHeader(props: {
   );
 }
 
-const Tile = memo(function Tile(props: {
-  session: number;
-  item: Item;
-  idx: number;
-  size: number;
-  selected: boolean;
-  onTile: (idx: number, shift: boolean) => void;
-  onZoom: (idx: number) => void;
-  gallery: boolean;
+/** Inside a month: the days in a place, and its name. */
+function PlaceHeader(props: {
+  top: number;
+  block: Block;
+  chosen: number;
+  onGroup: (from: number, to: number, on: boolean) => void;
+  onPlace: (block: Block) => void;
+  reading: boolean;
   picking: boolean;
 }) {
-  const { item, idx } = props;
-  const archived = item.archived !== null && !props.gallery;
-  const whatsapp = item.origin === "whatsapp";
+  const { block, chosen } = props;
+  const total = block.to - block.from;
   return (
-    <div
-      className={`tile ${archived ? "copied" : ""} ${props.selected ? "selected" : ""}`}
-      style={{ width: props.size, height: props.size }}
-      title={item.name}
-      onClick={(e) => props.onTile(idx, e.shiftKey)}
-      onDoubleClick={() => props.onZoom(idx)}
-    >
-      <Thumb session={props.session} item={item} />
-      {props.picking && (
+    <div className="place-h" style={{ top: props.top, height: PLACE_HEADER }}>
+      {block.place ? (
         <>
-          <span className="sel">
-            <Check size={14} />
-          </span>
-          <button
-            className="tile-zoom"
-            title={t("grid.zoomIn")}
-            onClick={(e) => {
-              e.stopPropagation();
-              props.onZoom(idx);
-            }}
-          >
-            <Expand size={14} />
+          {block.first && block.last && <b>{dayRange(block.first, block.last)}</b>}
+          <button className="place-name" title={t("viewer.openMap")} onClick={() => props.onPlace(block)}>
+            <MapPin size={14} />
+            {placeName(block.place)}
           </button>
         </>
-      )}
-      {item.kind === "video" && (
-        <span className="badge-vid">
-          <Play size={12} fill="currentColor" />
+      ) : block.kind === "none" ? (
+        <b>{t("filter.withoutPlace")}</b>
+      ) : props.reading ? (
+        <span className="place-none">
+          <span className="spinner small" />
+          {t("places.readingOne")}
         </span>
+      ) : (
+        <span className="place-none">{t("places.unread")}</span>
       )}
-      {(whatsapp || archived) && (
-        <span className="badges">
-          {whatsapp && (
-            <span className="badge wa" title={t("grid.badgeWhatsapp")}>
-              <MessageCircle size={12} />
-            </span>
-          )}
-          {archived && (
-            <span className="badge done" title={t("grid.badgeArchived")}>
-              <Check size={13} />
-            </span>
-          )}
-        </span>
+      <span className="meta">{num(total)}</span>
+      {props.picking && (
+        <label className="gsel">
+          <TriCheck
+            checked={chosen === total}
+            partial={chosen > 0 && chosen < total}
+            onChange={(on) => props.onGroup(block.from, block.to, on)}
+          />
+          {t("grid.select")}
+        </label>
       )}
     </div>
-  );
-});
-
-/** The thumbnail of a file, or a plain sign when there is none. */
-export function Thumb({ session, item }: { session: number; item: Item }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [session, item.id]);
-  if (failed) {
-    return <span className="ph">{item.kind === "video" ? <Film size={22} /> : <ImageIcon size={22} />}</span>;
-  }
-  return (
-    <img
-      src={thumbUrl(session, item.id)}
-      alt=""
-      decoding="async"
-      draggable={false}
-      onError={() => setFailed(true)}
-    />
   );
 }
 
@@ -709,6 +766,8 @@ function BottomBar(props: {
   session: SessionInfo;
   list: Item[];
   items: Item[];
+  /** The map is shown. */
+  map: boolean;
   selected: Set<number>;
   onClear: () => void;
   onSelect: (ids: number[]) => void;
@@ -757,7 +816,7 @@ function BottomBar(props: {
         <span>
           <b>{t("grid.newCount", { n: num(fresh.length) })}</b> · {bytes(size)} · {eta(size / SPEED[props.session.kind])}
         </span>
-        <span className="bb-hint">{t("grid.hint")}</span>
+        <span className="bb-hint">{t(props.map ? "map.chooseHint" : "grid.hint")}</span>
       </div>
       <span className="spacer" />
       <button className="ghost" onClick={() => props.onSelect(fresh.map((i) => i.id))}>

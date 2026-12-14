@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Check, Film, ImageOff, X } from "lucide-react";
 import { api, previewUrl, thumbUrl, type Details, type Item, type SessionInfo } from "../api";
-import { bytes, coordinates, duration, longDate, wallClock } from "../format";
+import { bytes, duration, longDate, wallClock } from "../format";
 import { t, type Key } from "../i18n";
+import { PlaceText } from "../ui";
 
 interface Props {
   session: SessionInfo;
@@ -120,7 +121,9 @@ export function Preview({ session, list, index, setIndex, selected, onToggle, on
           {details?.latitude != null && details.longitude != null && (
             <>
               <dt>{t("preview.place")}</dt>
-              <dd>{coordinates(details.latitude, details.longitude)}</dd>
+              <dd>
+                <PlaceText lat={details.latitude} lon={details.longitude} town={details.town} />
+              </dd>
             </>
           )}
           <dt>{t("preview.from")}</dt>

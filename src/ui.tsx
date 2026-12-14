@@ -1,7 +1,8 @@
 /** Small pieces shared by the screens. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert } from "lucide-react";
-import { errorDetail, errorText } from "./api";
+import { errorDetail, errorText, type Town } from "./api";
+import { coordinates, townName } from "./format";
 import { t, type Key } from "./i18n";
 
 /** A text with the placeholder `{name}` replaced by `node`, for example a path in bold. */
@@ -21,6 +22,18 @@ export const dialogOpen = () => document.querySelector(".dialog-back") !== null;
 
 export function Logo() {
   return <img src="/app-icon.svg" alt="" />;
+}
+
+/** Where a photo was taken: the town, when there is one near, and the coordinates. */
+export function PlaceText({ lat, lon, town }: { lat: number; lon: number; town: Town | null }) {
+  if (!town) return coordinates(lat, lon);
+  return (
+    <>
+      {townName(town)}
+      <br />
+      <span className="muted small">{coordinates(lat, lon)}</span>
+    </>
+  );
 }
 
 /** A checkbox that can show "some of them" (indeterminate). */

@@ -206,7 +206,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chip .ic { vertical-align: -2px; margin: 0 4px 0 -3px; }
 .zoom { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .zoom input { accent-color: var(--accent); width: 110px; }
-.scroll { position: relative; flex: 1; overflow-y: auto; overflow-x: hidden; user-select: none; }
+.scroll { position: relative; flex: 1; overflow-y: auto; overflow-x: hidden; overflow-anchor: none; user-select: none; }
 .group-h {
   position: absolute; left: 18px; right: 18px; z-index: 3; display: flex; align-items: center; gap: 12px;
   height: 52px; padding: 8px 0 4px; white-space: nowrap; overflow: hidden;
@@ -218,7 +218,13 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .new { color: var(--accent-ink); font-weight: 600; }
 .gsel { margin-left: auto; display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
 .gsel input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
-.vrow { position: absolute; left: 18px; right: 18px; display: flex; gap: 4px; }
+.place-h { position: absolute; left: 18px; right: 18px; display: flex; align-items: center; gap: 10px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+.place-h .meta, .place-none { color: var(--muted); }
+button.place-name { min-width: 0; padding: 3px 10px 3px 7px; gap: 4px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 13px; }
+button.place-name:hover { background: var(--accent-line); }
+.place-none .spinner.small { display: inline-block; width: 12px; height: 12px; border-width: 2px; vertical-align: -2px; margin-right: 6px; }
+.placebar { display: flex; align-items: center; gap: 14px; padding: 9px 18px; background: var(--accent-soft); border-bottom: 1px solid var(--accent-line); font-size: 13px; }
+.placebar .bar { flex: 1; max-width: 260px; height: 8px; }
 .tile { position: relative; flex: none; border-radius: 4px; cursor: pointer; overflow: hidden; background: var(--placeholder); }
 .tile img, .mosaic img, .current .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tile .ph, .mosaic .ph { width: 100%; height: 100%; display: grid; place-items: center; color: var(--placeholder-icon); }
@@ -383,8 +389,18 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .map { position: relative; isolation: isolate; flex: 1; min-width: 0; overflow: hidden; background: var(--map-water); }
 .pin { position: relative; width: 52px; height: 52px; border-radius: 10px; border: 3px solid #fff; background: var(--placeholder); box-shadow: 0 3px 10px rgb(0 0 0 / 35%); cursor: pointer; transition: transform 0.1s; }
 .pin:hover { transform: scale(1.08); }
-.pin img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; display: block; }
+/* Leaflet gives the pictures of its markers their own width. */
+.leaflet-container .leaflet-marker-pane .pin img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; display: block; }
 .pin .n { position: absolute; top: -10px; right: -10px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.pin .n[hidden] { display: none; }
+.pin-sel { position: absolute; top: -10px; left: -10px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: rgb(0 0 0 / 45%); color: #fff; display: none; place-items: center; box-shadow: 0 1px 4px rgb(0 0 0 / 35%); }
+.pin.picking .pin-sel { display: grid; }
+.pin-sel:hover { background: var(--accent-hover); }
+.pin-sel path { display: none; }
+.pin-sel:hover .all, .pin.selected .pin-sel .all, .pin.partial .pin-sel .some { display: inline; }
+.pin.partial .pin-sel:hover .some { display: none; }
+.pin.selected .pin-sel, .pin.partial .pin-sel { background: var(--accent); }
+.pin.selected { border-color: var(--accent); }
 .map-ctrl { position: absolute; top: 12px; left: 12px; z-index: 1000; display: flex; flex-direction: column; gap: 4px; }
 .map-ctrl button { width: 36px; height: 36px; padding: 0; background: var(--panel); color: var(--text); border: 1px solid var(--border); font-size: 20px; font-weight: 500; }
 .map-ctrl button:hover { background: var(--hover); }
@@ -395,7 +411,11 @@ button.map-off { position: absolute; left: 12px; bottom: 10px; z-index: 1000; }
 .map-side header { padding: 16px 16px 10px; }
 .map-side header p { margin: 4px 0 0; line-height: 1.4; }
 .mini-grid { flex: 1; overflow: auto; padding: 0 16px 16px; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 100px; gap: 3px; align-content: start; }
-.mini-grid .tile { border-radius: 3px; cursor: zoom-in; }
+.mini-grid .tile { border-radius: 3px; }
+.mini-grid .tile-zoom { top: 4px; right: 4px; }
+.map-side .gsel { margin: 8px 0 0; }
+/* Under the map, not on it. */
+.with-map .bottombar { position: static; border-radius: 0; box-shadow: none; }
 .mini-grid .more { grid-column: 1 / -1; padding: 10px 0; text-align: center; color: var(--muted); font-size: 13px; }
 .map-intro { max-width: 520px; margin: auto 0; align-items: center; text-align: center; }
 .map-intro p { max-width: 420px; line-height: 1.5; }

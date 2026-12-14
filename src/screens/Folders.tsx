@@ -5,7 +5,7 @@ import { bytes, items as itemsLabel, monthRange, wallClock } from "../format";
 import { HenNest } from "../hen";
 import { t, tn } from "../i18n";
 import { Dialog, rich } from "../ui";
-import { Thumb } from "./Grid";
+import { Thumb } from "./Tile";
 
 const sum = (list: Item[]) => list.reduce((s, i) => s + i.size, 0);
 
@@ -117,7 +117,7 @@ export function FolderHead(props: { folder: FolderInfo; members: Item[]; onBack:
 }
 
 /** The bar at the bottom of the gallery while files are chosen. */
-export function GalleryBar(props: { chosen: Item[]; onCancel: () => void; onMove: () => void }) {
+export function GalleryBar(props: { chosen: Item[]; onCancel: () => void; onMove: () => void; map: boolean }) {
   const n = props.chosen.length;
   return (
     <div className="bottombar">
@@ -126,7 +126,7 @@ export function GalleryBar(props: { chosen: Item[]; onCancel: () => void; onMove
           <b>{n ? tn("grid.selected", n) : t("gallery.choose")}</b>
           {n > 0 && ` · ${bytes(sum(props.chosen))}`}
         </span>
-        <span className="bb-hint">{t("gallery.chooseHint")}</span>
+        <span className="bb-hint">{t(props.map ? "map.chooseHint" : "gallery.chooseHint")}</span>
       </div>
       <span className="spacer" />
       <button className="ghost" onClick={props.onCancel}>

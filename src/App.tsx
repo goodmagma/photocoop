@@ -7,7 +7,6 @@ import {
   HardDrive,
   Images,
   Info,
-  Map as MapIcon,
   Plus,
   Settings as Gear,
   Smartphone,
@@ -39,7 +38,6 @@ import { GridScreen, type GridView } from "./screens/Grid";
 import { CopyDialog, CopyToFolderDialog } from "./screens/CopyDialog";
 import { CopyScreen, type CopyRun } from "./screens/Copying";
 import { SummaryScreen } from "./screens/Summary";
-import { MapScreen } from "./screens/MapView";
 import { FreeScreen, NEW_RUN, type FreeRun } from "./screens/Free";
 import { AboutDialog } from "./screens/About";
 import { SettingsDialog } from "./screens/Settings";
@@ -54,7 +52,7 @@ import {
 } from "./screens/Folders";
 
 /**
- * `archive`, `folders`, `folder` and `map` show the archive; the others add photos to it, and
+ * `archive`, `folders` and `folder` show the archive; the others add photos to it, and
  * `free` frees space on the phone. `start` until the app knows whether there is an archive.
  */
 type Screen =
@@ -62,7 +60,6 @@ type Screen =
   | "archive"
   | "folders"
   | "folder"
-  | "map"
   | "source"
   | "reading"
   | "grid"
@@ -86,6 +83,7 @@ const DEFAULT_VIEW: GridView = {
   onlyNew: false,
   zoom: 140,
   scrollTo: null,
+  focus: null,
 };
 const ignore = () => {};
 
@@ -109,7 +107,6 @@ export function App() {
   const [galleryItems, setGalleryItems] = useState<Item[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [galleryView, setGalleryView] = useState<GridView>(DEFAULT_VIEW);
-  const [mapFocus, setMapFocus] = useState<number | null>(null);
   const galleryRef = useRef<number | null>(null);
   const galleryScrolled = useRef(0);
   // The folders of the user, and the files chosen in the gallery to move into one.
@@ -215,7 +212,8 @@ export function App() {
   }, [openGallery]);
 
   const handle = (e: EngineEvent) => {
-    if (e.type === "archiveChecking") return;
+    // The grid follows the places by itself: see places.ts.
+    if (e.type === "archiveChecking" || e.type === "placesProgress" || e.type === "placesDone") return;
     if (e.type === "archiveChecked") {
       checked.current.add(e.session);
       if (e.session !== galleryRef.current) return;
@@ -484,7 +482,7 @@ export function App() {
   };
 
   // --- folders --------------------------------------------------------------------------------
-  // A photo in several folders is shown once among all photos, and on the map.
+  // A photo in several folders is shown once among all photos.
   const photos = useMemo(() => galleryItems?.filter((i) => !i.duplicate) ?? null, [galleryItems]);
   const folder = folderList?.find((f) => f.path === folderPath);
   const members = useMemo(() => folderItems(folder, galleryItems ?? []), [folder, galleryItems]);
@@ -548,6 +546,7 @@ export function App() {
       chosen={chosen}
       onCancel={endSelecting}
       onMove={() => setMoving({ ids: [...chosenIds], fromViewer: false })}
+      map={screen === "archive" && galleryView.view === "map"}
     />
   );
 
@@ -555,19 +554,15 @@ export function App() {
     checking,
     path: archive?.path ?? gallery.label,
     onAdd: () => goHome("source"),
-    mapOn: settings?.map === true,
-    onMap: (item: Item) => {
-      endSelecting();
-      setMapFocus(item.id);
-      setScreen("map");
-    },
     selecting,
     onSelect: () => setSelecting(true),
     folders: viewerFolders,
   };
 
+  const mapProps = { mapOn: settings?.map ?? null, onMapSetting: setMap };
+
   const showSource = session && screen !== "source";
-  const home = screen === "archive" || screen === "folders" || screen === "folder" || screen === "map";
+  const home = screen === "archive" || screen === "folders" || screen === "folder";
   const tab = screen === "folder" ? "folders" : screen;
   return (
     <div className="app">
@@ -585,10 +580,6 @@ export function App() {
             <button className={tab === "folders" ? "on" : ""} onClick={() => goHome("folders")}>
               <Folder size={17} />
               {t("home.folders")}
-            </button>
-            <button className={tab === "map" ? "on" : ""} onClick={() => goHome("map")}>
-              <MapIcon size={17} />
-              {t("home.map")}
             </button>
           </nav>
         )}
@@ -693,6 +684,7 @@ export function App() {
               setView={setGalleryView}
               onCopy={ignore}
               scrolled={galleryScrolled}
+              {...mapProps}
               gallery={{ ...galleryCommon, bar }}
             />
           ) : (
@@ -720,8 +712,15 @@ export function App() {
             setView={setFolderView}
             onCopy={ignore}
             scrolled={folderScrolled}
+            {...mapProps}
             gallery={{
               ...galleryCommon,
+              // Among all the photos, whatever was shown there.
+              onMap: (item) => {
+                endSelecting();
+                setGalleryView((v) => ({ ...DEFAULT_VIEW, zoom: v.zoom, view: "map", focus: [item.id] }));
+                setScreen("archive");
+              },
               head: (
                 <FolderHead
                   folder={folder}
@@ -732,17 +731,6 @@ export function App() {
               ),
               bar,
             }}
-          />
-        )}
-        {screen === "map" && gallery && photos && (
-          <MapScreen
-            session={gallery}
-            items={photos}
-            mapOn={settings?.map ?? null}
-            onMapSetting={setMap}
-            focus={mapFocus}
-            onFocused={() => setMapFocus(null)}
-            onBack={() => setScreen("archive")}
           />
         )}
         {screen === "source" && (
@@ -769,6 +757,7 @@ export function App() {
             setView={setView}
             onCopy={askCopy}
             scrolled={gridScrolled}
+            {...mapProps}
           />
         )}
         {screen === "copy" && session && copy && (

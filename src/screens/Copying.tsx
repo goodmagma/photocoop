@@ -4,7 +4,7 @@ import { bytes, eta, items as itemsLabel, wallClock } from "../format";
 import { num, t } from "../i18n";
 import { HenCopying, HenRuffled } from "../hen";
 import { ErrorBox } from "../ui";
-import { Thumb } from "./Grid";
+import { Thumb } from "./Tile";
 
 /** A copy under way, as its events told it. */
 export interface CopyRun {

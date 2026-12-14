@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Film, FolderInput, FolderOpen, ImageOff, Info, Map as MapIcon, Pause, Play, X } from "lucide-react";
 import { api, previewUrl, thumbUrl, videoUrl, type Details, type Item, type SessionInfo } from "../api";
-import { bytes, coordinates, duration, longDate, wallClock } from "../format";
+import { bytes, duration, longDate, wallClock } from "../format";
 import { t, type Key } from "../i18n";
-import { dialogOpen } from "../ui";
+import { dialogOpen, PlaceText } from "../ui";
 import { folderName, type ViewerFolders } from "./Folders";
 import { MiniMap } from "./MapView";
 
@@ -145,7 +145,11 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, 
             )}
             <dt>{t("preview.place")}</dt>
             <dd>
-              {place ? coordinates(place.lat, place.lon) : <span className="muted">{t("viewer.noPlace")}</span>}
+              {place ? (
+                <PlaceText {...place} town={details?.town ?? null} />
+              ) : (
+                <span className="muted">{t("viewer.noPlace")}</span>
+              )}
             </dd>
             {device && (
               <>

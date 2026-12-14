@@ -1,4 +1,5 @@
 /** Sizes, dates and durations in the current language. */
+import type { Place, Town } from "./api";
 import { language, t, tn } from "./i18n";
 
 export function bytes(b: number): string {
@@ -45,6 +46,15 @@ export function monthRange(first: Date, last: Date): string {
 }
 export const dayTitle = (d: Date) =>
   cap(formatter({ weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d));
+/** «sab 4 lug 2026», or «5–12 set 2026» for more days. */
+export function dayRange(first: Date, last: Date): string {
+  if (first.toISOString().slice(0, 10) === last.toISOString().slice(0, 10)) {
+    return formatter({ weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(first);
+  }
+  // Italian ranges come with a zero: «05–12 set 2026».
+  const range = formatter({ day: "numeric", month: "short", year: "numeric" }).formatRange(first, last);
+  return range.replace(/\b0(\d)\b/g, "$1");
+}
 export const longDate = (d: Date, withTime: boolean) =>
   cap(
     formatter(
@@ -70,7 +80,20 @@ export function eta(seconds: number): string {
   return t("eta.hours", { n: (Math.round(m / 6) / 10).toLocaleString(language()) });
 }
 
-export function coordinates(lat: number, lon: number): string {
-  const f = (v: number) => Math.abs(v).toLocaleString(language(), { maximumFractionDigits: 4 });
+export function coordinates(lat: number, lon: number, digits = 4): string {
+  const f = (v: number) => Math.abs(v).toLocaleString(language(), { maximumFractionDigits: digits });
   return `${f(lat)}° ${lat >= 0 ? "N" : "S"}, ${f(lon)}° ${lon >= 0 ? "E" : "W"}`;
 }
+
+let countries: Intl.DisplayNames | undefined;
+
+/** «Siena SI» for an Italian, «Siena, Italy» for the others. */
+export function townName({ name, province, country }: Town): string {
+  if (province && language() === "it") return `${name} ${province}`;
+  countries ??= new Intl.DisplayNames(language(), { type: "region" });
+  const land = countries.of(country) ?? country;
+  return land === name ? name : `${name}, ${land}`;
+}
+
+/** The town, or about where it is when there is none near. */
+export const placeName = (p: Place) => (p.town ? townName(p.town) : coordinates(p.lat, p.lon, 1));
