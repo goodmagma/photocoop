@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use photocoop_core::scan::ScanRules;
 use photocoop_core::walk::WalkStats;
-use photocoop_core::{ErrorKind, Source, SourceEntry, SourceError};
+use photocoop_core::{ErrorKind, ListProgress, Source, SourceEntry, SourceError};
 
-use crate::{DeviceDetails, DeviceInfo, ListProgress, ListedObject, MtpOptions, StorageInfo};
+use crate::{DeviceDetails, DeviceInfo, ListedObject, MtpOptions, StorageInfo};
 
 fn unsupported() -> SourceError {
     SourceError::new(ErrorKind::Unsupported, "MTP is supported only on Windows for now")
@@ -40,9 +40,7 @@ impl MtpSource {
         match self.never {}
     }
 
-    pub fn set_list_progress(&self, _progress: Option<ListProgress>) {}
-
-    pub fn list(&self, _path: &str) -> Result<Vec<ListedObject>, SourceError> {
+    pub fn list(&self, _path: &str, _progress: &ListProgress<'_>) -> Result<Vec<ListedObject>, SourceError> {
         match self.never {}
     }
 

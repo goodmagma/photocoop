@@ -3,7 +3,7 @@
 
 use crate::dating::{self, Taken};
 use crate::scan::{ANDROID_FOLDERS, MediaKind, Origin, ScanRules, media_kind};
-use crate::source::{ErrorKind, Source, SourceEntry, SourceError};
+use crate::source::{ErrorKind, ListProgress, Source, SourceEntry, SourceError};
 use crate::walk::WalkStats;
 
 /// What to list on a phone.
@@ -43,10 +43,11 @@ fn listed(source: &dyn Source, entry: SourceEntry, origin: Origin) -> Listed {
 }
 
 /// Lists the photos and videos of a phone, from the usual Android folders. Folders the phone
-/// does not have are skipped.
+/// does not have are skipped. `progress` is told how far the phone is, and can stop it.
 pub fn list_phone(
     source: &dyn Source,
     options: &PhoneOptions,
+    progress: &ListProgress<'_>,
     visit: &mut dyn FnMut(Listed),
 ) -> Result<WalkStats, SourceError> {
     let rules = ScanRules { whatsapp_sent: options.whatsapp_sent, ..ScanRules::default() };
@@ -55,7 +56,9 @@ pub fn list_phone(
         if preset.origin == Origin::WhatsApp && !options.whatsapp {
             continue;
         }
-        match source.walk(preset.path, &rules, &mut |e| visit(listed(source, e, preset.origin))) {
+        match source
+            .walk_slowly(preset.path, &rules, progress, &mut |e| visit(listed(source, e, preset.origin)))
+        {
             Ok(found) => stats.merge(found),
             Err(err) if err.kind == ErrorKind::NotFound => {}
             Err(err) => return Err(err),
@@ -99,7 +102,7 @@ mod tests {
 
     fn names(source: &MockSource, options: PhoneOptions) -> Vec<String> {
         let mut out = Vec::new();
-        list_phone(source, &options, &mut |l| out.push(l.entry.name().to_string())).unwrap();
+        list_phone(source, &options, &|_, _, _| true, &mut |l| out.push(l.entry.name().to_string())).unwrap();
         out
     }
 
@@ -107,7 +110,7 @@ mod tests {
     fn lists_camera_and_received_whatsapp_photos() {
         let source = phone();
         let mut found = Vec::new();
-        list_phone(&source, &PhoneOptions::default(), &mut |l| found.push(l)).unwrap();
+        list_phone(&source, &PhoneOptions::default(), &|_, _, _| true, &mut |l| found.push(l)).unwrap();
         let summary: Vec<_> = found.iter().map(|l| (l.entry.name(), l.origin, l.kind)).collect();
         assert_eq!(
             summary,
@@ -120,6 +123,15 @@ mod tests {
         );
         assert_eq!(found[0].taken.unwrap().source, DateSource::FileName);
         assert_eq!(found[1].taken.unwrap().local, DateTime::new(2026, 5, 1, 8, 0, 0).unwrap());
+    }
+
+    #[test]
+    fn the_progress_can_stop_the_listing() {
+        let source = phone();
+        let mut found = 0;
+        let progress = |path: &str, _: usize, _: usize| path == "DCIM/Camera";
+        let err = list_phone(&source, &PhoneOptions::default(), &progress, &mut |_| found += 1).unwrap_err();
+        assert_eq!((err.kind, found), (ErrorKind::Cancelled, 2));
     }
 
     #[test]

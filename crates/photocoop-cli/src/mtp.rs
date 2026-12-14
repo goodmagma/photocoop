@@ -313,10 +313,10 @@ fn devices(conn: &ConnArgs) -> Result<()> {
 
 fn ls(source: &MtpSource, path: &str) -> Result<()> {
     let start = Instant::now();
-    source.set_list_progress(Some(std::sync::Arc::new(move |done, found| {
+    let items = source.list(path, &|_, done, found| {
         eprintln!("  {:>8}  details read: {done} of {found}", fmt::secs(start.elapsed()));
-    })));
-    let items = source.list(path)?;
+        true
+    })?;
     let elapsed = start.elapsed();
     for o in &items {
         if o.is_dir {

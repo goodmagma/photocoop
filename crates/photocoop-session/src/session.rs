@@ -27,7 +27,7 @@ use crate::items::{self, Item};
 use crate::places::{Location, Place, Town};
 use crate::shell;
 use crate::thumbs::{DiskCache, Image};
-use crate::{Emit, Event};
+use crate::{Emit, Event, ListingStep};
 
 /// Events about the listing are sent at most this often.
 pub(crate) const PROGRESS_EVERY: Duration = Duration::from_millis(150);
@@ -421,7 +421,7 @@ impl Session {
                         session.archive().ok_or_else(|| UiError::new("other", "not the archive"))?;
                     let _writing = lock(&write_lock);
                     let index = Index::open(&index_path)?;
-                    let report = index.rescan(archive, &mut |checked| {
+                    let report = index.rescan(archive, &mut |checked, _| {
                         if last.elapsed() >= PROGRESS_EVERY {
                             last = Instant::now();
                             send(Event::ArchiveChecking { session: generation, checked });
@@ -510,18 +510,29 @@ impl Session {
 
         // The archive is read again on its own thread meanwhile: files added or removed by
         // hand since the last time are taken into account.
-        let checked = Arc::new(AtomicUsize::new(0));
         let rescan = archive.map(|a| {
-            let checked = checked.clone();
+            let (tell, closed) = (emit.clone(), self.closed.clone());
+            let tell = move |checked, total| {
+                if !closed.load(Ordering::Relaxed) {
+                    tell(Event::ListingArchive { session, checked, total });
+                }
+            };
             thread::spawn(move || {
+                tell(0, None);
                 let _writing = lock(&a.write_lock);
                 let index = Index::open(&a.index_path)?;
-                index.rescan(&a.archive, &mut |n| checked.store(n, Ordering::Relaxed))?;
+                let mut last = Instant::now() - PROGRESS_EVERY;
+                index.rescan(&a.archive, &mut |checked, total| {
+                    if checked == total || last.elapsed() >= PROGRESS_EVERY {
+                        last = Instant::now();
+                        tell(checked, Some(total));
+                    }
+                })?;
                 Ok::<_, UiError>((a.archive, index))
             })
         });
 
-        let counts = Arc::new(Counts::default());
+        let counts = Counts::default();
         let last = Mutex::new(Instant::now() - PROGRESS_EVERY);
         let mut listed: Vec<Listed> = Vec::new();
         let mut visit = |l: Listed| {
@@ -530,44 +541,34 @@ impl Session {
             let mut last = lock(&last);
             if last.elapsed() >= PROGRESS_EVERY {
                 *last = Instant::now();
-                send(counts.event(session, 0, 0));
+                send(counts.event(session, false));
             }
         };
         let result = match &self.handle {
-            Handle::Phone(phone) => {
-                // The phone tells how far it got inside a big folder.
-                let (counts, tell) = (counts.clone(), emit.clone());
-                let finished = Arc::new(AtomicBool::new(false));
-                let (stop, closed) = (finished.clone(), self.closed.clone());
-                phone.set_list_progress(Some(Arc::new(move |done, total| {
-                    if !stop.load(Ordering::Relaxed) && !closed.load(Ordering::Relaxed) {
-                        tell(counts.event(session, done, total));
-                    }
-                })));
-                let result = listing::list_phone(phone.as_ref(), &options, &mut visit);
-                finished.store(true, Ordering::Relaxed);
-                phone.set_list_progress(None);
-                result
-            }
             Handle::Folder(folder) => listing::list_folder(folder.as_ref(), &mut visit),
             Handle::Archive(..) => Err(SourceError::new(ErrorKind::Unsupported, "the archive is not listed")),
-            Handle::Other(source) => listing::list_phone(source.as_ref(), &options, &mut visit),
+            Handle::Phone(_) | Handle::Other(_) => {
+                // The phone tells which folder it is reading, and how far it got inside it. It
+                // stops there when the user leaves: the next listing has it for itself.
+                let progress = |path: &str, done, total| {
+                    counts.reading(path, done, total);
+                    send(counts.event(session, false));
+                    !self.is_closed()
+                };
+                listing::list_phone(self.source(), &options, &progress, &mut visit)
+            }
         };
         if let Err(err) = result {
             send(Event::ListingFailed { session, error: err.into() });
             return;
         }
-        send(counts.event(session, 0, 0));
+        send(counts.event(session, true));
 
         items::sort(&mut listed);
         let entries: Vec<SourceEntry> = listed.iter().map(|l| l.entry.clone()).collect();
         let mut warning = None;
         let mut archived = vec![None; entries.len()];
         if let Some(rescan) = rescan {
-            while !rescan.is_finished() {
-                send(Event::ListingArchive { session, checked: checked.load(Ordering::Relaxed) });
-                thread::sleep(PROGRESS_EVERY * 2);
-            }
             let marked =
                 rescan.join().unwrap_or_else(|_| Err(UiError::new("other", "the archive check crashed")));
             match marked.and_then(|(archive, index)| {
@@ -835,30 +836,48 @@ impl Session {
     }
 }
 
-/// Files found so far, by origin: camera, screenshot, WhatsApp, other.
+/// How far the listing is.
 #[derive(Default)]
-struct Counts([AtomicUsize; 4]);
+struct Counts {
+    /// Files found so far, by origin: camera, screenshot, WhatsApp, other.
+    found: [AtomicUsize; 4],
+    /// The folder of the phone being read, and the path of the last one that had files.
+    step: Mutex<Option<(ListingStep, String)>>,
+}
 
 impl Counts {
-    fn add(&self, origin: Origin) {
-        let i = match origin {
+    fn index(origin: Origin) -> usize {
+        match origin {
             Origin::Camera => 0,
             Origin::Screenshot => 1,
             Origin::WhatsApp => 2,
             Origin::Other => 3,
-        };
-        self.0[i].fetch_add(1, Ordering::Relaxed);
+        }
     }
 
-    fn event(&self, session: u64, folder_done: usize, folder_total: usize) -> Event {
-        let by_origin = [0, 1, 2, 3].map(|i| self.0[i].load(Ordering::Relaxed));
-        Event::ListingProgress {
-            session,
-            found: by_origin.iter().sum(),
-            by_origin,
-            folder_done,
-            folder_total,
+    fn add(&self, origin: Origin) {
+        self.found[Counts::index(origin)].fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The phone is reading the folder `path`: 0 of 0 while it counts its files.
+    fn reading(&self, path: &str, done: usize, total: usize) {
+        let place = Counts::index(Origin::of_folder(path));
+        let mut step = lock(&self.step);
+        let (mut folder, mut last) = match step.take() {
+            Some((step, last)) if step.place == place => (step.folder, last),
+            _ => (0, String::new()),
+        };
+        if total > 0 && last != path {
+            folder += 1;
+            last = path.to_string();
         }
+        *step = Some((ListingStep { place, folder, done, total }, last));
+    }
+
+    fn event(&self, session: u64, listed: bool) -> Event {
+        let by_origin = [0, 1, 2, 3].map(|i| self.found[i].load(Ordering::Relaxed));
+        let step = lock(&self.step).as_ref().map(|(step, _)| *step).filter(|_| !listed);
+        Event::ListingProgress { session, found: by_origin.iter().sum(), by_origin, step, listed }
     }
 }
 

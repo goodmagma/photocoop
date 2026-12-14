@@ -52,24 +52,39 @@ use session::{ArchiveRef, Handle, Session};
 use thumbs::{DiskCache, Thumbs};
 use tiles::{Download, Http, Tile, Tiles};
 
+/// The folder of the phone being listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListingStep {
+    /// Where its files come from, as an index in `by_origin`: the places are read in order.
+    pub place: usize,
+    /// How many folders with files were met in this place, this one included.
+    pub folder: usize,
+    /// Files whose details were read, of those in the folder: 0 of 0 while they are counted.
+    pub done: usize,
+    pub total: usize,
+}
+
 /// Something the user interface wants to know as it happens.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Event {
     /// Listing: `found` photos and videos so far, `by_origin` of them from the camera,
-    /// screenshots, WhatsApp and elsewhere; inside a big phone folder, the details of
-    /// `folder_done` files of `folder_total` were read.
+    /// screenshots, WhatsApp and elsewhere; `step`: what is being read on a phone; `listed`:
+    /// nothing is left to read.
     ListingProgress {
         session: u64,
         found: usize,
         by_origin: [usize; 4],
-        folder_done: usize,
-        folder_total: usize,
+        step: Option<ListingStep>,
+        listed: bool,
     },
-    /// Listing done, checking the archive for files added or removed by hand.
+    /// The archive is being checked, during the listing, for files added or removed by hand:
+    /// `checked` files of `total`, which is not known until they are counted.
     ListingArchive {
         session: u64,
         checked: usize,
+        total: Option<usize>,
     },
     /// The files can be shown. `warning`: the archive could not be checked.
     ListingDone {
@@ -290,7 +305,7 @@ impl Engine {
                 let marked = {
                     let _writing = lock(&inner.write_lock);
                     Index::open(&index_path).map_err(UiError::from).and_then(|index| {
-                        index.rescan(&archive, &mut |_| {})?;
+                        index.rescan(&archive, &mut |_, _| {})?;
                         session.mark_archived(&archive, &index)
                     })
                 };
@@ -456,7 +471,7 @@ impl Engine {
         info
     }
 
-    /// Leaves the current source; its listing goes on in the background, unheard.
+    /// Leaves the current source. A listing still going on stops at the next files it reads.
     pub fn close_session(&self) {
         if let Some(old) = lock(&self.inner.session).take() {
             old.close();

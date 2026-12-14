@@ -71,7 +71,12 @@ pub fn run(args: FreeArgs) -> Result<()> {
             listing::list_folder(source, &mut push)?;
         }
         None => {
-            listing::list_phone(source, &PhoneOptions { whatsapp: true, whatsapp_sent: true }, &mut push)?;
+            listing::list_phone(
+                source,
+                &PhoneOptions { whatsapp: true, whatsapp_sent: true },
+                &|_, _, _| true,
+                &mut push,
+            )?;
         }
     }
     println!("{} photo(s) and video(s) listed in {}", candidates.len(), fmt::secs(start.elapsed()));

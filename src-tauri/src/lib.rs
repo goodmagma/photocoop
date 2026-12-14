@@ -27,7 +27,8 @@ mod updater;
 /// one: `PHOTOCOOP_DEMO_PHONE=<folder>`, whose subfolders play the phone's (`DCIM/Camera`…).
 /// `PHOTOCOOP_DEMO_UNPLUG=<path in it>` pulls its cable while that file is being deleted, for
 /// a few seconds. `PHOTOCOOP_DEMO_SLOW=<milliseconds>` makes it as slow as a real one to read a
-/// piece of a file. Debug builds only.
+/// piece of a file, `PHOTOCOOP_DEMO_SLOW_LIST=<milliseconds>` to list its folders. Debug builds
+/// only.
 #[cfg(debug_assertions)]
 mod demo {
     use std::path::Path;
@@ -49,6 +50,9 @@ mod demo {
         }
         if let Some(ms) = std::env::var("PHOTOCOOP_DEMO_SLOW").ok().and_then(|ms| ms.parse().ok()) {
             phone.slow_pieces(Duration::from_millis(ms));
+        }
+        if let Some(ms) = std::env::var("PHOTOCOOP_DEMO_SLOW_LIST").ok().and_then(|ms| ms.parse().ok()) {
+            phone.slow_lists(Duration::from_millis(ms));
         }
         engine.use_demo_phone(Arc::new(phone));
     }

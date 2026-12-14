@@ -7,12 +7,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use photocoop_core::scan::ScanRules;
+use photocoop_core::source::tell_progress;
 use photocoop_core::walk::{Node, WalkStats, walk_tree};
-use photocoop_core::{Clock, Deleted, Deleter, ErrorKind, Source, SourceEntry, SourceError};
+use photocoop_core::{Clock, Deleted, Deleter, ErrorKind, ListProgress, Source, SourceEntry, SourceError};
 
 use crate::worker::Worker;
 use crate::wpd::{self, Com, Device};
-use crate::{DeviceDetails, DeviceInfo, ListProgress, ListedObject, MtpOptions, StorageInfo};
+use crate::{DeviceDetails, DeviceInfo, ListedObject, MtpOptions, StorageInfo};
 
 /// Object ids per properties request. Each request has its own timeout, so a folder with
 /// thousands of files does not need one huge timeout.
@@ -42,7 +43,6 @@ pub struct MtpSource {
     details: DeviceDetails,
     options: MtpOptions,
     connection: Mutex<Connection>,
-    list_progress: Mutex<Option<ListProgress>>,
 }
 
 fn spawn_device(pnp_id: &str, options: &MtpOptions) -> Result<Arc<Worker<Device>>, SourceError> {
@@ -88,7 +88,6 @@ impl MtpSource {
             connection: Mutex::new(Connection { worker, pnp_id: pnp_id.to_string(), storage }),
             details,
             options,
-            list_progress: Mutex::new(None),
         })
     }
 
@@ -178,28 +177,20 @@ impl MtpSource {
         Err(last_err)
     }
 
-    /// Sets the function told about the progress of each folder listing.
-    pub fn set_list_progress(&self, progress: Option<ListProgress>) {
-        *self.list_progress.lock().unwrap_or_else(|p| p.into_inner()) = progress;
-    }
-
-    fn report_list_progress(&self, done: usize, found: usize) {
-        let progress = self.list_progress.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        if let Some(progress) = progress {
-            progress(done, found);
-        }
-    }
-
-    /// The children of the object `parent_id`. `report` tells the progress function about it.
-    fn children(&self, parent_id: &str, report: bool) -> Result<Vec<ListedObject>, SourceError> {
+    /// The children of the object `parent_id`, whose path is `path`: only to tell `progress`.
+    fn children(
+        &self,
+        parent_id: &str,
+        path: &str,
+        progress: &ListProgress<'_>,
+    ) -> Result<Vec<ListedObject>, SourceError> {
         let worker = self.worker();
         let timeouts = self.options.timeouts;
         let mode = self.options.props;
         let parent = parent_id.to_string();
+        tell_progress(progress, path, 0, 0)?;
         let ids = worker.call(timeouts.list, "listing a folder", move |d| d.child_ids(&parent))?;
-        if report {
-            self.report_list_progress(0, ids.len());
-        }
+        tell_progress(progress, path, 0, ids.len())?;
         let batch = if self.details.bulk_properties && mode == crate::PropsMode::Bulk {
             BULK_BATCH
         } else {
@@ -214,9 +205,7 @@ impl MtpSource {
                     d.infos(&chunk, mode, timeouts.list)
                 })?;
             out.extend(infos);
-            if report {
-                self.report_list_progress(out.len(), ids.len());
-            }
+            tell_progress(progress, path, out.len(), ids.len())?;
         }
         Ok(out)
     }
@@ -227,7 +216,7 @@ impl MtpSource {
         let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
         for (i, part) in parts.iter().enumerate() {
             let is_last = i + 1 == parts.len();
-            let children = self.children(&id, false)?;
+            let children = self.children(&id, path, &|_, _, _| true)?;
             let fits = |c: &&ListedObject| if is_last { c.is_dir == want_dir } else { c.is_dir };
             let found = children
                 .iter()
@@ -249,9 +238,9 @@ impl MtpSource {
     }
 
     /// Lists one folder (not recursive), with every object, hidden ones included.
-    pub fn list(&self, path: &str) -> Result<Vec<ListedObject>, SourceError> {
+    pub fn list(&self, path: &str, progress: &ListProgress<'_>) -> Result<Vec<ListedObject>, SourceError> {
         let id = self.resolve(path, true)?;
-        let mut children = self.children(&id, true)?;
+        let mut children = self.children(&id, path, progress)?;
         children.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
         Ok(children)
     }
@@ -282,15 +271,27 @@ impl Source for MtpSource {
         rules: &ScanRules,
         visit: &mut dyn FnMut(SourceEntry),
     ) -> Result<WalkStats, SourceError> {
+        self.walk_slowly(root, rules, &|_, _, _| true, visit)
+    }
+
+    fn walk_slowly(
+        &self,
+        root: &str,
+        rules: &ScanRules,
+        progress: &ListProgress<'_>,
+        visit: &mut dyn FnMut(SourceEntry),
+    ) -> Result<WalkStats, SourceError> {
         let root = root.trim_matches('/');
+        // Finding the folder can take a while too, on a phone just plugged in.
+        tell_progress(progress, root, 0, 0)?;
         let root_id = self.resolve(root, true)?;
         walk_tree(
             root,
             root_id,
             rules,
-            &mut |id: &String, _| {
+            &mut |id: &String, path| {
                 Ok(self
-                    .children(id, true)?
+                    .children(id, path, progress)?
                     .into_iter()
                     .map(|o| {
                         if o.is_dir {
@@ -323,7 +324,7 @@ impl Source for MtpSource {
             by_folder.entry(folder.to_string()).or_default().push(i);
         }
         for (folder, indexes) in by_folder {
-            let children = match self.list(&folder) {
+            let children = match self.list(&folder, &|_, _, _| true) {
                 Ok(children) => children,
                 Err(err) if err.kind == ErrorKind::NotFound => Vec::new(),
                 Err(err) => return Err(err),

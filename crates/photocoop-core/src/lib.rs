@@ -37,4 +37,4 @@ pub mod verified_copy;
 pub mod video_start;
 pub mod walk;
 
-pub use source::{Clock, Deleted, Deleter, ErrorKind, Source, SourceEntry, SourceError};
+pub use source::{Clock, Deleted, Deleter, ErrorKind, ListProgress, Source, SourceEntry, SourceError};

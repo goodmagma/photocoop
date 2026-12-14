@@ -76,6 +76,85 @@ fn open_mock(s: &Setup, source: Arc<MockSource>) -> u64 {
     info.session
 }
 
+#[test]
+fn tells_each_step_of_the_listing() {
+    let s = setup();
+    let archive = s.dir.path().join("Foto");
+    s.engine.set_archive(&archive).unwrap();
+    fs::write(archive.join("by-hand.jpg"), b"by hand").unwrap();
+    let source = phone();
+    for i in 0..60 {
+        source.add_file(&format!("{WHATSAPP}/Private/IMG-20261203-WA{i:04}.jpg"), b"x".to_vec(), None);
+    }
+    s.engine.open(Handle::Other(source), PhoneOptions::default());
+
+    let mut steps = Vec::new();
+    let mut archive_steps = Vec::new();
+    let mut listed = None;
+    loop {
+        match s.events.wait(|_| true) {
+            Event::ListingProgress { step: Some(step), listed: false, .. } => {
+                if steps.last() != Some(&step) {
+                    steps.push(step);
+                }
+            }
+            Event::ListingProgress { step: None, listed: true, found, by_origin, .. } => {
+                listed = Some((found, by_origin));
+            }
+            Event::ListingArchive { checked, total, .. } => archive_steps.push((checked, total)),
+            Event::ListingDone { warning, .. } => {
+                assert_eq!(warning, None);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let steps: Vec<_> = steps.iter().map(|s| (s.place, s.folder, s.done, s.total)).collect();
+    assert_eq!(
+        steps,
+        [
+            (0, 0, 0, 0),
+            (0, 1, 0, 2),
+            (0, 1, 2, 2),
+            // The three children of "WhatsApp Images": a photo, "Private" and "Sent", left out.
+            (2, 0, 0, 0),
+            (2, 1, 0, 3),
+            (2, 1, 3, 3),
+            (2, 1, 0, 0),
+            (2, 2, 0, 60),
+            (2, 2, 50, 60),
+            (2, 2, 60, 60),
+        ]
+    );
+    assert_eq!(listed, Some((63, [2, 0, 61, 0])));
+    assert_eq!(archive_steps.first(), Some(&(0, None)));
+    assert_eq!(archive_steps.last(), Some(&(1, Some(1))));
+}
+
+#[test]
+fn a_listing_left_behind_stops() {
+    let s = setup();
+    let source = phone();
+    for i in 0..1000 {
+        source.add_file(&format!("{CAMERA}/IMG_{i:04}.jpg"), b"x".to_vec(), None);
+    }
+    source.slow_lists(Duration::from_millis(100));
+    let first = s.engine.open(Handle::Other(source.clone()), PhoneOptions::default()).session;
+    s.events.wait(|e| matches!(e, Event::ListingProgress { step: Some(step), .. } if step.done > 0));
+    s.engine.close_session();
+    // Once it ended, only this test holds the phone.
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while Arc::strong_count(&source) > 1 {
+        assert!(Instant::now() < deadline, "the first listing goes on");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    lock(&s.events.list).clear();
+    source.slow_lists(Duration::ZERO);
+    let second = open_mock(&s, source);
+    assert_ne!(first, second);
+    assert_eq!(s.engine.items().unwrap().len(), 1003);
+}
+
 fn names(items: &[Item]) -> Vec<&str> {
     items.iter().map(|i| i.name.as_str()).collect()
 }
@@ -860,12 +939,12 @@ fn events_are_camel_case_json() {
         session: 1,
         found: 2,
         by_origin: [1, 0, 1, 0],
-        folder_done: 3,
-        folder_total: 4,
+        step: Some(ListingStep { place: 2, folder: 1, done: 3, total: 4 }),
+        listed: false,
     };
     assert_eq!(
         serde_json::to_string(&event).unwrap(),
-        r#"{"type":"listingProgress","session":1,"found":2,"byOrigin":[1,0,1,0],"folderDone":3,"folderTotal":4}"#
+        r#"{"type":"listingProgress","session":1,"found":2,"byOrigin":[1,0,1,0],"step":{"place":2,"folder":1,"done":3,"total":4},"listed":false}"#
     );
     let dest: DestRequest = serde_json::from_str(r#"{"kind":"archive","splitByDate":false}"#).unwrap();
     assert_eq!(dest, DestRequest::Archive { split_by_date: false, folder: None });

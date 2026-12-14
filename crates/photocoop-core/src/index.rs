@@ -585,7 +585,7 @@ impl Index {
     pub fn rescan(
         &self,
         archive: &Archive,
-        progress: &mut dyn FnMut(usize),
+        progress: &mut dyn FnMut(usize, usize),
     ) -> Result<RescanReport, IndexError> {
         let archive_id = self.archive_id(archive)?;
         let source = LocalSource::open(archive.root())?;
@@ -594,8 +594,9 @@ impl Index {
 
         let mut report = RescanReport::default();
         let mut seen = HashSet::new();
+        progress(0, entries.len());
         for (done, entry) in entries.iter().enumerate() {
-            progress(done + 1);
+            progress(done + 1, entries.len());
             seen.insert(entry.path.clone());
             self.rescan_file(archive, archive_id, entry, &mut report)?;
         }
@@ -861,9 +862,10 @@ mod tests {
         fs::write(archive.tmp_dir().join("x.jpg"), b"temporary").unwrap();
         index.add_photo(id, &new_photo("2025/01/gone.jpg", b"gone"), None).unwrap();
 
-        let mut seen = 0;
-        let report = index.rescan(&archive, &mut |n| seen = n).unwrap();
-        assert_eq!((report.added, report.removed, report.unchanged, seen), (2, 1, 0, 2));
+        let mut seen = Vec::new();
+        let report = index.rescan(&archive, &mut |n, total| seen.push((n, total))).unwrap();
+        assert_eq!((report.added, report.removed, report.unchanged), (2, 1, 0));
+        assert_eq!(seen, [(0, 2), (1, 2), (2, 2)]);
         assert!(report.errors.is_empty());
 
         let photo = index.find_by_path(id, "2026/11/IMG_1.jpg").unwrap().unwrap();
@@ -876,7 +878,7 @@ mod tests {
         assert_eq!(wa.origin, Origin::WhatsApp);
         assert_eq!(wa.taken.unwrap().source, DateSource::FileName);
 
-        let report = index.rescan(&archive, &mut |_| {}).unwrap();
+        let report = index.rescan(&archive, &mut |_, _| {}).unwrap();
         assert_eq!((report.added, report.removed, report.unchanged), (0, 0, 2));
     }
 
@@ -894,7 +896,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"same for all").unwrap();
         }
-        let report = index.rescan(&archive, &mut |_| {}).unwrap();
+        let report = index.rescan(&archive, &mut |_, _| {}).unwrap();
         assert_eq!(report.added, 5);
         let mut paths: Vec<String> = index.photos(id).unwrap().into_iter().map(|p| p.rel_path).collect();
         paths.sort();
@@ -909,7 +911,7 @@ mod tests {
             ]
         );
         fs::remove_file(dir.path().join("Natale/a.jpg")).unwrap();
-        let report = index.rescan(&archive, &mut |_| {}).unwrap();
+        let report = index.rescan(&archive, &mut |_, _| {}).unwrap();
         assert_eq!((report.removed, report.unchanged), (1, 4));
     }
 }

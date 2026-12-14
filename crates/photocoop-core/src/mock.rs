@@ -10,8 +10,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::scan::ScanRules;
-use crate::source::{Clock, Deleted, Deleter, ErrorKind, Source, SourceEntry, SourceError};
+use crate::source::{
+    Clock, Deleted, Deleter, ErrorKind, ListProgress, Source, SourceEntry, SourceError, tell_progress,
+};
 use crate::walk::{Node, WalkStats, walk_tree};
+
+/// Files whose details are read at once while a folder is listed, as from a phone.
+const LIST_BATCH: usize = 50;
 
 /// A failure to inject. Each fires once, the first time its file is opened or read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +64,7 @@ struct State {
     failing_reconnects: u32,
     reconnect_delay: Duration,
     piece_delay: Duration,
+    list_delay: Duration,
     opened: Vec<String>,
     pieces: Vec<String>,
     reconnects: u32,
@@ -117,6 +123,12 @@ impl MockSource {
     /// Each [`Source::read_at`] waits `delay`, like a real phone: to show the reading in a demo.
     pub fn slow_pieces(&self, delay: Duration) {
         self.state().piece_delay = delay;
+    }
+
+    /// Counting the files of a folder, and reading the details of each 50 of them, wait
+    /// `delay`, like a phone just plugged in: to show the listing in a demo.
+    pub fn slow_lists(&self, delay: Duration) {
+        self.state().list_delay = delay;
     }
 
     /// Pulls the cable now.
@@ -188,6 +200,24 @@ impl MockSource {
     }
 
     /// Lists the children of folder `dir` (empty for the root).
+    /// The children of a folder, as slowly as [`MockSource::slow_lists`] asks for.
+    fn list(&self, dir: &str, progress: &ListProgress<'_>) -> Result<Vec<Node<String>>, SourceError> {
+        let wait = || std::thread::sleep(self.state().list_delay);
+        tell_progress(progress, dir, 0, 0)?;
+        wait();
+        let children = {
+            let state = self.state();
+            Self::check_connected(&state)?;
+            Self::children(&state, dir)
+        };
+        for done in (0..children.len()).step_by(LIST_BATCH) {
+            tell_progress(progress, dir, done, children.len())?;
+            wait();
+        }
+        tell_progress(progress, dir, children.len(), children.len())?;
+        Ok(children)
+    }
+
     fn children(state: &State, dir: &str) -> Vec<Node<String>> {
         let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
         let mut dirs = BTreeSet::new();
@@ -226,6 +256,16 @@ impl Source for MockSource {
         rules: &ScanRules,
         visit: &mut dyn FnMut(SourceEntry),
     ) -> Result<WalkStats, SourceError> {
+        self.walk_slowly(root, rules, &|_, _, _| true, visit)
+    }
+
+    fn walk_slowly(
+        &self,
+        root: &str,
+        rules: &ScanRules,
+        progress: &ListProgress<'_>,
+        visit: &mut dyn FnMut(SourceEntry),
+    ) -> Result<WalkStats, SourceError> {
         let root = root.trim_matches('/');
         let generation = {
             let state = self.state();
@@ -240,11 +280,7 @@ impl Source for MockSource {
             root,
             root.to_string(),
             rules,
-            &mut |dir: &String, _| {
-                let state = self.state();
-                Self::check_connected(&state)?;
-                Ok(Self::children(&state, dir))
-            },
+            &mut |dir: &String, _| self.list(dir, progress),
             &|path| Some(Self::locator(generation, path)),
             visit,
         )

@@ -154,6 +154,18 @@ pub trait Source {
         visit: &mut dyn FnMut(SourceEntry),
     ) -> Result<WalkStats, SourceError>;
 
+    /// Like [`Source::walk`], for sources that can take minutes to list a folder: `progress` is
+    /// told how far they are inside each one, and can stop them. The others never call it.
+    fn walk_slowly(
+        &self,
+        root: &str,
+        rules: &ScanRules,
+        _progress: &ListProgress<'_>,
+        visit: &mut dyn FnMut(SourceEntry),
+    ) -> Result<WalkStats, SourceError> {
+        self.walk(root, rules, visit)
+    }
+
     /// Opens a file for reading. Read errors carry a [`SourceError`] (see
     /// [`SourceError::from_io`]).
     fn open(&self, entry: &SourceEntry) -> Result<Box<dyn Read + Send + '_>, SourceError>;
@@ -187,6 +199,26 @@ pub trait Source {
     /// an explicit confirmation of the user.
     fn deleter(&self) -> Result<Box<dyn Deleter + '_>, SourceError> {
         Err(SourceError::new(ErrorKind::Unsupported, "this source is read-only"))
+    }
+}
+
+/// Called while a folder is listed, with its path, the number of files whose details were read
+/// so far and the number of files found in it: 0 of 0 while they are being counted. The first
+/// listing of a big folder of a phone can take minutes: this lets the user see that it moves.
+/// The answer `false` stops the listing, with [`ErrorKind::Cancelled`].
+pub type ListProgress<'a> = dyn Fn(&str, usize, usize) -> bool + 'a;
+
+/// Calls `progress`, and turns its answer into an error when it stops the listing.
+pub fn tell_progress(
+    progress: &ListProgress<'_>,
+    path: &str,
+    done: usize,
+    total: usize,
+) -> Result<(), SourceError> {
+    if progress(path, done, total) {
+        Ok(())
+    } else {
+        Err(SourceError::new(ErrorKind::Cancelled, "the listing was stopped"))
     }
 }
 

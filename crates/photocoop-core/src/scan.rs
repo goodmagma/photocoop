@@ -45,6 +45,11 @@ impl Origin {
             .unwrap_or_else(|| Origin::guess(path.rsplit('/').next().unwrap_or(path)))
     }
 
+    /// The origin of the files of a folder of a phone, one of the preset folders or inside one.
+    pub fn of_folder(path: &str) -> Origin {
+        Origin::of_path(&format!("{path}/"))
+    }
+
     /// A guess from the file name alone, for files whose folder is not known.
     pub fn guess(file_name: &str) -> Origin {
         let lower = file_name.to_ascii_lowercase();
@@ -310,6 +315,15 @@ mod tests {
         assert!(rules.include_file(".nomedia"));
         assert!(rules.include_file("notes.txt"));
         assert_eq!(rules.skip_dir(".Statuses", true), None);
+    }
+
+    #[test]
+    fn folders_have_the_origin_of_their_preset() {
+        for p in ANDROID_FOLDERS {
+            assert_eq!(Origin::of_folder(p.path), p.origin);
+            assert_eq!(Origin::of_folder(&format!("{}/Private", p.path)), p.origin);
+        }
+        assert_eq!(Origin::of_folder("Download"), Origin::Other);
     }
 
     #[test]

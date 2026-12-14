@@ -84,9 +84,9 @@ pub fn rescan(args: RescanArgs) -> Result<()> {
         .with_context(|| format!("{} is not a PhotoCoop archive", args.archive.display()))?;
     let index = open_index(args.index.as_deref())?;
     let start = Instant::now();
-    let report = index.rescan(&archive, &mut |n| {
-        if n % 500 == 0 {
-            println!("  {n} file(s)…");
+    let report = index.rescan(&archive, &mut |n, total| {
+        if n > 0 && n % 500 == 0 {
+            println!("  {n} of {total} file(s)…");
         }
     })?;
     println!(
@@ -227,7 +227,7 @@ fn list(source: &dyn Source, args: &ImportArgs) -> Result<Vec<Listed>> {
         }
         (None, None) => {
             let options = PhoneOptions { whatsapp: !args.no_whatsapp, whatsapp_sent: args.whatsapp_sent };
-            listing::list_phone(source, &options, &mut |l| found.push(l))?;
+            listing::list_phone(source, &options, &|_, _, _| true, &mut |l| found.push(l))?;
         }
     }
     Ok(found)
