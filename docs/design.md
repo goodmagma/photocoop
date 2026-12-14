@@ -58,7 +58,8 @@ new folder. It can be changed later.
 - Index: SQLite (`rusqlite`, `bundled`), versioned migrations.
 - Hash: BLAKE3.
 - Metadata: `nom-exif` (JPEG, HEIC and MP4/MOV container metadata in one crate).
-- Thumbnails, no image library: the phone's own thumbnails over MTP. For files on disk (the
+- Thumbnails, no image library: the phone's own thumbnails over MTP for photos, the first frame
+  for videos (see "Videos on the phone"). For files on disk (the
   archive, a folder), on Windows, the thumbnails of the system (Windows Shell
   `IShellItemImageFactory`, encoded to JPEG with WIC): the same as File Explorer's, upright,
   for every format Windows knows, HEIC included once the HEIF extension is installed, and
@@ -99,6 +100,28 @@ src/                frontend: React screens, typed i18n dictionaries (it, en, de
   already upright (portrait photos are stored with rotated pixels and orientation 1). Phones
   that keep the rotation only in EXIF would show some thumbnails sideways: to check on other
   models.
+
+## Videos on the phone
+
+The phone gives no thumbnail for videos, and File Explorer shows none either. Reading a whole
+video takes seconds, so PhotoCoop reads only a few pieces of it:
+
+- `Source::read_at` reads from any offset. Over MTP it is Android's `GetPartialObject64`, sent
+  through WPD as a vendor operation declared as reading: the phone stays opened read-only.
+- `video_start` finds the index of an MP4 or MOV (`moov`, at the start or at the end) and the
+  first frame, and makes a video of one frame out of them, turned like the original. Windows
+  makes the thumbnail of that one as of any other video (`shell::video_image`), from a temporary
+  file deleted at once. Nothing is decoded here. The index also has the date, the place and the
+  duration for the large preview.
+- On the phone tested (615 videos, 20 tried): 20 first frames, 1.2 to 2.2 MB read for each, about
+  0.2 s each.
+- The pictures are kept in `%LOCALAPPDATA%\PhotoCoop\thumbs`, named by the phone, the path, the
+  size and the time of the file: the next time nothing is read. A video without a first frame is
+  not read again until the phone is opened again.
+- A phone that does not know the operation, or stops answering, is not asked again: its videos
+  keep the plain sign.
+- During a copy, or while space is freed, no piece is read (`Session::quiet`): the phone does one
+  thing at a time.
 
 ## Archive, viewer and map (M3)
 

@@ -96,8 +96,10 @@ src/                its screens (React, TypeScript), texts in six languages
 - The index and the settings: `%APPDATA%\PhotoCoop` on Windows.
 - The lists of what was deleted from the phone: `%APPDATA%\PhotoCoop\logs`, as text files.
 - Thumbnails and map tiles: the folders `thumbs` and `tiles` in `%LOCALAPPDATA%\PhotoCoop` on
-  Windows. "Empty" in "Settings" empties them at any time, and PhotoCoop makes them again. Do
-  not delete the whole `PhotoCoop` folder: the installer puts the app there too.
+  Windows. The thumbnails include the first frame of the videos you looked at on the phone, even
+  those you did not copy. "Empty" in "Settings" empties both folders at any time, and PhotoCoop
+  makes them again. Do not delete the whole `PhotoCoop` folder: the installer puts the app there
+  too.
 
 ## Download
 
@@ -124,6 +126,7 @@ photocoop mtp devices                       # phones connected over USB
 photocoop mtp scan                          # count files in the usual Android folders
 photocoop mtp ls DCIM/Camera                # list a folder
 photocoop mtp thumbs DCIM/Camera            # time the phone's thumbnails
+photocoop mtp pieces DCIM/Camera            # time the first frames of videos, and the places
 photocoop import --archive D:\Photos --plan # what an import from the phone would copy
 photocoop import --archive D:\Photos        # copy into the archive, by year and month
 photocoop import --from E:\DCIM --to F:\Copy # copy a folder into another folder
