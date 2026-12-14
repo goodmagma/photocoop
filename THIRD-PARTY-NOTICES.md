@@ -27,6 +27,21 @@ The full list, with every library's version, licence and licence text, is in
 Some of the Rust crates (cssparser, selectors, dtoa-short, option-ext) are under the Mozilla
 Public License 2.0. PhotoCoop uses them unmodified, and their source is available on crates.io.
 
+## Names of places
+
+The names of the towns next to the photos come from a list inside the program,
+`crates/photocoop-core/data/places.bin`, made by `scripts/make-places.py` from:
+
+- "Confini delle unità amministrative a fini statistici al 1° gennaio 2026", simplified version,
+  by Istat, the Italian National Institute of Statistics (<https://www.istat.it>), under the
+  Creative Commons Attribution 4.0 licence. Changed: the boundaries of the municipalities became
+  a grid of cells about 100 m wide.
+- The towns of GeoNames (<https://www.geonames.org>), under the Creative Commons Attribution 4.0
+  licence. Changed: only the towns outside Italy with more than 500 people are kept, with their
+  name, country, position and size.
+
+The licence: <https://creativecommons.org/licenses/by/4.0/>. The data comes with no warranty.
+
 ## Map data
 
 The map shows tiles from OpenStreetMap by default. The data is © OpenStreetMap contributors,

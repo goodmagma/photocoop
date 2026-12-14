@@ -6,6 +6,7 @@
 //! - [`walk`]: a recursive walker that applies the scan rules to any tree of folders.
 //! - [`datetime`], [`name_date`], [`metadata`], [`dating`]: when a photo was taken.
 //! - [`thumbnail`], [`video_start`]: a small picture of a photo or a video, reading little of it.
+//! - [`places`]: the name of the town a photo was taken in, with no network.
 //! - [`archive`]: the archive folder; [`index`]: the SQLite index of what it holds;
 //!   [`folders`]: its folders, by year and month or chosen by the user.
 //! - [`listing`]: listing the photos of a phone or a folder; [`import`]: copying them;
@@ -27,6 +28,7 @@ pub mod metadata;
 pub mod mock;
 pub mod name_date;
 pub mod paths;
+pub mod places;
 pub mod platform;
 pub mod scan;
 pub mod source;
