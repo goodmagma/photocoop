@@ -58,6 +58,7 @@ struct State {
     /// Reconnection attempts that fail before one succeeds, and how long each one takes.
     failing_reconnects: u32,
     reconnect_delay: Duration,
+    piece_delay: Duration,
     opened: Vec<String>,
     pieces: Vec<String>,
     reconnects: u32,
@@ -111,6 +112,11 @@ impl MockSource {
     /// that is really gone: to show the waiting in a demo.
     pub fn slow_reconnects(&self, delay: Duration) {
         self.state().reconnect_delay = delay;
+    }
+
+    /// Each [`Source::read_at`] waits `delay`, like a real phone: to show the reading in a demo.
+    pub fn slow_pieces(&self, delay: Duration) {
+        self.state().piece_delay = delay;
     }
 
     /// Pulls the cable now.
@@ -268,6 +274,10 @@ impl Source for MockSource {
 
     /// A fault of the file fires at its first piece, wherever it is.
     fn read_at(&self, entry: &SourceEntry, offset: u64, len: usize) -> Result<Vec<u8>, SourceError> {
+        let delay = self.state().piece_delay;
+        if !delay.is_zero() {
+            std::thread::sleep(delay);
+        }
         let mut state = self.state();
         Self::check_connected(&state)?;
         Self::check_locator(&state, entry)?;

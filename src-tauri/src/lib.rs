@@ -26,7 +26,8 @@ mod updater;
 /// A phone in memory, made from a folder, for trying the app in development without a real
 /// one: `PHOTOCOOP_DEMO_PHONE=<folder>`, whose subfolders play the phone's (`DCIM/Camera`…).
 /// `PHOTOCOOP_DEMO_UNPLUG=<path in it>` pulls its cable while that file is being deleted, for
-/// a few seconds. Debug builds only.
+/// a few seconds. `PHOTOCOOP_DEMO_SLOW=<milliseconds>` makes it as slow as a real one to read a
+/// piece of a file. Debug builds only.
 #[cfg(debug_assertions)]
 mod demo {
     use std::path::Path;
@@ -45,6 +46,9 @@ mod demo {
             phone.add_fault(Fault::Delete { path, kind: ErrorKind::Disconnected });
             phone.fail_reconnects(4);
             phone.slow_reconnects(Duration::from_secs(1));
+        }
+        if let Some(ms) = std::env::var("PHOTOCOOP_DEMO_SLOW").ok().and_then(|ms| ms.parse().ok()) {
+            phone.slow_pieces(Duration::from_millis(ms));
         }
         engine.use_demo_phone(Arc::new(phone));
     }
@@ -197,7 +201,7 @@ async fn read_places(engine: State<'_, Engine>, session: u64) -> Result<()> {
     engine.read_places(session)
 }
 
-/// The bytes of the cache: thumbnails and map tiles.
+/// The bytes of the cache: thumbnails, places and map tiles.
 #[tauri::command]
 async fn cache_size(engine: State<'_, Engine>) -> Result<u64> {
     Ok(engine.cache_size())
