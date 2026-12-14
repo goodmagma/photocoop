@@ -54,11 +54,12 @@ export const es: Record<Key, string> = {
   "reading.whatsapp": "WhatsApp",
   "reading.other": "Otras carpetas",
   "reading.waiting": "en espera",
-  "reading.phoneList": "El teléfono está preparando la lista: {done} de {total}",
+  "reading.counting": "contando los archivos…",
+  "reading.files": "{done} de {total}",
+  "reading.folderFiles": "carpeta {n}: {done} de {total}",
   "reading.note":
     "La primera vez, el teléfono puede tardar un par de minutos en preparar la lista. Déjalo conectado y desbloqueado.",
-  "reading.archive": "Comprobando el archivo…",
-  "reading.archiveCount": "Comprobando el archivo: {n} archivos",
+  "reading.archive": "Comprobación del archivo",
   "reading.failed": "No puedo leer las fotos",
 
   "error.phoneGone": "El teléfono se ha desconectado.",

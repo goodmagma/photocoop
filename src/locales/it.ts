@@ -61,11 +61,12 @@ export const it = {
   "reading.whatsapp": "WhatsApp",
   "reading.other": "Altre cartelle",
   "reading.waiting": "in attesa",
-  "reading.phoneList": "Il telefono sta preparando l'elenco: {done} di {total}",
+  "reading.counting": "conto i file…",
+  "reading.files": "{done} di {total}",
+  "reading.folderFiles": "cartella {n}: {done} di {total}",
   "reading.note":
     "La prima volta il telefono può metterci un paio di minuti a preparare l'elenco. Tienilo collegato e sbloccato.",
-  "reading.archive": "Controllo l'archivio…",
-  "reading.archiveCount": "Controllo l'archivio: {n} file",
+  "reading.archive": "Controllo dell'archivio",
   "reading.failed": "Non riesco a leggere le foto",
 
   // errors, by code (see crates/photocoop-session/src/error.rs)

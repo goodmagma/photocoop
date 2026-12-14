@@ -166,10 +166,11 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* --- reading -------------------------------------------------------------------------------- */
 /* From the top, not centred: a line that comes or goes below must not move the hen and the count. */
-.reading { padding-top: clamp(36px, 10vh, 120px); gap: 14px; }
+.reading { padding-top: clamp(24px, 6vh, 100px); gap: 14px; }
 /* The hen of the logo, in its scenes (src/hen.tsx). */
 .hen { display: block; flex: none; height: auto; }
 .reading-hen { width: 240px; }
+@media (max-height: 720px) { .reading-hen { width: 150px; } }
 .copy-hen { width: 100%; }
 .copy-hen-walker { transition: transform 0.4s linear; }
 .happy-hen { width: 210px; margin-top: 4px; }
@@ -181,9 +182,12 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .count { display: flex; flex-direction: column; align-items: center; font-size: 42px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .count small { font-size: 14px; font-weight: 400; color: var(--muted); }
-.places { list-style: none; padding: 0; margin: 6px 0; min-width: 340px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
-.places li { display: flex; justify-content: space-between; gap: 24px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.places { list-style: none; padding: 0; margin: 6px 0; width: 100%; max-width: 440px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+.places li { padding: 8px 16px 12px; border-top: 1px solid var(--border); }
 .places li:first-child { border-top: none; }
+.places:empty { display: none; }
+.places .place { display: flex; justify-content: space-between; gap: 24px; margin-bottom: 6px; }
+.places .bar { height: 6px; }
 .places .pc { font-variant-numeric: tabular-nums; }
 .places .pc.ok { color: var(--ok); font-weight: 600; }
 .note { color: var(--muted); max-width: 440px; text-align: center; margin: 0; }
@@ -284,6 +288,10 @@ button.place-name:hover { background: var(--accent-line); }
 .bar { height: 12px; background: var(--sunken); border-radius: 6px; overflow: hidden; }
 .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.1s linear; }
 .bar > div.paused { background: #d2a463; }
+.bar.full > div { background: var(--ok); }
+/* How much there is to do is not known yet. */
+.bar.moving > div { width: 30%; animation: bar-moving 1.4s ease-in-out infinite alternate; }
+@keyframes bar-moving { from { transform: translateX(0); } to { transform: translateX(233.4%); } }
 .cp-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .current { display: flex; gap: 12px; align-items: center; }
 .current .thumb { width: 56px; height: 56px; border-radius: 6px; flex: none; overflow: hidden; background: var(--placeholder); display: grid; place-items: center; color: var(--placeholder-icon); }

@@ -58,11 +58,12 @@ export const fr: Record<Key, string> = {
   "reading.whatsapp": "WhatsApp",
   "reading.other": "Autres dossiers",
   "reading.waiting": "en attente",
-  "reading.phoneList": "Le téléphone prépare la liste : {done} sur {total}",
+  "reading.counting": "comptage des fichiers…",
+  "reading.files": "{done} sur {total}",
+  "reading.folderFiles": "dossier {n} : {done} sur {total}",
   "reading.note":
     "La première fois, le téléphone peut mettre quelques minutes à préparer la liste. Laissez-le branché et déverrouillé.",
-  "reading.archive": "Je vérifie l'archive…",
-  "reading.archiveCount": "Je vérifie l'archive : {n} fichiers",
+  "reading.archive": "Vérification de l'archive",
   "reading.failed": "Je n'arrive pas à lire les photos",
 
   // errors, by code (see crates/photocoop-session/src/error.rs)

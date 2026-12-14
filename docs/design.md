@@ -90,6 +90,12 @@ src/                frontend: React screens, typed i18n dictionaries (it, en, de
 - Each source opened gets a new session number. Thumbnails and previews are served by the
   `thumb:` and `preview:` schemes at `<session>-<id>`: an address never changes meaning, so
   the window may cache it.
+- While a phone is listed, the window shows each step with its bar: camera, screenshots,
+  WhatsApp, and the check of the archive, which goes on meanwhile. The phone tells the folder it
+  is reading and how many of its files are done (`Source::walk_slowly`); while it counts them the
+  bar only moves. WhatsApp has several folders, whose sizes are known one at a time, so each has
+  its own bar ("cartella 2: 500 di 3800"). "Annulla" stops the listing at the next files read.
+- The menu of the right button, which is the browser's, is off except in text fields.
 - Thumbnails come from one thread with a last-in-first-out queue (the tiles just scrolled into
   view first) and a 32 MB cache. They are dropped when a copy starts.
 - A phone refuses to open a file twice ("busy"): whole files are read one at a time, and the
@@ -227,7 +233,8 @@ a folder before the copy: "Luoghi" and "Mappa".
 - Development builds only: `PHOTOCOOP_DEMO_PHONE=<folder>` replaces the phone with a phone in
   memory filled from that folder, and `PHOTOCOOP_DEMO_UNPLUG` makes it go away while deleting,
   to try freeing space without a real phone. `PHOTOCOOP_DEMO_SLOW=<milliseconds>` makes it slow
-  to read a piece of a file, to watch the places arrive.
+  to read a piece of a file, to watch the places arrive, and
+  `PHOTOCOOP_DEMO_SLOW_LIST=<milliseconds>` to list its folders.
 
 ## Platforms, updates and releases (M5)
 

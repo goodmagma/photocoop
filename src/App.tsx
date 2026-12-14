@@ -70,9 +70,9 @@ type Screen =
 const NO_LISTING: Listing = {
   found: 0,
   byOrigin: [0, 0, 0, 0],
-  folderDone: 0,
-  folderTotal: 0,
-  archiveChecked: null,
+  step: null,
+  listed: false,
+  archive: null,
   error: null,
 };
 
@@ -242,12 +242,12 @@ export function App() {
           ...l,
           found: e.found,
           byOrigin: e.byOrigin,
-          folderDone: e.folderDone,
-          folderTotal: e.folderTotal,
+          step: e.step,
+          listed: e.listed,
         }));
         break;
       case "listingArchive":
-        setListing((l) => ({ ...l, archiveChecked: e.checked }));
+        setListing((l) => ({ ...l, archive: { checked: e.checked, total: e.total } }));
         break;
       case "listingDone":
         if (e.warning) showToast(errorText(e.warning));

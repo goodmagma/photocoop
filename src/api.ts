@@ -238,6 +238,17 @@ export interface FreeReport {
   archive: string;
 }
 
+/** Mirrors `ListingStep` in crates/photocoop-session/src/lib.rs: the folder being listed. */
+export interface ListingStep {
+  /** Where its files come from, as an index in `byOrigin`: the places are read in order. */
+  place: number;
+  /** How many folders with files were met in this place, this one included. */
+  folder: number;
+  /** Files read of those in the folder: 0 of 0 while they are counted. */
+  done: number;
+  total: number;
+}
+
 /** Mirrors `Event` in crates/photocoop-session/src/lib.rs. */
 export type EngineEvent =
   | {
@@ -245,10 +256,10 @@ export type EngineEvent =
       session: number;
       found: number;
       byOrigin: [number, number, number, number];
-      folderDone: number;
-      folderTotal: number;
+      step: ListingStep | null;
+      listed: boolean;
     }
-  | { type: "listingArchive"; session: number; checked: number }
+  | { type: "listingArchive"; session: number; checked: number; total: number | null }
   | { type: "listingDone"; session: number; count: number; warning: UiError | null }
   | { type: "listingFailed"; session: number; error: UiError }
   | { type: "itemsChanged"; session: number }
