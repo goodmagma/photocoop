@@ -25,7 +25,7 @@
 
 PhotoCoop is an open-source desktop app that backs up the photos and videos of an Android
 phone into a tidy archive on your computer, and lets you browse and organise them there:
-a gallery by date, a detail view with the place on a map, and folders you name yourself.
+a gallery by date and by place, a map, a detail view, and folders you name yourself.
 
 The name comes from the chicken coop, the safe place where the hens come home. It also reads
 as *co-op*, which suits an open-source project. The logo is one of those hens, with a camera
@@ -52,7 +52,8 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
   and checks that the phone's file is still the one that was copied. Every file deleted or
   kept is written to a log you can read.
 - **Local-first.** No account, no cloud, no telemetry. PhotoCoop connects to two places only,
-  and never sends them your photos or their places:
+  and never sends them your photos or their places (the names of the towns come from a list
+  inside the app, so nobody is asked where a photo was taken):
   - **GitHub, to look for a new version**, at start and every 6 hours. It downloads a small
     file with the number of the latest version; GitHub sees your IP address, as for any
     download. You can turn this off in "About PhotoCoop" and check by hand there. An update is
@@ -71,8 +72,9 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
 
 1. Import from an Android phone over USB (MTP), or from a local folder.
 2. Archive by date, with integrity checks and de-duplication by content.
-3. Gallery, single-photo viewer with details and a mini map, map of all photos, folders,
-   filters (year, origin such as camera, WhatsApp or screenshots, with or without location).
+3. Gallery by year, month, day or place, map of all photos, single-photo viewer with details
+   and a mini map, folders, filters (origin such as camera, WhatsApp or screenshots, with or
+   without location). Places and map also for the phone, before the copy.
 4. Free up space on the phone, only for files already copied and verified.
 5. Italian, English, German, Spanish, French and Portuguese; light, dark or the system's theme.
 
@@ -95,11 +97,11 @@ src/                its screens (React, TypeScript), texts in six languages
 - The archive: the folder you choose, plain files by year and month.
 - The index and the settings: `%APPDATA%\PhotoCoop` on Windows.
 - The lists of what was deleted from the phone: `%APPDATA%\PhotoCoop\logs`, as text files.
-- Thumbnails and map tiles: the folders `thumbs` and `tiles` in `%LOCALAPPDATA%\PhotoCoop` on
-  Windows. The thumbnails include the first frame of the videos you looked at on the phone, even
-  those you did not copy. "Empty" in "Settings" empties both folders at any time, and PhotoCoop
-  makes them again. Do not delete the whole `PhotoCoop` folder: the installer puts the app there
-  too.
+- Thumbnails, places and map tiles: the folders `thumbs`, `places` and `tiles` in
+  `%LOCALAPPDATA%\PhotoCoop` on Windows. The thumbnails include the first frame of the videos you
+  looked at on the phone, and the places the coordinates of its photos, even of those you did not
+  copy. "Empty" in "Settings" empties these folders at any time, and PhotoCoop makes them again.
+  Do not delete the whole `PhotoCoop` folder: the installer puts the app there too.
 
 ## Download
 

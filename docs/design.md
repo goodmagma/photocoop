@@ -144,8 +144,8 @@ video takes seconds, so PhotoCoop reads only a few pieces of it:
   into a large JPEG by Windows), zooms with double click and the wheel, and drags when zoomed.
   Videos play in the window through the `video:` scheme, which answers byte ranges; a video the
   window cannot play (HEVC without the extension) opens in the system's player. The panel shows
-  the details from the index, the place as coordinates (place names would need a geocoder: no),
-  a small map, the path in the archive and "Mostra nella cartella". Nothing is changed.
+  the details from the index, the place as the name of the town and its coordinates (see
+  "Places"), a small map, the path in the archive and "Mostra nella cartella". Nothing is changed.
 - The map asks first: the tiles are downloaded only after the user agrees, and a setting turns
   the map off again (`map` in `settings.json`; `mapTiles` sets another provider, with `{z}`,
   `{x}` and `{y}`). Tiles are requested by the window at `tile://localhost/<z>/<x>/<y>` and
@@ -157,6 +157,43 @@ video takes seconds, so PhotoCoop reads only a few pieces of it:
 - Photos with a place are grouped on the map; each group shows its newest photo and how many
   there are. A click zooms in until the group splits; photos taken at the same spot open in
   the viewer. The side panel lists what is in view.
+
+## Places
+
+After Anni, Mesi and Giorni the grid has two more views, for the archive, for the phone and for
+a folder before the copy: "Luoghi" and "Mappa".
+
+- "Luoghi" is like the months: inside each month, the photos of each town together, with the
+  days and the name ("5–12 set 2026 · Piombino LI"). Days in a row in the same town make one
+  block. Files without a place close the month. A click on the name opens the map there.
+- "Mappa" takes the place of the old "Mappa" tab and works under the same filters. Photos are
+  chosen on it too: a circle on each group chooses all its photos, and the side panel has
+  "Seleziona tutte le N di questa zona". Then they are copied, or moved into a folder, with the
+  same bar as in the grid.
+- The names come from a list inside the program (`photocoop-core/data/places.bin`, 5.6 MB, about
+  3 MB more in the installer), so nothing about the photos goes out. An online service was left
+  out for this reason: it would learn where each photo was taken, and the public one of
+  OpenStreetMap does not accept this use (one request a second for all the users of an app).
+  - Italy: the boundaries of the municipalities (Istat, 1 January 2026) as a grid of cells about
+    100 m wide. The name is right, except within about 100 m of a boundary.
+  - The other countries: the towns of GeoNames with more than 500 people. The nearest one, where
+    a larger town counts as a little nearer; none past 30 km, and then the coordinates are shown.
+    Tried on Italy, where the answer is known, this rule gives the right municipality for 9
+    photos out of 10 taken where people live.
+  - `scripts/make-places.py` makes the list again from the two downloads. Both are under CC BY
+    4.0: see `THIRD-PARTY-NOTICES.md`.
+- The archive knows the places from its index. For the phone, the first time one of the two
+  views is opened, the start of each file is read (`Session::start_places`): 70 KB of a photo,
+  the index of a video. Newest first, in the background, with a bar that tells how far it is;
+  the views fill up meanwhile. On the phone tested a photo takes about 7 ms and a video up to
+  0.2 s: under two minutes for 6,000 files.
+  - WhatsApp files and screenshots have no place and are not read. Files already in the archive
+    take it from the index.
+  - The large preview goes first, and during a copy or while space is freed nothing is read. If
+    the phone goes away the reading stops, with "Riprova".
+  - What was read is kept in `%LOCALAPPDATA%\PhotoCoop\places\places.txt`: a line for each
+    file, with a hash of the phone, the path, the size and the time of the file, and the
+    coordinates. The next time only new files are read.
 
 ## Filters and freeing space (M4)
 
@@ -189,7 +226,8 @@ video takes seconds, so PhotoCoop reads only a few pieces of it:
 - `photocoop free --plan` prints the same plan from the command line; it never deletes.
 - Development builds only: `PHOTOCOOP_DEMO_PHONE=<folder>` replaces the phone with a phone in
   memory filled from that folder, and `PHOTOCOOP_DEMO_UNPLUG` makes it go away while deleting,
-  to try freeing space without a real phone.
+  to try freeing space without a real phone. `PHOTOCOOP_DEMO_SLOW=<milliseconds>` makes it slow
+  to read a piece of a file, to watch the places arrive.
 
 ## Platforms, updates and releases (M5)
 
@@ -221,8 +259,8 @@ video takes seconds, so PhotoCoop reads only a few pieces of it:
 - "Impostazioni" (the gear in the top bar): language, look (automatic, light, dark), the map
   and the automatic check for updates. All in `settings.json`: `language` (`auto` or a code),
   `theme` (`auto`, `light`, `dark`), `map`, `updates`.
-- "Cache delle immagini" in the same dialog shows the size of the thumbnails and the map tiles
-  in `%LOCALAPPDATA%\PhotoCoop` and empties them with "Svuota" (`Engine::clear_cache`): the
+- "Cache delle immagini" in the same dialog shows the size of the thumbnails, the places read
+  from phones and the map tiles in `%LOCALAPPDATA%\PhotoCoop` and empties them with "Svuota" (`Engine::clear_cache`): the
   files on disk, and the thumbnails kept in memory. A file in use is left; the rest is made
   again when it is needed. The photos, the index and the settings are elsewhere and are not
   touched.
@@ -337,7 +375,7 @@ would be a folder by date.
 - The dialogs list the folders, the last used first (20 remembered in `settings.json`,
   `recentFolders`), then by name, and "Nuova cartella".
 - In the window: "Copia in una cartella…" next to "Copia nell'archivio" on the phone; a tab
-  "Cartelle" between Foto and Mappa, with each folder's photos, size and "Apri la cartella";
+  "Cartelle" next to Foto, with each folder's photos, size and "Apri la cartella";
   "Seleziona" in the gallery, then "Sposta in una cartella…"; the viewer shows the folder of
   a photo and moves it.
 - Index migration 4 drops the tables `album` and `album_file`. Old `Album/<name>/` folders
@@ -402,6 +440,8 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 - Before the first release: a Settings dialog, six languages, a dark theme. Results in
   `docs/settings-report.md`. Then folders of the user in place of albums. Results in
   `docs/folders-report.md`.
+- After 0.1.0: the first frame of the videos on the phone, then the views "Luoghi" and "Mappa"
+  (see "Videos on the phone" and "Places").
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
