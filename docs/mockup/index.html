@@ -8,6 +8,8 @@
   Clickable mockup of the app. Import flow (M2): choose a source, read the files, browse them
   grouped by period, select and copy. Archive (M3): gallery of the archive, viewer with details
   and mini map, map of all the photos. Albums and filters, freeing space on the phone (M4).
+  Proposal: "Luoghi" and "Mappa" next to Anni, Mesi and Giorni, for the archive and for the
+  phone before the copy.
   Self-contained: no network, fake photos and a fake map, accelerated timings.
 -->
 <style>
@@ -368,6 +370,22 @@ button.danger-text { color: var(--danger); }
 .free-card .actions-row { justify-content: flex-end; }
 .stats li.warn-li { background: var(--warn-soft); border-color: #f0d58a; }
 
+/* --- Luoghi and Mappa next to the periods ----------------------------------------------------- */
+.place-h { display: flex; align-items: center; gap: 10px; padding: 12px 0 8px; font-size: 13px; }
+.group-h + .place-h { padding-top: 0; }
+.place-h b { font-weight: 600; }
+.place-h .meta { color: var(--muted); }
+button.place-name { padding: 3px 10px 3px 7px; gap: 4px; border-radius: 999px; background: var(--accent-soft); color: #7a3f00; font-size: 13px; }
+button.place-name:hover { background: #f6e0c0; }
+.place-none { color: var(--muted); }
+.place-none .spinner.small { display: inline-block; width: 12px; height: 12px; border-width: 2px; vertical-align: -2px; margin-right: 4px; }
+.placebar { display: flex; align-items: center; gap: 14px; padding: 9px 18px; background: var(--accent-soft); border-bottom: 1px solid #efd2a6; font-size: 13px; }
+.placebar .bar { flex: 1; max-width: 260px; height: 8px; background: #f3ddbb; }
+.with-map .bottombar { position: static; border-radius: 0; box-shadow: none; }
+.with-map .mapscreen { overflow: hidden; }
+.map-side .gsel { margin: 8px 0 0; }
+.with-map .map-side .tile { cursor: pointer; }
+
 @media (max-width: 760px) {
   .mapscreen, .overlay.viewer { flex-direction: column; }
   .map-side { width: auto; height: 42%; border-left: none; border-top: 1px solid var(--border); }
@@ -397,11 +415,13 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 const DEFAULT_ARCHIVE = "D:\\Foto di famiglia";
-const PHONE = "POCO X6 Pro 5G";
+const PHONE = "Telefono di Anna";
 const SPEED = 34e6; // bytes/s, verified copy speed measured in M0
 const NF = new Intl.NumberFormat("it-IT");
 const F_MONTH = new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric" });
 const F_DAY = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const F_SHORT = new Intl.DateTimeFormat("it-IT", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const F_SPAN = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short", year: "numeric" });
 const F_LONG = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const pad = (n, w = 2) => String(n).padStart(w, "0");
@@ -527,9 +547,9 @@ resetCopied();
 // A made-up map of Tuscany in map units (1000 x 700), drawn by mapSvg(). The camera photos get a
 // place near one of these towns, one place per day, mostly home; WhatsApp and screenshots none.
 const TOWNS = [
-  { name: "Firenze", x: 640, y: 195 }, { name: "Pisa", x: 335, y: 215 }, { name: "Lucca", x: 385, y: 150 },
-  { name: "Viareggio", x: 318, y: 105 }, { name: "Livorno", x: 305, y: 300 }, { name: "Siena", x: 660, y: 420 },
-  { name: "Arezzo", x: 870, y: 365 }, { name: "Piombino", x: 400, y: 585 }, { name: "Portoferraio", x: 300, y: 622 },
+  { name: "Firenze", prov: "FI", x: 640, y: 195 }, { name: "Pisa", prov: "PI", x: 335, y: 215 }, { name: "Lucca", prov: "LU", x: 385, y: 150 },
+  { name: "Viareggio", prov: "LU", x: 318, y: 105 }, { name: "Livorno", prov: "LI", x: 305, y: 300 }, { name: "Siena", prov: "SI", x: 660, y: 420 },
+  { name: "Arezzo", prov: "AR", x: 870, y: 365 }, { name: "Piombino", prov: "LI", x: 400, y: 585 }, { name: "Portoferraio", prov: "LI", x: 300, y: 622 },
 ];
 (function places() {
   const r = mulberry32(7);
@@ -599,8 +619,19 @@ function mapSvg(labels) {
   </svg>`;
 }
 
-// Plausible coordinates for map units. The app shows coordinates, not place names: names would
-// need a geocoding service on the internet.
+// The name of a place, from a list of towns inside the app: the nearest one. Nothing is asked to
+// the internet.
+function placeOf(it) {
+  if (it.x === undefined) return null;
+  if (!it.town) {
+    const far = (t) => Math.hypot(t.x - it.x, t.y - it.y);
+    it.town = TOWNS.reduce((a, b) => (far(b) < far(a) ? b : a));
+  }
+  return it.town;
+}
+const placeLabel = (t) => `${t.name} ${t.prov}`;
+
+// Plausible coordinates for map units.
 function coords(it) {
   const f = (n) => n.toLocaleString("it-IT", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
   return `${f(43.7696 - (it.y - 195) * 0.002)}° N, ${f(11.2558 + (it.x - 640) * 0.0028)}° E`;
@@ -625,7 +656,9 @@ const S = {
   includeWA: true,
   includeSent: false,
   source: null, // { kind: "phone" | "folder", label }
-  view: "months", // years | months | days
+  view: "months", // years | months | days | places | map
+  all: [], // what the filters let through; `list` is the same in the order shown
+  read: 0, // how many files of the phone had their place read, newest first
   filter: "all",
   onlyNew: false,
   tile: 140,
@@ -641,7 +674,6 @@ const S = {
   mapView: null, // { min, scale, tx, ty }: map units to pixels
   mapFocus: null, // { x, y } to center the map on, from the viewer
   mapClusters: [],
-  mapList: [],
   vlist: [], // what the viewer steps through
   vidx: 0,
   vinfo: true, // details panel shown
@@ -709,7 +741,7 @@ function visibleItems() {
   if (S.screen === "album") return albumItems(curAlbum());
   return (archive ? archiveItems() : sourceItems()).filter((it) => {
     if (!archive && S.onlyNew && it.copied) return false;
-    if (archive && S.place !== "any" && (it.x !== undefined) !== (S.place === "with")) return false;
+    if (archive && S.view !== "map" && S.place !== "any" && (it.x !== undefined) !== (S.place === "with")) return false;
     switch (S.filter) {
       case "camera": return it.origin === "camera";
       case "video": return it.kind === "video";
@@ -726,7 +758,6 @@ const SCREENS = {
   archive: screenArchive,
   albums: screenAlbums,
   album: screenAlbum,
-  map: screenMap,
   free: screenFree,
   source: screenSource,
   reading: screenReading,
@@ -749,13 +780,15 @@ function render() {
 }
 
 function renderMockbar() {
-  const screens = [["source", "1 Sorgente"], ["reading", "2 Lettura"], ["grid", "3 Foto"], ["copy", "4 Copia"], ["summary", "5 Fatto"]];
+  const screens = [["source", "1 Sorgente"], ["reading", "2 Lettura"], ["grid", "3 Foto"], ["grid:places", "Luoghi"], ["grid:map", "Mappa"], ["copy", "4 Copia"], ["summary", "5 Fatto"]];
   const c = S.copy;
   const fr = S.screen === "free" && S.free;
   const cableOn = (S.screen === "copy" && c && (c.phase === "copying" || c.phase === "lost")) || (fr && (fr.phase === "deleting" || fr.phase === "lost"));
   const lost = (S.screen === "copy" && c && c.phase === "lost") || (fr && fr.phase === "lost");
-  const home = [["archive", "Galleria"], ["albums", "Album"], ["map", "Mappa"], ["viewer", "Visore"]];
-  const btn = ([s, l]) => `<button data-scr="${s}" class="${S.screen === s ? "on" : ""}">${l}</button>`;
+  const home = [["archive", "Galleria"], ["archive:places", "Luoghi"], ["archive:map", "Mappa"], ["albums", "Album"], ["viewer", "Visore"]];
+  const view = S.view === "places" || S.view === "map" ? `:${S.view}` : "";
+  const now = S.screen === "archive" || S.screen === "grid" ? S.screen + view : S.screen;
+  const btn = ([s, l]) => `<button data-scr="${s}" class="${now === s ? "on" : ""}">${l}</button>`;
   $("#mockbar").innerHTML = `<b>MOCKUP</b><span class="mb-label">Archivio</span>${home.map(btn).join("")}
     <span class="mb-sep"></span><span class="mb-label">Aggiungi foto</span>${screens.map(btn).join("")}
     <span class="mb-sep"></span><span class="mb-label">Telefono</span>${btn(["free", "Libera spazio"])}
@@ -764,6 +797,7 @@ function renderMockbar() {
     <button data-sim="phone">${S.phoneConnected ? "Scollega il telefono" : "Collega il telefono"}</button>
     <button data-sim="cable" ${cableOn ? "" : "disabled"}>${lost ? "Ricollega il cavo" : fr ? "Stacca il cavo mentre cancella" : "Stacca il cavo durante la copia"}</button>
     <button data-sim="maps">Mappa: chiedi di nuovo</button>
+    <button data-sim="places">Luoghi del telefono: leggi di nuovo</button>
     <button data-sim="links">${S.linksOK ? "Archivio su disco exFAT (album con copie)" : "Archivio su disco NTFS"}</button>
     <button data-sim="bad">${S.badCopies ? "Copie nell'archivio integre" : "Due copie rovinate nell'archivio"}</button>
     <span class="mb-sep"></span><span class="mb-label">Foto e mappa finte, tempi accelerati</span>`;
@@ -771,13 +805,12 @@ function renderMockbar() {
 
 function renderTopbar() {
   const chip = `<button class="archive-chip" id="archive-chip" title="Cambia la cartella dell'archivio">${icon("disk", 16)}${S.archive ? `Archivio: ${S.archive}` : "Archivio non ancora scelto"}</button>`;
-  if (["archive", "albums", "album", "map"].includes(S.screen)) {
+  if (["archive", "albums", "album"].includes(S.screen)) {
     const tab = S.screen === "album" ? "albums" : S.screen;
     $("#topbar").innerHTML = `<div class="brand">${LOGO}<span>PhotoCoop</span></div>
       <nav class="tabs">
         <button data-tab="archive" class="${tab === "archive" ? "on" : ""}">${icon("photos", 17)}Foto</button>
         <button data-tab="albums" class="${tab === "albums" ? "on" : ""}">${icon("album", 17)}Album</button>
-        <button data-tab="map" class="${tab === "map" ? "on" : ""}">${icon("map", 17)}Mappa</button>
       </nav>
       <span class="spacer"></span>${chip}
       <button id="add-photos">${icon("plus", 17)}Aggiungi foto</button>`;
@@ -936,28 +969,64 @@ function screenReading() {
 
 // --- 3. grid --------------------------------------------------------------------------------------
 
+const VIEWS = [["years", "Anni"], ["months", "Mesi"], ["days", "Giorni"], ["places", "Luoghi"], ["map", "Mappa"]];
+const viewsHtml = () =>
+  `<div class="seg" role="group" aria-label="Mostra per">${VIEWS.map(([v, l]) => `<button data-view="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
+const zoomHtml = () =>
+  S.view === "map" ? "" : `<label class="zoom" title="Dimensione delle anteprime">${icon("grid", 16)}<input type="range" id="zoom" min="90" max="240" step="10" value="${S.tile}"></label>`;
+const bodyHtml = () =>
+  S.view === "map" ? `<div class="mapscreen" id="mapscreen"></div>` : `<div class="scroll" id="scroll" style="--tile:${S.tile}px"></div>`;
+
 function screenGrid() {
   const filters = [["all", "Tutto"], ["camera", "Fotocamera"], ["video", "Video"], ["screenshot", "Screenshot"]];
   if (S.source.kind === "folder" || S.includeWA) filters.push(["whatsapp", "WhatsApp"]);
-  const views = [["years", "Anni"], ["months", "Mesi"], ["days", "Giorni"]];
-  $("#main").innerHTML = `<div class="gridscreen">
+  $("#main").innerHTML = `<div class="gridscreen ${S.view === "map" ? "with-map" : ""}">
     <div class="toolbar">
-      <div class="seg" role="group" aria-label="Raggruppa per">${views.map(([v, l]) => `<button data-view="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      ${viewsHtml()}
       <div class="chips">
         ${filters.map(([f, l]) => `<button class="chip ${S.filter === f ? "on" : ""}" data-filter="${f}">${l}</button>`).join("")}
         <span class="chip-sep"></span>
         <button class="chip ${S.onlyNew ? "on" : ""}" data-onlynew>Solo da copiare</button>
       </div>
       <span class="spacer"></span>
-      <label class="zoom" title="Dimensione delle anteprime">${icon("grid", 16)}<input type="range" id="zoom" min="90" max="240" step="10" value="${S.tile}"></label>
+      ${zoomHtml()}
     </div>
-    <div class="scroll" id="scroll" style="--tile:${S.tile}px"></div>
+    <div id="placebar"></div>
+    ${bodyHtml()}
     <div class="bottombar" id="bottombar"></div>
   </div>`;
   bindToolbar();
   $("#bottombar").onclick = onBottomClick;
   renderGrid();
+  if (S.view === "places" || S.view === "map") readPlaces();
 }
+
+// The places of the files on the phone are inside the files: the first time they are asked for,
+// the start of each one is read, newest first. Then they stay on this computer.
+function readPlaces() {
+  const total = ITEMS.length;
+  if (S.read >= total) return;
+  let n = 0;
+  const bar = () => {
+    const el = $("#placebar");
+    if (!el) return;
+    const done = S.read >= total;
+    el.innerHTML = done ? "" : `<div class="placebar"><span class="spinner small"></span>
+      <span><b>Leggo dove sono state scattate le foto</b> · ${NF.format(S.read)} di ${NF.format(total)}</span>
+      <div class="bar"><div style="width:${(100 * S.read) / total}%"></div></div>
+      <span class="muted">Solo la prima volta. Intanto puoi già guardare e scegliere.</span></div>`;
+  };
+  bar();
+  every(() => {
+    if (S.read >= total) return;
+    S.read = Math.min(total, S.read + 24);
+    bar();
+    if (++n % 5 && S.read < total) return;
+    if (S.view === "places" && S.overlay === null) renderGrid();
+    if (S.view === "map") renderMap();
+  }, 100);
+}
+const placeRead = (it) => inGallery() || S.read >= ITEMS.length || ITEMS.indexOf(it) < S.read;
 
 // Shared by the photos of a source and by the archive gallery.
 function bindToolbar() {
@@ -971,8 +1040,11 @@ function bindToolbar() {
     else if (e.target.closest("[data-onlynew]")) S.onlyNew = !S.onlyNew;
     else return;
     S.lastIdx = null;
+    clearTimers();
+    renderMockbar();
     SCREENS[S.screen]();
   };
+  if (!$("#scroll")) return;
   $("#zoom").oninput = (e) => {
     S.tile = +e.target.value;
     $("#scroll").style.setProperty("--tile", `${S.tile}px`);
@@ -982,12 +1054,18 @@ function bindToolbar() {
 
 function renderGrid() {
   const list = visibleItems();
+  S.all = list;
   S.list = list;
+  if (S.view === "map" && S.screen !== "album") return screenMap();
   const scroll = $("#scroll");
   if (!list.length) {
     scroll.innerHTML = `<div class="empty">Niente da mostrare con questi filtri.</div>`;
   } else if (S.view === "years") {
     scroll.innerHTML = yearsHtml(list);
+  } else if (S.view === "places" && S.screen !== "album") {
+    const top = scroll.scrollTop;
+    scroll.innerHTML = placesHtml(list);
+    scroll.scrollTop = top;
   } else {
     const key = S.view === "days" ? dayKey : monthKey;
     const parts = [];
@@ -1003,7 +1081,75 @@ function renderGrid() {
   updateSelectionUI();
 }
 
+// Like the months, and inside each month a title for every place: the days in a row spent in the
+// same place stay together. Files without a place close the month. Sets S.list in this order.
+function placesHtml(list) {
+  const ordered = [];
+  const parts = [];
+  for (let i = 0; i < list.length; ) {
+    const k = monthKey(list[i].date);
+    let j = i;
+    while (j < list.length && monthKey(list[j].date) === k) j++;
+    const days = new Map(); // day -> town -> files
+    const without = [];
+    const unread = [];
+    for (const it of list.slice(i, j)) {
+      const town = placeRead(it) ? placeOf(it) : null;
+      if (!town) {
+        (placeRead(it) ? without : unread).push(it);
+        continue;
+      }
+      const d = dayKey(it.date);
+      if (!days.has(d)) days.set(d, new Map());
+      const towns = days.get(d);
+      if (!towns.has(town)) towns.set(town, []);
+      towns.get(town).push(it);
+    }
+    const blocks = [];
+    for (const towns of days.values()) {
+      for (const [town, items] of towns) {
+        const last = blocks[blocks.length - 1];
+        if (last && last.town === town) last.items.push(...items);
+        else blocks.push({ town, items: [...items] });
+      }
+    }
+    if (without.length) blocks.push({ town: null, items: without });
+    if (unread.length) blocks.push({ town: null, unread: true, items: unread });
+    const from = ordered.length;
+    const html = blocks.map((b) => {
+      const at = ordered.length;
+      ordered.push(...b.items);
+      return placeHtml(b, at);
+    });
+    parts.push(groupHead(ordered, from, ordered.length) + html.join(""));
+    i = j;
+  }
+  S.list = ordered;
+  return parts.join("");
+}
+
+function placeHtml(b, at) {
+  const newest = b.items[0].date;
+  const oldest = b.items[b.items.length - 1].date;
+  const when = dayKey(newest) === dayKey(oldest) ? F_SHORT.format(newest) : `${oldest.getDate()} – ${F_SPAN.format(newest)}`;
+  const n = b.items.length;
+  const what = b.town
+    ? `<b>${when}</b><button class="place-name" data-town="${at}" title="Apri nella mappa">${icon("pin", 14)}${placeLabel(b.town)}</button>`
+    : b.unread
+      ? `<span class="place-none"><span class="spinner small"></span>Leggo il luogo…</span>`
+      : `<b>Senza luogo</b>`;
+  return `<div class="place-h">${what}<span class="meta">${NF.format(n)}</span>
+      ${inGallery() && !S.selecting ? "" : `<label class="gsel"><input type="checkbox" data-from="${at}" data-to="${at + n}"> Seleziona</label>`}
+    </div>
+    <div class="grid">${b.items.map((it, k) => tileHtml(it, at + k)).join("")}</div>`;
+}
+
 function groupHtml(list, from, to) {
+  return `${groupHead(list, from, to)}
+    <div class="grid">${list.slice(from, to).map((it, n) => tileHtml(it, from + n)).join("")}</div>`;
+}
+
+function groupHead(list, from, to) {
   const g = list.slice(from, to);
   const d = g[0].date;
   const title = cap((S.view === "days" ? F_DAY : F_MONTH).format(d));
@@ -1016,8 +1162,7 @@ function groupHtml(list, from, to) {
   return `<div class="group-h" data-year="${d.getFullYear()}">
       <h3>${title}</h3><span class="meta">${meta}${arch ? "" : ` · ${status}`}</span>
       ${arch && !S.selecting ? "" : `<label class="gsel"><input type="checkbox" data-from="${from}" data-to="${to}"> Seleziona</label>`}
-    </div>
-    <div class="grid">${g.map((it, n) => tileHtml(it, from + n)).join("")}</div>`;
+    </div>`;
 }
 
 function tileHtml(it, idx) {
@@ -1066,6 +1211,8 @@ function onGridClick(e) {
     if (h) h.scrollIntoView({ block: "start" });
     return;
   }
+  const town = e.target.closest("[data-town]");
+  if (town) return showOnMap(S.list[+town.dataset.town]);
   if (inGallery() && !S.selecting) {
     const t = e.target.closest(".tile");
     if (t) openViewer(S.list, +t.dataset.idx);
@@ -1107,7 +1254,7 @@ function selectRange(from, to, on) {
 }
 
 function updateSelectionUI() {
-  const scroll = $("#scroll");
+  const scroll = $("#scroll") || $("#side");
   if (!scroll) return;
   for (const t of scroll.querySelectorAll(".tile")) t.classList.toggle("selected", S.selected.has(S.list[+t.dataset.idx].id));
   for (const cb of scroll.querySelectorAll("input[data-from]")) {
@@ -1135,7 +1282,7 @@ function renderBottomBar() {
       <button data-act="copy-sel">Copia nell'archivio</button>`;
     return;
   }
-  const fresh = S.list.filter((i) => !i.copied);
+  const fresh = S.all.filter((i) => !i.copied);
   bb.innerHTML = fresh.length
     ? `<div class="bb-text"><span><b>${NF.format(fresh.length)} da copiare</b> · ${fmtBytes(sum(fresh))} · ${fmtEta(sum(fresh) / SPEED)}</span>
          <span class="bb-hint">Clicca sulle foto per sceglierne solo alcune</span></div>
@@ -1179,7 +1326,7 @@ function onBottomClick(e) {
   } else if (a.dataset.act === "copy-sel") {
     openCopyDialog(ITEMS.filter((i) => S.selected.has(i.id)));
   } else if (a.dataset.act === "copy-new") {
-    openCopyDialog(S.list.filter((i) => !i.copied));
+    openCopyDialog(S.all.filter((i) => !i.copied));
   }
 }
 
@@ -1371,20 +1518,19 @@ function screenArchive() {
     return;
   }
   const filters = [["all", "Tutto"], ["camera", "Fotocamera"], ["video", "Video"], ["screenshot", "Screenshot"], ["whatsapp", "WhatsApp"]];
-  const views = [["years", "Anni"], ["months", "Mesi"], ["days", "Giorni"]];
-  $("#main").innerHTML = `<div class="gridscreen archive-view">
+  $("#main").innerHTML = `<div class="gridscreen archive-view ${S.view === "map" ? "with-map" : ""}">
     <div class="toolbar">
-      <div class="seg" role="group" aria-label="Raggruppa per">${views.map(([v, l]) => `<button data-view="${v}" class="${S.view === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      ${viewsHtml()}
       <div class="chips">${filters.map(([f, l]) => `<button class="chip ${S.filter === f ? "on" : ""}" data-filter="${f}">${l}</button>`).join("")}
-        <span class="chip-sep"></span>
+        ${S.view === "map" ? "" : `<span class="chip-sep"></span>
         <button class="chip ${S.place === "with" ? "on" : ""}" data-place="with">${icon("pin", 14)}Con luogo</button>
-        <button class="chip ${S.place === "without" ? "on" : ""}" data-place="without">Senza luogo</button></div>
+        <button class="chip ${S.place === "without" ? "on" : ""}" data-place="without">Senza luogo</button>`}</div>
       <span class="spacer"></span>
       ${S.selecting ? "" : `<button class="secondary small" id="select">Seleziona</button>`}
       <span class="astats">${S.checked ? "" : `<span class="checking" id="checking"><span class="spinner small"></span>Controllo l'archivio…</span>`}${itemsLabel(all.length)} · ${fmtBytes(sum(all))}</span>
-      <label class="zoom" title="Dimensione delle anteprime">${icon("grid", 16)}<input type="range" id="zoom" min="90" max="240" step="10" value="${S.tile}"></label>
+      ${zoomHtml()}
     </div>
-    <div class="scroll" id="scroll" style="--tile:${S.tile}px"></div>
+    ${bodyHtml()}
     <div class="bottombar" id="bottombar" hidden></div>
   </div>`;
   bindToolbar();
@@ -1407,9 +1553,11 @@ function screenArchive() {
 // --- M3: the map ------------------------------------------------------------------------------------
 
 // The map is drawn from OpenStreetMap: the only network traffic of the app, so it asks first.
+// The map takes the place of the grid, under the same filters.
 function screenMap() {
+  renderBottomBar();
   if (!S.mapOn) {
-    $("#main").innerHTML = `<div class="center">
+    $("#mapscreen").innerHTML = `<div class="center">
       <section class="card map-intro">
         <div class="icon">${icon("map", 26)}</div>
         <h2>Le tue foto sulla mappa</h2>
@@ -1422,19 +1570,21 @@ function screenMap() {
       S.mapOn = true;
       screenMap();
     };
-    $("#map-no").onclick = () => go("archive");
+    $("#map-no").onclick = () => {
+      S.view = "months";
+      S.mapFocus = null;
+      go(S.screen);
+    };
     return;
   }
-  $("#main").innerHTML = `<div class="mapscreen">
-    <div class="map" id="map">
+  $("#mapscreen").innerHTML = `<div class="map" id="map">
       <div class="map-art" id="map-art">${mapSvg(false)}</div>
       <div id="map-pins"></div>
       <div class="map-ctrl"><button data-zoom="1" title="Avvicina">+</button><button data-zoom="-1" title="Allontana">−</button></div>
       <button class="secondary small map-off" id="map-off">Spegni la mappa</button>
       <div class="map-attr">© OpenStreetMap · nel mockup la cartina è finta</div>
     </div>
-    <aside class="map-side"><header><h2 id="side-title"></h2><p class="muted small" id="side-sub"></p></header><div class="mini-grid" id="side-grid"></div></aside>
-  </div>`;
+    <aside class="map-side" id="side"><header><h2 id="side-title"></h2><p class="muted small" id="side-sub"></p><div id="side-pick"></div></header><div class="mini-grid" id="side-grid"></div></aside>`;
   const el = $("#map");
   if (!S.mapView || S.mapFocus) {
     const min = Math.min(el.clientWidth / 1000, el.clientHeight / 700);
@@ -1459,7 +1609,7 @@ function renderMap() {
   const w = el.clientWidth;
   const h = el.clientHeight;
   $("#map-art").style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.scale})`;
-  const all = archiveItems();
+  const all = S.all.filter(placeRead);
   // Newest first: each group sits where its newest photo is, and shows it.
   const clusters = [];
   for (const it of all) {
@@ -1477,14 +1627,23 @@ function renderMap() {
     .map((c, i) => `<button class="pin" data-pin="${i}" style="left:${c.x}px;top:${c.y}px;background:${c.items[0].bg}" title="${c.items.length === 1 ? c.items[0].name : itemsLabel(c.items.length)}">${c.items.length > 1 ? `<span class="n">${NF.format(c.items.length)}</span>` : ""}</button>`)
     .join("");
   const shown = S.mapClusters.flatMap((c) => c.items).sort((a, b) => b.date - a.date);
-  S.mapList = shown;
+  S.list = shown;
   const without = all.filter((i) => i.x === undefined).length;
+  const pick = !inGallery() || S.selecting;
   $("#side-title").textContent = shown.length ? `${itemsLabel(shown.length)} in questa zona` : "Nessuna foto in questa zona";
-  $("#side-sub").textContent = `${NF.format(without)} foto e video non hanno il luogo, per esempio quelli di WhatsApp e gli screenshot: li trovi nella galleria.`;
+  $("#side-sub").textContent = without ? `${NF.format(without)} foto e video non hanno il luogo, per esempio quelli di WhatsApp e gli screenshot: li trovi in Mesi.` : "";
+  $("#side-pick").innerHTML = pick && shown.length ? `<label class="gsel"><input type="checkbox" data-from="0" data-to="${shown.length}"> Seleziona ${shown.length === 1 ? "questa" : `tutte le ${NF.format(shown.length)} di questa zona`}</label>` : "";
   const max = 90;
   $("#side-grid").innerHTML =
-    shown.slice(0, max).map((it, i) => `<div class="tile" data-mi="${i}" style="background:${it.bg}" title="${it.name}">${it.kind === "video" ? `<span class="badge-vid">${icon("play", 12)}${fmtDur(it.dur)}</span>` : ""}</div>`).join("") +
+    shown.slice(0, max).map(tileHtml).join("") +
     (shown.length > max ? `<div class="more">e altre ${NF.format(shown.length - max)}: avvicinati sulla mappa</div>` : "");
+  updateSelectionUI();
+}
+
+function showOnMap(it) {
+  S.mapFocus = { x: it.x, y: it.y };
+  S.view = "map";
+  go(S.screen === "grid" ? "grid" : "archive");
 }
 
 function bindMap() {
@@ -1529,10 +1688,7 @@ function bindMap() {
     S.mapView = null;
     screenMap();
   };
-  $("#side-grid").onclick = (e) => {
-    const t = e.target.closest("[data-mi]");
-    if (t) openViewer(S.mapList, +t.dataset.mi);
-  };
+  $("#side").onclick = onGridClick;
 }
 
 // Zoom keeping the point under the cursor in place, or bringing it to the center.
@@ -1550,7 +1706,9 @@ function zoomAt(cx, cy, f, center) {
 // A group: closer. One photo, or a group that stays together at the closest zoom: open it.
 function onPin(c) {
   if (c.items.length > 1 && S.mapView.scale < S.mapView.min * 40) return zoomAt(c.x, c.y, 3, true);
-  openViewer(c.items.slice().sort((a, b) => b.date - a.date), 0);
+  const items = c.items.slice().sort((a, b) => b.date - a.date);
+  if (inGallery()) openViewer(items, 0);
+  else openPreview(S.list.indexOf(items[0]));
 }
 
 // --- M3: the viewer ---------------------------------------------------------------------------------
@@ -1600,8 +1758,8 @@ function renderViewer() {
       <dl>
         <dt>${when}</dt><dd>${cap(F_LONG.format(it.date))}</dd>
         ${video ? `<dt>Durata</dt><dd>${fmtDur(it.dur)}</dd>` : ""}
-        <dt>Luogo</dt><dd>${it.x === undefined ? `<span class="muted">non salvato</span>` : coords(it)}</dd>
-        ${it.origin === "camera" ? `<dt>Dispositivo</dt><dd>Xiaomi ${PHONE}</dd>` : ""}
+        <dt>Luogo</dt><dd>${it.x === undefined ? `<span class="muted">non salvato</span>` : `${placeLabel(placeOf(it))}<br><span class="muted small">${coords(it)}</span>`}</dd>
+        ${it.origin === "camera" ? `<dt>Dispositivo</dt><dd>${PHONE}</dd>` : ""}
         <dt>Pixel</dt><dd>${pixels(it)}</dd>
         <dt>Dimensione</dt><dd>${fmtBytes(it.size)}</dd>
         <dt>Da</dt><dd>${origin}</dd>
@@ -1707,6 +1865,7 @@ function renderPreview() {
         <dt>${when}</dt><dd>${cap(F_LONG.format(it.date))}</dd>
         ${it.kind === "video" ? `<dt>Durata</dt><dd>${fmtDur(it.dur)}</dd>` : ""}
         <dt>Dimensione</dt><dd>${fmtBytes(it.size)}</dd>
+        ${it.x === undefined ? "" : `<dt>Luogo</dt><dd>${placeLabel(placeOf(it))}<br><span class="muted small">${coords(it)}</span></dd>`}
         <dt>Da</dt><dd>${origin}</dd>
         <dt>Stato</dt><dd>${it.copied ? `<span class="ok">${icon("check", 14)} Nell'archivio</span><br><code>${path}</code>` : "Non ancora copiata"}</dd>
       </dl>
@@ -1909,7 +2068,7 @@ function chooseFolder() {
     S.archiveFree = free;
     if (S.archiveKind !== "archive") for (const it of ITEMS) it.copied = false; // nothing of this phone is in there yet
     if (S.screen === "grid") renderGrid();
-    if (S.screen === "source" || S.screen === "archive" || S.screen === "map") render();
+    if (S.screen === "source" || S.screen === "archive") render();
     else renderTopbar();
   }
   backFromBrowser();
@@ -1943,8 +2102,7 @@ $("#overlay").onclick = (e) => {
     if (e.target.closest("[data-play]")) return togglePlay();
     if (e.target.closest("[data-onmap]")) {
       const it = S.vlist[S.vidx];
-      S.mapFocus = { x: it.x, y: it.y };
-      return go("map");
+      return showOnMap(it);
     }
     if (e.target.closest("[data-reveal]")) toast("Mockup: qui si apre Esplora file con il file già selezionato");
     if (e.target.closest("[data-addalbum]")) return openAlbumDialog([S.vlist[S.vidx].id], true);
@@ -2555,7 +2713,9 @@ function renderFreeDone() {
 
 // --- mockup controls ------------------------------------------------------------------------------
 
-function jump(screen) {
+function jump(where) {
+  const [screen, view] = where.split(":");
+  if (screen === "archive" || screen === "grid") S.view = view || (S.view === "places" || S.view === "map" ? "months" : S.view);
   if (!S.source && screen !== "source") S.source = { kind: "phone", label: PHONE };
   if (screen === "free") {
     if (!S.archive) {
@@ -2567,7 +2727,7 @@ function jump(screen) {
     S.phoneConnected = true;
     return openFree();
   }
-  if (screen === "archive" || screen === "albums" || screen === "map" || screen === "viewer") {
+  if (screen === "archive" || screen === "albums" || screen === "viewer") {
     if (!S.archive) {
       S.archive = DEFAULT_ARCHIVE;
       S.archiveKind = "archive";
@@ -2575,6 +2735,7 @@ function jump(screen) {
     }
     if (!archiveItems().length) resetCopied();
     if (screen !== "viewer") return go(screen);
+    S.view = "months";
     go("archive");
     return openViewer(S.list, Math.max(0, S.list.findIndex((i) => i.x !== undefined && i.kind === "photo")));
   }
@@ -2627,8 +2788,13 @@ $("#mockbar").onclick = (e) => {
   if (b.dataset.sim === "maps") {
     S.mapOn = false;
     S.mapView = null;
-    if (S.screen === "map") render();
+    if (S.view === "map" && $("#mapscreen")) go(S.screen);
     else toast("La prossima volta che apri la mappa, PhotoCoop chiede di nuovo il permesso");
+  }
+  if (b.dataset.sim === "places") {
+    S.read = 0;
+    if (S.screen === "grid") go("grid");
+    else toast("La prossima volta che apri Luoghi o Mappa nelle foto del telefono, i luoghi si leggono di nuovo");
   }
   if (b.dataset.sim === "first") {
     if (S.archive) {
@@ -2640,13 +2806,13 @@ $("#mockbar").onclick = (e) => {
       S.archiveFree = "1,2 TB";
       resetCopied();
     }
-    const home = ["archive", "albums", "album", "map"].includes(S.screen);
+    const home = ["archive", "albums", "album"].includes(S.screen);
     go(home ? (S.archive ? S.screen : "source") : S.screen === "copy" || S.screen === "summary" ? "grid" : S.screen);
   }
 };
 
 window.addEventListener("resize", () => {
-  if (S.screen === "map" && S.mapOn) renderMap();
+  if (S.mapOn && $("#map")) renderMap();
 });
 
 render();
