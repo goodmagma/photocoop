@@ -505,10 +505,187 @@ fn the_gallery_finds_files_changed_by_hand_and_their_places() {
     assert_eq!(items.iter().map(|i| i.place).collect::<Vec<_>>(), [false, true]);
     let kept_id = items[1].id;
     let places = s.engine.places(info.session).unwrap();
-    assert_eq!(places, [Place { id: kept_id, lat: 43.77, lon: 11.25 }]);
+    let town = Some(Town { name: "Firenze", province: Some("FI"), country: "IT" });
+    let expected = vec![Place { id: kept_id, lat: 43.77, lon: 11.25, town }];
+    assert_eq!(places, Places { places: expected, unread: vec![] });
     let details = s.engine.details(info.session, kept_id).unwrap();
+    assert_eq!(details.town, town);
     // Turned a quarter: shown upright.
     assert_eq!((details.width, details.height), (Some(3000), Some(4000)));
+}
+
+/// A JPEG that says only where it was taken, followed by `rest`.
+fn photo_taken_at(lat: f64, lon: f64, rest: usize) -> Vec<u8> {
+    let entry = |tag: u16, kind: u16, count: u32, value: [u8; 4]| {
+        [&tag.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes(), &value].concat()
+    };
+    let angle = |degrees: f64| {
+        [(degrees * 1e6) as u32, 1_000_000, 0, 1, 0, 1]
+            .iter()
+            .flat_map(|n| n.to_le_bytes())
+            .collect::<Vec<_>>()
+    };
+    let end = [0u8; 4];
+    let tiff = [
+        b"II\x2A\x00\x08\x00\x00\x00".as_slice(),
+        // The main directory, at 8, holds only the address of the one with the place, at 26.
+        &1u16.to_le_bytes(),
+        &entry(0x8825, 4, 1, 26u32.to_le_bytes()),
+        &end,
+        &4u16.to_le_bytes(),
+        &entry(1, 2, 2, *b"N\0\0\0"),
+        &entry(2, 5, 3, 80u32.to_le_bytes()),
+        &entry(3, 2, 2, *b"E\0\0\0"),
+        &entry(4, 5, 3, 104u32.to_le_bytes()),
+        &end,
+        &angle(lat),
+        &angle(lon),
+    ]
+    .concat();
+    let len = ((2 + 6 + tiff.len()) as u16).to_be_bytes();
+    [&[0xFF, 0xD8, 0xFF, 0xE1], &len[..], b"Exif\0\0", &tiff, &vec![0; rest], &[0xFF, 0xD9]].concat()
+}
+
+/// Newest first: 0 a screenshot, 1 a video in Siena, 2 a photo in Pisa, 3 one without a place,
+/// 4 one in Arezzo.
+fn phone_with_places() -> Arc<MockSource> {
+    let path = |name: &str| format!("{CAMERA}/{name}");
+    Arc::new(
+        MockSource::new("mock:phone", "Mock phone")
+            .with_file("DCIM/Screenshots/Screenshot_20261128-101010.jpg", b"screenshot".to_vec(), None)
+            .with_file(VIDEO_PATH, VIDEO, None)
+            .with_file(&path("IMG_20261126_101010.jpg"), photo_taken_at(43.7230, 10.3966, 200_000), None)
+            .with_file(&path("IMG_20261125_101010.jpg"), b"no place".to_vec(), None)
+            .with_file(&path("IMG_20261124_101010.jpg"), photo_taken_at(43.4633, 11.8796, 0), None),
+    )
+}
+
+/// Reads the places to the end: the error it ended with, if any.
+fn read_places(s: &Setup, session: u64) -> Option<&'static str> {
+    s.engine.read_places(session).unwrap();
+    match s.events.wait(|e| matches!(e, Event::PlacesDone { session: of, .. } if *of == session)) {
+        Event::PlacesDone { error, .. } => error.map(|e| e.code),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn towns(places: &Places) -> Vec<(u32, &str)> {
+    places.places.iter().map(|p| (p.id, p.town.map_or("", |t| t.name))).collect()
+}
+
+#[test]
+fn the_places_of_a_phone_are_read_once_from_the_start_of_its_files() {
+    let s = setup();
+    let source = phone_with_places();
+    let session = open_mock(&s, source.clone());
+    assert_eq!(s.engine.places(session).unwrap(), Places { places: vec![], unread: vec![1, 2, 3, 4] });
+    assert!(source.pieces().is_empty(), "nothing is read until asked");
+
+    assert_eq!(read_places(&s, session), None);
+    let places = s.engine.places(session).unwrap();
+    assert_eq!(towns(&places), [(1, "Siena"), (2, "Pisa"), (4, "Arezzo")]);
+    assert!(places.unread.is_empty());
+    assert!(source.opened().is_empty(), "never read from the start to the end");
+    let pieces = source.pieces();
+    assert!(pieces.iter().all(|p| !p.contains("Screenshot")));
+    assert_eq!(pieces.iter().filter(|p| p.contains("IMG_20261126")).count(), 1);
+
+    // The next time, the places are on this computer; only the new photo is read.
+    let source = phone_with_places();
+    let new = format!("{CAMERA}/IMG_20261201_101010.jpg");
+    source.add_file(&new, photo_taken_at(43.8430, 10.5050, 0), None);
+    let session = open_mock(&s, source.clone());
+    assert_eq!(read_places(&s, session), None);
+    let places = s.engine.places(session).unwrap();
+    assert_eq!(towns(&places), [(0, "Lucca"), (2, "Siena"), (3, "Pisa"), (5, "Arezzo")]);
+    assert_eq!(source.pieces(), [new]);
+
+    // Nothing in the cache tells which files were read.
+    let kept = fs::read_to_string(s.dir.path().join("cache/places/places.txt")).unwrap();
+    assert_eq!(kept.lines().count(), 5);
+    assert!(!kept.contains("IMG_") && !kept.contains("mock"));
+    assert!(s.engine.clear_cache() >= kept.len() as u64);
+    assert!(!s.dir.path().join("cache/places/places.txt").exists());
+}
+
+#[test]
+fn the_places_of_files_already_in_the_archive_come_from_its_index() {
+    let s = setup();
+    s.engine.set_archive(&s.dir.path().join("Foto")).unwrap();
+    let source = phone_with_places();
+    let session = open_mock(&s, source.clone());
+    copy(&s, vec![1, 2, 3], DestRequest::Archive { split_by_date: true, folder: None });
+    assert_eq!(read_places(&s, session), None);
+    assert_eq!(towns(&s.engine.places(session).unwrap()), [(1, "Siena"), (2, "Pisa"), (4, "Arezzo")]);
+    assert_eq!(source.pieces(), [format!("{CAMERA}/IMG_20261124_101010.jpg")]);
+}
+
+#[test]
+fn the_places_of_a_folder_are_read_too() {
+    let s = setup();
+    let src = s.dir.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("IMG_20260103_101010.jpg"), photo_taken_at(43.7731, 11.2558, 0)).unwrap();
+    let info = s.engine.open_folder(&src).unwrap();
+    s.events.wait(|e| matches!(e, Event::ListingDone { .. }));
+    assert_eq!(read_places(&s, info.session), None);
+    assert_eq!(towns(&s.engine.places(info.session).unwrap()), [(0, "Firenze")]);
+}
+
+#[test]
+fn reading_the_places_stops_when_the_phone_goes_away_and_starts_again() {
+    let s = setup();
+    let source = phone_with_places();
+    let session = open_mock(&s, source.clone());
+    source.add_fault(Fault::Unplug { path: format!("{CAMERA}/IMG_20261126_101010.jpg"), after: 0 });
+    source.fail_reconnects(u32::MAX);
+    assert_eq!(read_places(&s, session), Some("phoneGone"));
+    let places = s.engine.places(session).unwrap();
+    assert_eq!((towns(&places), &places.unread), (vec![(1, "Siena")], &vec![2, 3, 4]));
+
+    // Still away, then back.
+    assert_eq!(read_places(&s, session), Some("phoneGone"));
+    source.fail_reconnects(0);
+    assert_eq!(read_places(&s, session), None);
+    assert_eq!(towns(&s.engine.places(session).unwrap()).len(), 3);
+
+    // A phone that does not read in pieces is asked once.
+    let s = setup();
+    let source = phone_with_places();
+    let session = open_mock(&s, source.clone());
+    source.add_fault(Fault::Open { path: VIDEO_PATH.into(), kind: ErrorKind::Unsupported });
+    for _ in 0..2 {
+        assert_eq!(read_places(&s, session), Some("noPlaces"));
+        assert_eq!(source.pieces().len(), 1);
+    }
+}
+
+#[test]
+fn the_places_wait_for_a_copy_to_end() {
+    let s = setup();
+    s.engine.set_archive(&s.dir.path().join("Foto")).unwrap();
+    let source = phone_with_places();
+    let session = open_mock(&s, source.clone());
+    // The copy stops at the screenshot, waiting for the phone.
+    source.add_fault(Fault::Unplug {
+        path: "DCIM/Screenshots/Screenshot_20261128-101010.jpg".into(),
+        after: 3,
+    });
+    source.fail_reconnects(u32::MAX);
+    s.engine.start_copy(vec![0], DestRequest::Archive { split_by_date: true, folder: None }).unwrap();
+    s.events.wait(|e| matches!(e, Event::CopyWaiting { .. }));
+    s.engine.read_places(session).unwrap();
+    s.events.wait(|e| matches!(e, Event::PlacesProgress { done: 0, total: 4, .. }));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(source.pieces().is_empty());
+
+    source.fail_reconnects(0);
+    s.engine.cancel_copy();
+    s.events.wait(|e| matches!(e, Event::CopyDone { .. }));
+    let _ = source.reconnect(Duration::ZERO);
+    let done = s.events.wait(|e| matches!(e, Event::PlacesDone { .. }));
+    assert_eq!(done, Event::PlacesDone { session, error: None });
+    assert_eq!(towns(&s.engine.places(session).unwrap()).len(), 3);
 }
 
 #[test]

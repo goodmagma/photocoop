@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use photocoop_session::{
     ArchiveStatus, DestRequest, Details, Engine, FolderInfo, FreeInfo, FreeRequest, Image, Item, Moved,
-    PhoneOptions, PhoneState, Place, PlanInfo, SessionInfo, Settings, UiError,
+    PhoneOptions, PhoneState, Places, PlanInfo, SessionInfo, Settings, UiError,
 };
 use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response};
@@ -188,8 +188,13 @@ async fn items(engine: State<'_, Engine>, session: u64) -> Result<Vec<Item>> {
 }
 
 #[tauri::command]
-async fn places(engine: State<'_, Engine>, session: u64) -> Result<Vec<Place>> {
+async fn places(engine: State<'_, Engine>, session: u64) -> Result<Places> {
     engine.places(session)
+}
+
+#[tauri::command]
+async fn read_places(engine: State<'_, Engine>, session: u64) -> Result<()> {
+    engine.read_places(session)
 }
 
 /// The bytes of the cache: thumbnails and map tiles.
@@ -516,6 +521,7 @@ pub fn run() {
             open_archive,
             items,
             places,
+            read_places,
             set_map,
             details,
             plan_copy,

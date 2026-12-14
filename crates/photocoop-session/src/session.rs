@@ -2,7 +2,7 @@
 //! the grid and the viewer read from them.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -17,19 +17,20 @@ use photocoop_core::local::LocalSource;
 use photocoop_core::metadata::{self, Metadata};
 use photocoop_core::scan::{MediaKind, Origin};
 use photocoop_core::thumbnail::{self, HEAD_LEN};
-use photocoop_core::video_start::{self, VideoStart};
+use photocoop_core::video_start::{self, ReadAt, VideoStart};
 use photocoop_core::{ErrorKind, Source, SourceEntry, SourceError};
 use photocoop_mtp::MtpSource;
 use serde::Serialize;
 
 use crate::error::UiError;
 use crate::items::{self, Item};
+use crate::places::{Location, Place, Town};
 use crate::shell;
 use crate::thumbs::{DiskCache, Image};
 use crate::{Emit, Event};
 
 /// Events about the listing are sent at most this often.
-const PROGRESS_EVERY: Duration = Duration::from_millis(150);
+pub(crate) const PROGRESS_EVERY: Duration = Duration::from_millis(150);
 /// Larger photos get no preview: reading them from a phone would take too long.
 const MAX_PREVIEW: u64 = 200 << 20;
 /// Files without an EXIF thumbnail are shown whole in the grid up to this size.
@@ -106,16 +107,9 @@ pub struct Details {
     pub height: Option<u32>,
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
+    /// The town at these coordinates.
+    pub town: Option<Town>,
     pub duration_ms: Option<u64>,
-}
-
-/// A file of the archive that has a place, for the map.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Place {
-    pub id: u32,
-    pub lat: f64,
-    pub lon: f64,
 }
 
 #[derive(Default)]
@@ -173,12 +167,20 @@ pub(crate) struct Session {
     /// Videos of a phone with no first frame, or none the system can show: not read again.
     no_frame: Mutex<HashSet<u32>>,
     /// The phone does not read files in pieces, or stops answering when asked to.
-    no_pieces: AtomicBool,
+    pub(crate) no_pieces: AtomicBool,
     /// Videos are not read now: see [`Session::quiet`].
     quiet: AtomicBool,
+    /// Callers waiting for `reading` that the user waits for.
+    wanted: AtomicUsize,
+    /// Where the files were taken, as far as it was read. Not used for the archive.
+    pub(crate) locations: Mutex<HashMap<u32, Location>>,
+    /// The places are being read: see [`Session::start_places`].
+    pub(crate) reading_places: AtomicBool,
+    /// The last reading of the places lost the phone.
+    pub(crate) lost: AtomicBool,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -212,6 +214,10 @@ impl Session {
             no_frame: Mutex::default(),
             no_pieces: AtomicBool::new(false),
             quiet: AtomicBool::new(false),
+            wanted: AtomicUsize::new(0),
+            locations: Mutex::default(),
+            reading_places: AtomicBool::new(false),
+            lost: AtomicBool::new(false),
         }
     }
 
@@ -240,12 +246,29 @@ impl Session {
         self.closed.store(true, Ordering::Relaxed);
     }
 
-    /// Leaves the phone to a copy or a deletion: from now on no piece of a video is read for a
-    /// thumbnail, and the one being read is over.
+    /// Leaves the phone to a copy or a deletion: from now on no piece of a file is read for a
+    /// thumbnail or a place, and the one being read is over.
     pub fn quiet(&self) -> Quiet<'_> {
         self.quiet.store(true, Ordering::Relaxed);
         drop(lock(&self.reading));
         Quiet(self)
+    }
+
+    pub(crate) fn is_quiet(&self) -> bool {
+        self.quiet.load(Ordering::Relaxed)
+    }
+
+    /// Takes `reading` for something the user waits for, before the places still to read.
+    fn alone(&self) -> MutexGuard<'_, ()> {
+        self.wanted.fetch_add(1, Ordering::Relaxed);
+        let alone = lock(&self.reading);
+        self.wanted.fetch_sub(1, Ordering::Relaxed);
+        alone
+    }
+
+    /// Whether the user waits for a file to be read.
+    pub(crate) fn is_wanted(&self) -> bool {
+        self.wanted.load(Ordering::Relaxed) > 0
     }
 
     /// The folder the files come from, for a folder on the computer.
@@ -338,15 +361,14 @@ impl Session {
     }
 
     /// The files of the archive that have a place.
-    pub fn places(&self) -> Vec<Place> {
+    pub(crate) fn archive_places(&self) -> Vec<Place> {
         let files = lock(&self.files);
         files
             .items
             .iter()
             .zip(&files.known)
             .filter_map(|(item, known)| {
-                let d = &known.details;
-                Some(Place { id: item.id, lat: d.latitude?, lon: d.longitude? })
+                Place::new(item.id, known.details.latitude.zip(known.details.longitude))
             })
             .collect()
     }
@@ -633,7 +655,7 @@ impl Session {
             return None;
         }
         let video = {
-            let _alone = lock(&self.reading);
+            let _alone = self.alone();
             self.read_video(id).ok()?
         };
         let made = video.and_then(|v| shell::video_image(&v.clip?, THUMB_SIZE));
@@ -661,6 +683,26 @@ impl Session {
 
     /// Reads the start of a video from the phone. Call with `reading` held.
     fn read_video(&self, id: u32) -> Result<Option<VideoStart>, SourceError> {
+        self.pieces(id, |entry, read_at| video_start::read(entry.size, read_at))
+    }
+
+    /// Reads some pieces of a file that is not on this computer, when nothing else is read.
+    pub(crate) fn read_pieces<T>(
+        &self,
+        id: u32,
+        read: impl Fn(&SourceEntry, &mut ReadAt<'_>) -> io::Result<T>,
+    ) -> Result<T, SourceError> {
+        let _alone = lock(&self.reading);
+        self.pieces(id, read)
+    }
+
+    /// Reads some pieces of a file from the phone, with what `read` does. Call with `reading`
+    /// held.
+    fn pieces<T>(
+        &self,
+        id: u32,
+        read: impl Fn(&SourceEntry, &mut ReadAt<'_>) -> io::Result<T>,
+    ) -> Result<T, SourceError> {
         if self.no_pieces.load(Ordering::Relaxed) {
             return Err(SourceError::new(ErrorKind::Unsupported, "the phone does not read files in pieces"));
         }
@@ -671,22 +713,20 @@ impl Session {
             let (entry, _) = self
                 .entry(id)
                 .ok_or_else(|| SourceError::new(ErrorKind::NotFound, format!("no file {id}")))?;
-            video_start::read(entry.size, &mut |offset, len| {
-                Ok(self.source().read_at(&entry, offset, len)?)
-            })
-            .map_err(SourceError::from)
+            read(&entry, &mut |offset, len| Ok(self.source().read_at(&entry, offset, len)?))
+                .map_err(SourceError::from)
         };
-        let video = match read() {
+        let found = match read() {
             Err(err) if self.relocate(&err) => read(),
             other => other,
         };
         // A phone that stops answering must be opened again, and the photos would wait for it.
-        if let Err(err) = &video
+        if let Err(err) = &found
             && matches!(err.kind, ErrorKind::Unsupported | ErrorKind::Timeout)
         {
             self.no_pieces.store(true, Ordering::Relaxed);
         }
-        video
+        found
     }
 
     /// What names the thumbnail of a file on disk: its content hash in the archive, else where
@@ -708,7 +748,7 @@ impl Session {
         if let Some(image) = cached() {
             return Ok(image);
         }
-        let _alone = lock(&self.reading);
+        let _alone = self.alone();
         // Read meanwhile for the details, or for the window.
         if let Some(image) = cached() {
             return Ok(image);
@@ -748,7 +788,7 @@ impl Session {
     }
 
     fn read_alone(&self, entry: &SourceEntry) -> Result<Vec<u8>, Failed> {
-        let _alone = lock(&self.reading);
+        let _alone = self.alone();
         self.read_whole(entry)
     }
 
@@ -788,7 +828,7 @@ impl Session {
         } else if let Some(path) = self.local_path(id) {
             metadata::read(&path).ok()
         } else {
-            let _alone = lock(&self.reading);
+            let _alone = self.alone();
             self.video_start(id).ok().flatten().and_then(|v| metadata::read_bytes(v.index.clone()).ok())
         };
         Ok(details(&entry, meta.as_ref(), self.source()))
@@ -873,6 +913,7 @@ fn described(meta: Option<&Metadata>) -> Details {
         height,
         latitude: meta.and_then(|m| m.location).map(|l| l.0),
         longitude: meta.and_then(|m| m.location).map(|l| l.1),
+        town: Town::at(meta.and_then(|m| m.location)),
         duration_ms: meta.and_then(|m| m.duration_ms),
         ..Details::default()
     }

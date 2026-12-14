@@ -45,6 +45,11 @@ pub fn read(size: u64, read_at: &mut ReadAt<'_>) -> io::Result<Option<VideoStart
     Ok(Some(VideoStart { index: [file_type, moov].concat(), clip }))
 }
 
+/// Reads only what [`VideoStart::index`] holds, for the details without the picture.
+pub fn read_index(size: u64, read_at: &mut ReadAt<'_>) -> io::Result<Option<Vec<u8>>> {
+    Ok(find_index(size, read_at)?.map(|(file_type, moov)| [file_type, moov].concat()))
+}
+
 /// The `ftyp` and `moov` boxes, whole.
 fn find_index(size: u64, read_at: &mut ReadAt<'_>) -> io::Result<Option<(Vec<u8>, Vec<u8>)>> {
     let mut file_type = None;

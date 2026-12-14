@@ -10,6 +10,7 @@ mod folders;
 mod free;
 mod items;
 mod phone;
+mod places;
 mod session;
 mod settings;
 mod shell;
@@ -38,13 +39,15 @@ pub use free::{Count, FreeInfo, FreeMonth, FreeReport, FreeRequest, KeptFile};
 pub use items::Item;
 pub use phone::PhoneState;
 pub use photocoop_core::listing::PhoneOptions;
-pub use session::{Details, Place, SessionInfo};
+pub use places::{Place, Places, Town};
+pub use session::{Details, SessionInfo};
 pub use settings::Settings;
 pub use thumbs::{Image, Respond};
 pub use tiles::{OSM_TILES, USER_AGENT};
 
 use copy::{BYTES_EVERY, Dest, Throttle};
 use phone::PhoneSlot;
+use places::{Location, PlaceCache};
 use session::{ArchiveRef, Handle, Session};
 use thumbs::{DiskCache, Thumbs};
 use tiles::{Download, Http, Tile, Tiles};
@@ -77,6 +80,17 @@ pub enum Event {
     ListingFailed {
         session: u64,
         error: UiError,
+    },
+    /// Reading where the files were taken: `done` of `total` known so far.
+    PlacesProgress {
+        session: u64,
+        done: usize,
+        total: usize,
+    },
+    /// The places that could be read are known. `error`: the reading stopped before its end.
+    PlacesDone {
+        session: u64,
+        error: Option<UiError>,
     },
     /// The files changed: the marks "already in the archive" (another archive folder was
     /// chosen), or the files of the gallery after a copy.
@@ -170,7 +184,7 @@ pub struct Engine {
 
 struct Inner {
     data_dir: PathBuf,
-    /// Thumbnails and map tiles: what can be made again.
+    /// Thumbnails, places and map tiles: what can be made again.
     cache_dir: PathBuf,
     emit: Emit,
     settings: Mutex<Settings>,
@@ -180,6 +194,7 @@ struct Inner {
     gallery: Mutex<Option<Arc<Session>>>,
     generation: AtomicU64,
     thumbs: Thumbs,
+    places: Arc<PlaceCache>,
     tiles: Tiles,
     /// The copy, or the deletion that frees space on the phone, running now: one at a time.
     copy: Mutex<Option<Cancel>>,
@@ -214,6 +229,7 @@ impl Engine {
                 gallery: Mutex::default(),
                 generation: AtomicU64::new(0),
                 thumbs: Thumbs::start(DiskCache::new(cache_dir.join("thumbs"))),
+                places: Arc::new(PlaceCache::new(cache_dir.join("places"))),
                 tiles: Tiles::start(cache_dir.join("tiles"), network),
                 copy: Mutex::default(),
                 write_lock: Arc::default(),
@@ -314,12 +330,13 @@ impl Engine {
         Ok(self.settings())
     }
 
-    /// The bytes of the cache: thumbnails and map tiles, made again when they are needed.
+    /// The bytes of the cache: thumbnails, places and map tiles, made again when they are needed.
     pub fn cache_size(&self) -> u64 {
         cache::size(&self.cache_dirs())
     }
 
-    /// Empties the cache: the thumbnails, on disk and in memory, and the map tiles. A file in
+    /// Empties the cache: the thumbnails, on disk and in memory, the places read from phones and
+    /// folders, and the map tiles. A file in
     /// use is left for next time. Returns the bytes freed.
     pub fn clear_cache(&self) -> u64 {
         let dirs = self.cache_dirs();
@@ -331,8 +348,8 @@ impl Engine {
         before.saturating_sub(cache::size(&dirs))
     }
 
-    fn cache_dirs(&self) -> [PathBuf; 2] {
-        [self.inner.cache_dir.join("thumbs"), self.inner.cache_dir.join("tiles")]
+    fn cache_dirs(&self) -> [PathBuf; 3] {
+        ["thumbs", "places", "tiles"].map(|name| self.inner.cache_dir.join(name))
     }
 
     /// Whether a copy, or a deletion that frees space on the phone, is running.
@@ -472,9 +489,27 @@ impl Engine {
         Ok(session.items())
     }
 
-    /// The files of the gallery `generation` that have a place, for the map.
-    pub fn places(&self, generation: u64) -> Result<Vec<Place>, UiError> {
+    /// Where the files of the source or the gallery `generation` were taken, as far as it is
+    /// known: see [`Engine::read_places`].
+    pub fn places(&self, generation: u64) -> Result<Places, UiError> {
         Ok(self.session_of(generation)?.places())
+    }
+
+    /// Starts reading, in the background, where the files of the source `generation` were taken;
+    /// [`Event`]s tell how it goes. The archive knows it already: nothing to read.
+    pub fn read_places(&self, generation: u64) -> Result<(), UiError> {
+        let session = self.session_of(generation)?;
+        if session.archive().is_some() {
+            return Ok(());
+        }
+        if !session.is_listed() {
+            return Err(UiError::new("busy", "the files are still being listed"));
+        }
+        let (archive, index_path) = (self.archive().ok(), self.index_path());
+        let archived =
+            move || archive.and_then(|a| archived_places(&a, &index_path).ok()).unwrap_or_default();
+        session.start_places(self.inner.places.clone(), archived, self.inner.emit.clone());
+        Ok(())
     }
 
     /// Where file `id` is on this computer, for a folder or the gallery.
@@ -564,6 +599,13 @@ impl Engine {
             cancel.cancel();
         }
     }
+}
+
+/// Where the files of the archive were taken, by their path in it.
+fn archived_places(archive: &Archive, index: &Path) -> Result<HashMap<String, Location>, UiError> {
+    let index = Index::open(index)?;
+    let photos = index.gallery(index.archive_id(archive)?)?;
+    Ok(photos.into_iter().map(|p| (p.photo.rel_path, p.meta.location)).collect())
 }
 
 fn copy_files(
