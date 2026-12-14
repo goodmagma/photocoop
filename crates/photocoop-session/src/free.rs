@@ -213,6 +213,7 @@ fn free_files(
     cancel: &Cancel,
 ) -> Result<FreeReport, UiError> {
     let _writing = lock(&inner.write_lock);
+    let _quiet = session.quiet();
     let plan = Engine::free_plan(session, archive, index, request)?;
     let total = plan.files.len();
     let ids: HashMap<String, u32> = session.ids_by_path();

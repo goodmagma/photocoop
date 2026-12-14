@@ -17,6 +17,7 @@ use photocoop_core::local::LocalSource;
 use photocoop_core::metadata::{self, Metadata};
 use photocoop_core::scan::{MediaKind, Origin};
 use photocoop_core::thumbnail::{self, HEAD_LEN};
+use photocoop_core::video_start::{self, VideoStart};
 use photocoop_core::{ErrorKind, Source, SourceEntry, SourceError};
 use photocoop_mtp::MtpSource;
 use serde::Serialize;
@@ -38,7 +39,8 @@ const MAX_PHONE_WHOLE_THUMBNAIL: u64 = 2 << 20;
 /// Longer side of the thumbnails made by the system, in pixels: sharp in the largest tiles of
 /// the grid on a high-density screen.
 const THUMB_SIZE: u32 = 320;
-/// Longer side of the large image of a photo the window cannot show itself (HEIC).
+/// Longer side of the large image of what the window cannot show itself: a HEIC photo, the
+/// first frame of a video.
 const PREVIEW_SIZE: u32 = 2048;
 /// Previews kept in memory: the one shown and the ones next to it.
 const PREVIEWS_KEPT: usize = 3;
@@ -144,6 +146,15 @@ impl Files {
     }
 }
 
+/// Keeps the videos of a [`Session`] from being read for their thumbnails, while it lives.
+pub(crate) struct Quiet<'a>(&'a Session);
+
+impl Drop for Quiet<'_> {
+    fn drop(&mut self) {
+        self.0.quiet.store(false, Ordering::Relaxed);
+    }
+}
+
 pub(crate) struct Session {
     generation: u64,
     handle: Handle,
@@ -156,6 +167,15 @@ pub(crate) struct Session {
     /// open ("busy"), and the preview and the details of a photo ask for it together.
     reading: Mutex<()>,
     relocated: Mutex<Option<Instant>>,
+    /// The starts of the videos of a phone read last, for the preview and the details, which
+    /// ask for the same one together. `None`: the video has no index.
+    videos: Mutex<VecDeque<(u32, Option<Arc<VideoStart>>)>>,
+    /// Videos of a phone with no first frame, or none the system can show: not read again.
+    no_frame: Mutex<HashSet<u32>>,
+    /// The phone does not read files in pieces, or stops answering when asked to.
+    no_pieces: AtomicBool,
+    /// Videos are not read now: see [`Session::quiet`].
+    quiet: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -188,6 +208,10 @@ impl Session {
             previews: Mutex::default(),
             reading: Mutex::default(),
             relocated: Mutex::default(),
+            videos: Mutex::default(),
+            no_frame: Mutex::default(),
+            no_pieces: AtomicBool::new(false),
+            quiet: AtomicBool::new(false),
         }
     }
 
@@ -214,6 +238,14 @@ impl Session {
     /// Stops what this session does in the background; its events are no longer sent.
     pub fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
+    }
+
+    /// Leaves the phone to a copy or a deletion: from now on no piece of a video is read for a
+    /// thumbnail, and the one being read is over.
+    pub fn quiet(&self) -> Quiet<'_> {
+        self.quiet.store(true, Ordering::Relaxed);
+        drop(lock(&self.reading));
+        Quiet(self)
     }
 
     /// The folder the files come from, for a folder on the computer.
@@ -537,12 +569,12 @@ impl Session {
     }
 
     /// The thumbnail of a file. On this computer, the system's, kept in `disk`. From a
-    /// phone, the phone's. Else the one inside the JPEG, or the whole file when it is small and
-    /// the browser can show it.
+    /// phone, the phone's; for a video, its first frame, kept in `disk`. Else the one inside the
+    /// JPEG, or the whole file when it is small and the browser can show it.
     pub fn thumbnail(&self, id: u32, disk: &DiskCache) -> Option<Image> {
         let (entry, kind) = self.entry(id)?;
         if let Some(path) = self.local_path(id) {
-            let key = self.thumbnail_key(id, &entry, &path);
+            let key = self.thumbnail_key(id, &entry, &path.display().to_string());
             let made = disk.get(&key).or_else(|| {
                 let bytes = shell::image(&path, THUMB_SIZE)?;
                 disk.put(&key, &bytes);
@@ -553,7 +585,7 @@ impl Session {
             }
         }
         if kind != MediaKind::Photo.as_str() {
-            return None;
+            return self.video_thumbnail(id, &entry, disk);
         }
         if let Handle::Phone(phone) = &self.handle {
             let thumb = match phone.thumbnail(&entry) {
@@ -587,19 +619,90 @@ impl Session {
         Some(Image { bytes: Arc::new(head), mime })
     }
 
-    /// What names the thumbnail of a file on disk: its content hash in the archive, else its
-    /// path, size and modification time.
-    fn thumbnail_key(&self, id: u32, entry: &SourceEntry, path: &std::path::Path) -> String {
+    /// The first frame of a video that is not on this computer.
+    fn video_thumbnail(&self, id: u32, entry: &SourceEntry, disk: &DiskCache) -> Option<Image> {
+        if self.handle.local().is_some() {
+            return None;
+        }
+        let image = |bytes| Image { bytes: Arc::new(bytes), mime: "image/jpeg" };
+        let key = self.thumbnail_key(id, entry, &format!("{}/{}", self.source().id(), entry.path));
+        if let Some(kept) = disk.get(&key) {
+            return Some(image(kept));
+        }
+        if lock(&self.no_frame).contains(&id) {
+            return None;
+        }
+        let video = {
+            let _alone = lock(&self.reading);
+            self.read_video(id).ok()?
+        };
+        let made = video.and_then(|v| shell::video_image(&v.clip?, THUMB_SIZE));
+        match &made {
+            Some(bytes) => disk.put(&key, bytes),
+            None => drop(lock(&self.no_frame).insert(id)),
+        }
+        made.map(image)
+    }
+
+    /// The start of a video that is not on this computer, kept for a while. Call with `reading`
+    /// held.
+    fn video_start(&self, id: u32) -> Result<Option<Arc<VideoStart>>, SourceError> {
+        if let Some((_, video)) = lock(&self.videos).iter().find(|(i, _)| *i == id) {
+            return Ok(video.clone());
+        }
+        let video = self.read_video(id)?.map(Arc::new);
+        let mut videos = lock(&self.videos);
+        videos.push_back((id, video.clone()));
+        if videos.len() > PREVIEWS_KEPT {
+            videos.pop_front();
+        }
+        Ok(video)
+    }
+
+    /// Reads the start of a video from the phone. Call with `reading` held.
+    fn read_video(&self, id: u32) -> Result<Option<VideoStart>, SourceError> {
+        if self.no_pieces.load(Ordering::Relaxed) {
+            return Err(SourceError::new(ErrorKind::Unsupported, "the phone does not read files in pieces"));
+        }
+        if self.quiet.load(Ordering::Relaxed) {
+            return Err(SourceError::new(ErrorKind::Busy, "the phone is busy with the copy"));
+        }
+        let read = || {
+            let (entry, _) = self
+                .entry(id)
+                .ok_or_else(|| SourceError::new(ErrorKind::NotFound, format!("no file {id}")))?;
+            video_start::read(entry.size, &mut |offset, len| {
+                Ok(self.source().read_at(&entry, offset, len)?)
+            })
+            .map_err(SourceError::from)
+        };
+        let video = match read() {
+            Err(err) if self.relocate(&err) => read(),
+            other => other,
+        };
+        // A phone that stops answering must be opened again, and the photos would wait for it.
+        if let Err(err) = &video
+            && matches!(err.kind, ErrorKind::Unsupported | ErrorKind::Timeout)
+        {
+            self.no_pieces.store(true, Ordering::Relaxed);
+        }
+        video
+    }
+
+    /// What names the thumbnail of a file on disk: its content hash in the archive, else where
+    /// it is, its size and its modification time.
+    fn thumbnail_key(&self, id: u32, entry: &SourceEntry, place: &str) -> String {
         let files = lock(&self.files);
         if let Some(known) = files.position(id).and_then(|i| files.known.get(i)) {
             return known.hash.clone();
         }
-        let name = format!("{}\0{}\0{:?}", path.display(), entry.size, entry.modified);
+        let name = format!("{place}\0{}\0{:?}", entry.size, entry.modified);
         blake3::hash(name.as_bytes()).to_hex().to_string()
     }
 
-    /// The whole photo, for the large preview. A photo the window cannot show (HEIC) is
-    /// turned into a large JPEG by the system, when it is on this computer.
+    /// The whole photo, or the first frame of a video, for the large preview. A photo the
+    /// window cannot show (HEIC) is turned into a large JPEG by the system, when it is on this
+    /// computer.
     pub fn preview(&self, id: u32) -> Result<Image, UiError> {
         let cached = || lock(&self.previews).iter().find(|(i, _)| *i == id).map(|(_, image)| image.clone());
         if let Some(image) = cached() {
@@ -613,14 +716,15 @@ impl Session {
         let (entry, kind) =
             self.entry(id).ok_or_else(|| UiError::new("notFound", format!("no file {id}")))?;
         let unsupported = || UiError::new("unsupported", format!("{} cannot be shown", entry.name()));
-        if kind != MediaKind::Photo.as_str() {
-            return Err(unsupported());
-        }
-        let (bytes, mime) = match browser_mime(entry.name()) {
-            Some(mime) => (self.read_photo(id, &entry)?, mime),
-            None => {
-                let path = self.local_path(id).ok_or_else(unsupported)?;
-                (shell::image(&path, PREVIEW_SIZE).ok_or_else(unsupported)?, "image/jpeg")
+        let photo = kind == MediaKind::Photo.as_str();
+        let (bytes, mime) = match (browser_mime(entry.name()).filter(|_| photo), self.local_path(id)) {
+            (Some(mime), _) => (self.read_photo(id, &entry)?, mime),
+            (None, Some(path)) => (shell::image(&path, PREVIEW_SIZE).ok_or_else(unsupported)?, "image/jpeg"),
+            (None, None) if photo => return Err(unsupported()),
+            (None, None) => {
+                let video = self.video_start(id)?.ok_or_else(unsupported)?;
+                let clip = video.clip.as_deref().ok_or_else(unsupported)?;
+                (shell::video_image(clip, PREVIEW_SIZE).ok_or_else(unsupported)?, "image/jpeg")
             }
         };
         let image = Image { bytes: Arc::new(bytes), mime };
@@ -681,9 +785,11 @@ impl Session {
                 Err(_) => self.read_alone(&entry)?,
             };
             metadata::read_bytes(bytes).ok()
+        } else if let Some(path) = self.local_path(id) {
+            metadata::read(&path).ok()
         } else {
-            // A video from the phone would have to be read whole: not for a preview.
-            self.local_path(id).and_then(|path| metadata::read(&path).ok())
+            let _alone = lock(&self.reading);
+            self.video_start(id).ok().flatten().and_then(|v| metadata::read_bytes(v.index.clone()).ok())
         };
         Ok(details(&entry, meta.as_ref(), self.source()))
     }

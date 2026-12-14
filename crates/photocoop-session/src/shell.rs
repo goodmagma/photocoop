@@ -4,11 +4,25 @@
 //! thumbnail inside the file (milestone M5).
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::{env, fs, process};
 
 /// A JPEG image of the file at `path`, at most `size` pixels on its longer side. `None` when
 /// the system has no image for it: no handler for the format, or a damaged file.
 pub fn image(path: &Path, size: u32) -> Option<Vec<u8>> {
     imp::image(path, size)
+}
+
+/// Like [`image`], for an MP4 video in memory. The system reads only files: the video goes to
+/// a temporary one for that moment.
+pub fn video_image(video: &[u8], size: u32) -> Option<Vec<u8>> {
+    // A name of its own: the system remembers the images of the files it saw.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let path = env::temp_dir().join(format!("photocoop-video-{}-{n}.mp4", process::id()));
+    let made = fs::write(&path, video).ok().and_then(|()| image(&path, size));
+    let _ = fs::remove_file(&path);
+    made
 }
 
 #[cfg(windows)]

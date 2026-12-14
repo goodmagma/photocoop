@@ -3,8 +3,8 @@ use std::sync::Condvar;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use photocoop_core::Source;
 use photocoop_core::mock::{Fault, MockSource};
+use photocoop_core::{ErrorKind, Source};
 
 use super::*;
 use crate::tiles::tests::{FakeNet, PNG};
@@ -263,6 +263,119 @@ fn walk_files(dir: &Path) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+/// Two seconds of H.264, 96x64 turned a quarter, the left half of the frame blue and the other
+/// red, with a place in Tuscany.
+const VIDEO: &[u8] = include_bytes!("../testdata/turned.mov");
+const VIDEO_PATH: &str = "DCIM/Camera/VID_20261127_201003.mp4";
+
+/// A phone with [`VIDEO`], id 0, then a file that is a video only by name, and a photo.
+fn phone_with_videos() -> Arc<MockSource> {
+    Arc::new(
+        MockSource::new("mock:phone", "Mock phone")
+            .with_file(VIDEO_PATH, VIDEO, Some(1_795_810_205))
+            .with_file(&format!("{CAMERA}/VID_20261126_101010.mp4"), vec![7; 100_000], None)
+            .with_file(&format!("{CAMERA}/IMG_20261125_101010.jpg"), b"photo".to_vec(), None),
+    )
+}
+
+/// The image the system makes of [`VIDEO`] on disk. `None` where it makes none: Linux, macOS,
+/// Windows without its media features.
+fn system_image(s: &Setup, size: u32) -> Option<Vec<u8>> {
+    let path = s.dir.path().join("whole.mp4");
+    fs::write(&path, VIDEO).unwrap();
+    shell::image(&path, size)
+}
+
+#[test]
+fn videos_of_a_phone_show_their_first_frame_without_being_read_whole() {
+    let s = setup();
+    let source = phone_with_videos();
+    let session = open_mock(&s, source.clone());
+    let expected = system_image(&s, 320);
+
+    let image = thumb(&s, session, 0);
+    assert_eq!(image.as_ref().map(|i| i.bytes.as_ref()), expected.as_ref());
+    let preview = s.engine.preview(session, 0).ok().map(|i| i.bytes.as_ref().clone());
+    assert_eq!(preview, system_image(&s, 2048));
+    let details = s.engine.details(session, 0).unwrap();
+    assert_eq!((details.duration_ms, details.date_source), (Some(2000), Some("filename")));
+    assert_eq!((details.latitude, details.longitude), (Some(43.3188), Some(11.3308)));
+    assert!(source.opened().is_empty(), "never read from the start to the end");
+    // Once for the thumbnail, once for the preview and the details together.
+    let reads = source.pieces().len();
+    assert_eq!(reads % 2, 0);
+    s.engine.details(session, 0).unwrap();
+    assert_eq!(source.pieces().len(), reads);
+
+    // Not a video inside: no picture, and it is not read a second time for it.
+    assert_eq!(thumb(&s, session, 1), None);
+    let reads = source.pieces().len();
+    assert_eq!(thumb(&s, session, 1), None);
+    assert_eq!(source.pieces().len(), reads);
+    assert_eq!(s.engine.preview(session, 1).unwrap_err().code, "unsupported");
+    assert_eq!(s.engine.details(session, 1).unwrap().duration_ms, None);
+
+    // The next time the phone is connected, the picture is on this computer.
+    if expected.is_some() {
+        let source = phone_with_videos();
+        let session = open_mock(&s, source.clone());
+        assert_eq!(thumb(&s, session, 0), image);
+        assert!(source.pieces().is_empty());
+    }
+}
+
+#[test]
+fn a_phone_that_does_not_read_in_pieces_is_asked_once() {
+    for kind in [ErrorKind::Unsupported, ErrorKind::Timeout] {
+        let s = setup();
+        let source = phone_with_videos();
+        let session = open_mock(&s, source.clone());
+        // The timeout comes again after the phone is opened again.
+        for _ in 0..2 {
+            source.add_fault(Fault::Open { path: VIDEO_PATH.into(), kind });
+        }
+        assert_eq!(thumb(&s, session, 0), None);
+        let reads = source.pieces().len();
+        assert_eq!(reads, if kind == ErrorKind::Timeout { 2 } else { 1 });
+        assert_eq!(thumb(&s, session, 1), None);
+        assert!(s.engine.preview(session, 0).is_err());
+        assert_eq!(s.engine.details(session, 0).unwrap().duration_ms, None);
+        assert_eq!(source.pieces().len(), reads, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_video_is_read_again_after_the_phone_comes_back() {
+    let s = setup();
+    let source = phone_with_videos();
+    let session = open_mock(&s, source.clone());
+    source.add_fault(Fault::Unplug { path: VIDEO_PATH.into(), after: 0 });
+    assert_eq!(s.engine.details(session, 0).unwrap().duration_ms, Some(2000));
+    assert_eq!(source.reconnects(), 1);
+}
+
+#[test]
+fn videos_are_not_read_in_pieces_during_a_copy() {
+    let s = setup();
+    s.engine.set_archive(&s.dir.path().join("Foto")).unwrap();
+    let source = phone_with_videos();
+    let session = open_mock(&s, source.clone());
+    // The copy stops at the photo, waiting for the phone.
+    source.add_fault(Fault::Unplug { path: format!("{CAMERA}/IMG_20261125_101010.jpg"), after: 3 });
+    source.fail_reconnects(u32::MAX);
+    s.engine.start_copy(vec![2], DestRequest::Archive { split_by_date: true, folder: None }).unwrap();
+    s.events.wait(|e| matches!(e, Event::CopyWaiting { .. }));
+    assert_eq!(thumb(&s, session, 0), None);
+    assert!(source.pieces().is_empty());
+    s.engine.cancel_copy();
+    s.events.wait(|e| matches!(e, Event::CopyDone { .. }));
+
+    // Then they are again.
+    source.fail_reconnects(0);
+    source.reconnect(Duration::ZERO).unwrap();
+    assert_eq!(s.engine.details(session, 0).unwrap().duration_ms, Some(2000));
 }
 
 #[test]

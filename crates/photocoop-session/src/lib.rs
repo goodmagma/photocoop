@@ -574,6 +574,7 @@ fn copy_files(
     cancel: &Cancel,
 ) -> Result<CopySummary, UiError> {
     let _writing = matches!(dest, Dest::Archive { .. }).then(|| lock(&inner.write_lock));
+    let _quiet = session.quiet();
     let destination = dest.destination();
     let (ids_by_path, entries): (HashMap<String, u32>, Vec<SourceEntry>) =
         session.entries(&ids).into_iter().map(|(id, e)| ((e.path.clone(), id), e)).unzip();
