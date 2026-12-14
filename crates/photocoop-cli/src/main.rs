@@ -13,7 +13,9 @@ mod free;
 mod import;
 mod mtp;
 #[cfg(windows)]
-mod shell_thumbs;
+mod pieces;
+#[cfg(windows)]
+mod shell_image;
 
 use clap::{Parser, Subcommand};
 

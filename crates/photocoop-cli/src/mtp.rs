@@ -20,7 +20,7 @@ use photocoop_mtp::{DeviceInfo, MtpOptions, MtpSource, PropsMode, Timeouts, list
 
 use crate::fmt;
 #[cfg(windows)]
-use crate::shell_thumbs;
+use crate::pieces;
 
 #[derive(Args)]
 pub struct MtpArgs {
@@ -120,20 +120,20 @@ enum MtpCommand {
         #[arg(long)]
         save: Option<PathBuf>,
     },
-    /// Ask Windows for the thumbnails File Explorer shows for the newest videos under PATH, and
-    /// time them. Windows makes them by reading the files; the phone is not modified.
+    /// Read only a piece of the newest videos and photos under PATH: the first picture of the
+    /// videos, the place of the photos. Times it. The phone is not modified.
     #[cfg(windows)]
-    ShellThumbs {
+    Pieces {
         /// Folder path from the storage root.
         #[arg(default_value = "DCIM/Camera")]
         path: String,
         /// How many videos, newest first.
         #[arg(long, default_value_t = 20)]
-        limit: usize,
-        /// How many photos, to compare.
-        #[arg(long, default_value_t = 5)]
+        videos: usize,
+        /// How many photos, newest first.
+        #[arg(long, default_value_t = 100)]
         photos: usize,
-        /// Save the thumbnails in this folder, to look at them.
+        /// Save the pictures of the videos in this folder, to look at them.
         #[arg(long)]
         save: Option<PathBuf>,
         /// Look for PATH in this folder of the computer instead of the phone, to try the
@@ -173,16 +173,11 @@ pub fn run(args: MtpArgs) -> Result<()> {
         }
         MtpCommand::Thumbs { path, limit, save } => thumbs(&open(conn, None)?, &path, limit, save.as_deref()),
         #[cfg(windows)]
-        MtpCommand::ShellThumbs { path, limit, photos, save, local } => {
-            let options = shell_thumbs::Options {
-                storage: conn.storage.as_deref(),
-                limit,
-                photos,
-                save: save.as_deref(),
-            };
+        MtpCommand::Pieces { path, videos, photos, save, local } => {
+            let options = pieces::Options { videos, photos, save: save.as_deref() };
             match local {
-                Some(root) => shell_thumbs::local(&root, &path, &options),
-                None => shell_thumbs::phone(&select_device(conn)?.pnp_id, &path, &options),
+                Some(root) => pieces::local(&root, &path, &options),
+                None => pieces::phone(&open(conn, None)?, &path, &options),
             }
         }
     }
