@@ -19,6 +19,8 @@ use crate::hresult::mtp_response;
 const GET_PARTIAL_OBJECT_64: u32 = 0x95C1;
 /// The MTP answer "OK".
 const RESPONSE_OK: u32 = 0x2001;
+/// `FILE_READ_ACCESS`: the command only reads.
+const READ_ACCESS: u32 = 1;
 /// Bytes asked to the driver per call, at most.
 const CHUNK: u32 = 1 << 20;
 
@@ -133,7 +135,8 @@ impl Device {
     }
 }
 
-/// The parameters of a driver command, with only its name.
+/// The parameters of a driver command that only reads, with only its name. Without the access
+/// Windows takes a vendor command for one that writes, and refuses it on a read-only connection.
 fn command(key: &PROPERTYKEY) -> Result<IPortableDeviceValues, SourceError> {
     let what = "preparing a command";
     let values: IPortableDeviceValues = create(&PortableDeviceValues, what)?;
@@ -141,6 +144,7 @@ fn command(key: &PROPERTYKEY) -> Result<IPortableDeviceValues, SourceError> {
         values
             .SetGuidValue(&WPD_PROPERTY_COMMON_COMMAND_CATEGORY, &key.fmtid)
             .and_then(|()| values.SetUnsignedIntegerValue(&WPD_PROPERTY_COMMON_COMMAND_ID, key.pid))
+            .and_then(|()| values.SetUnsignedIntegerValue(&WPD_API_OPTION_IOCTL_ACCESS, READ_ACCESS))
     }
     .map_err(|e| com_err(e, what))?;
     Ok(values)

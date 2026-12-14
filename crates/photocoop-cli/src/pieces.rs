@@ -94,7 +94,7 @@ fn try_videos(videos: &[SourceEntry], read_at: &ReadAt<'_>, options: &Options<'_
                 let err = SourceError::from(err);
                 println!("  failed: {err}");
                 if err.kind.is_transient() {
-                    bail!("the phone stopped answering: unplug it, plug it in again and retry");
+                    bail!("stopped: the phone does not answer, or reading was refused");
                 }
                 failures.add(err.to_string());
                 continue;
@@ -151,7 +151,7 @@ fn try_photos(photos: &[SourceEntry], read_at: &ReadAt<'_>, limit: usize) -> Res
                     Err(err) => failures.add(format!("no details: {err}")),
                 }
             }
-            Err(err) if err.kind.is_transient() => bail!("the phone stopped answering: {err}"),
+            Err(err) if err.kind.is_transient() => bail!("stopped: {err}"),
             Err(err) => failures.add(err.to_string()),
         }
     }
