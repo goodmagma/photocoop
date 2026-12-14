@@ -2,7 +2,7 @@
 //! [`Source`].
 
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -108,6 +108,14 @@ impl Source for LocalSource {
     fn open(&self, entry: &SourceEntry) -> Result<Box<dyn Read + Send + '_>, SourceError> {
         Ok(Box::new(File::open(self.local_path(&entry.path)?)?))
     }
+
+    fn read_at(&self, entry: &SourceEntry, offset: u64, len: usize) -> Result<Vec<u8>, SourceError> {
+        let mut file = File::open(self.local_path(&entry.path)?)?;
+        file.seek(SeekFrom::Start(offset))?;
+        let mut out = Vec::new();
+        file.take(len as u64).read_to_end(&mut out)?;
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -144,6 +152,8 @@ mod tests {
         let mut data = String::new();
         source.open(&entries[1]).unwrap().read_to_string(&mut data).unwrap();
         assert_eq!(data, "dd");
+        assert_eq!(source.read_at(&entries[1], 1, 10).unwrap(), b"d");
+        assert_eq!(source.read_at(&entries[1], 9, 10).unwrap(), b"");
     }
 
     #[test]

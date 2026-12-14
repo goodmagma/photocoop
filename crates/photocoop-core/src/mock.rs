@@ -59,6 +59,7 @@ struct State {
     failing_reconnects: u32,
     reconnect_delay: Duration,
     opened: Vec<String>,
+    pieces: Vec<String>,
     reconnects: u32,
     deleted: Vec<String>,
     /// Deleters open now, and opened so far.
@@ -120,6 +121,11 @@ impl MockSource {
     /// Paths opened so far, in order.
     pub fn opened(&self) -> Vec<String> {
         self.state().opened.clone()
+    }
+
+    /// Paths read with [`Source::read_at`] so far, in order, once for each piece.
+    pub fn pieces(&self) -> Vec<String> {
+        self.state().pieces.clone()
     }
 
     /// Successful reconnections so far.
@@ -258,6 +264,34 @@ impl Source for MockSource {
             fault,
             generation: state.generation,
         }))
+    }
+
+    /// A fault of the file fires at its first piece, wherever it is.
+    fn read_at(&self, entry: &SourceEntry, offset: u64, len: usize) -> Result<Vec<u8>, SourceError> {
+        let mut state = self.state();
+        Self::check_connected(&state)?;
+        Self::check_locator(&state, entry)?;
+        let data =
+            state.files.get(&entry.path).map(|f| f.data.clone()).ok_or_else(|| {
+                SourceError::new(ErrorKind::NotFound, format!("\"{}\" not found", entry.path))
+            })?;
+        state.pieces.push(entry.path.clone());
+        let fault = Self::take_fault(&mut state, &entry.path, true)
+            .or_else(|| Self::take_fault(&mut state, &entry.path, false));
+        let mut end = data.len();
+        match fault {
+            Some(Fault::Open { kind, .. } | Fault::Read { kind, .. }) => {
+                return Err(SourceError::new(kind, "injected read failure"));
+            }
+            Some(Fault::Unplug { .. }) => {
+                state.connected = false;
+                return Err(SourceError::new(ErrorKind::Disconnected, "the mock phone was unplugged"));
+            }
+            Some(Fault::Truncate { after, .. }) => end = end.min(after as usize),
+            _ => {}
+        }
+        let start = usize::try_from(offset).unwrap_or(end).min(end);
+        Ok(data[start..end.min(start.saturating_add(len))].to_vec())
     }
 
     fn clock(&self) -> Clock {
@@ -410,6 +444,24 @@ mod tests {
         assert_eq!(list(&source, "WhatsApp").unwrap_err().kind, ErrorKind::NotFound);
         assert_eq!(read_all(&source, &all[1]).unwrap(), vec![2u8; 100]);
         assert_eq!(source.opened(), ["DCIM/Camera/IMG_2.jpg"]);
+    }
+
+    #[test]
+    fn reads_pieces() {
+        let source = phone();
+        let mut all = list(&source, "DCIM").unwrap();
+        assert_eq!(source.read_at(&all[0], 9_990, 100).unwrap(), vec![1u8; 10]);
+        assert_eq!(source.read_at(&all[0], 5, 3).unwrap(), vec![1u8; 3]);
+        assert_eq!(source.read_at(&all[0], u64::MAX, 3).unwrap(), b"");
+        assert_eq!(source.pieces().len(), 3);
+        assert!(source.opened().is_empty());
+
+        source.add_fault(Fault::Unplug { path: "DCIM/Camera/IMG_1.jpg".into(), after: 0 });
+        assert_eq!(source.read_at(&all[0], 0, 3).unwrap_err().kind, ErrorKind::Disconnected);
+        source.reconnect(Duration::ZERO).unwrap();
+        assert_eq!(source.read_at(&all[0], 0, 3).unwrap_err().kind, ErrorKind::NotFound);
+        source.refresh(&mut all).unwrap();
+        assert_eq!(source.read_at(&all[0], 0, 3).unwrap(), vec![1u8; 3]);
     }
 
     #[test]

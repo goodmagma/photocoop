@@ -21,6 +21,8 @@ use photocoop_mtp::{DeviceInfo, MtpOptions, MtpSource, PropsMode, Timeouts, list
 use crate::fmt;
 #[cfg(windows)]
 use crate::pieces;
+#[cfg(windows)]
+use photocoop_core::local::LocalSource;
 
 #[derive(Args)]
 pub struct MtpArgs {
@@ -176,8 +178,8 @@ pub fn run(args: MtpArgs) -> Result<()> {
         MtpCommand::Pieces { path, videos, photos, save, local } => {
             let options = pieces::Options { videos, photos, save: save.as_deref() };
             match local {
-                Some(root) => pieces::local(&root, &path, &options),
-                None => pieces::phone(&open(conn, None)?, &path, &options),
+                Some(root) => pieces::run(&LocalSource::open(root)?, &path, &options),
+                None => pieces::run(&open(conn, None)?, &path, &options),
             }
         }
     }

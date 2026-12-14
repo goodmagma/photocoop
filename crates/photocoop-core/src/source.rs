@@ -158,6 +158,13 @@ pub trait Source {
     /// [`SourceError::from_io`]).
     fn open(&self, entry: &SourceEntry) -> Result<Box<dyn Read + Send + '_>, SourceError>;
 
+    /// Reads up to `len` bytes of a file from `offset`, without reading what comes before;
+    /// fewer only at the end of the file. Sources that can only read a file from its start
+    /// answer [`ErrorKind::Unsupported`].
+    fn read_at(&self, _entry: &SourceEntry, _offset: u64, _len: usize) -> Result<Vec<u8>, SourceError> {
+        Err(SourceError::new(ErrorKind::Unsupported, "this source reads files only from the start"))
+    }
+
     /// How this source reports modification times.
     fn clock(&self) -> Clock {
         Clock::Utc

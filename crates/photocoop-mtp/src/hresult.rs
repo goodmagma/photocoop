@@ -55,6 +55,8 @@ pub fn classify(hresult: i32) -> ErrorKind {
         E_ABORT => ErrorKind::Cancelled,
         // ERROR_NOT_SUPPORTED
         c if c == win32(50) => ErrorKind::Unsupported,
+        // MTP Operation_Not_Supported
+        c if c == mtp(0x2005) => ErrorKind::Unsupported,
         E_NOTIMPL => ErrorKind::Unsupported,
         _ => ErrorKind::Other,
     }
@@ -96,6 +98,7 @@ mod tests {
         assert_eq!(classify(h(0x8007_00AA)), ErrorKind::Busy);
         assert_eq!(classify(h(0x8007_04C7)), ErrorKind::Cancelled);
         assert_eq!(classify(h(0x8000_4001)), ErrorKind::Unsupported);
+        assert_eq!(classify(h(0x8004_2005)), ErrorKind::Unsupported);
         assert_eq!(classify(h(0x8000_4005)), ErrorKind::Other);
         assert_eq!(classify(0), ErrorKind::Other);
     }

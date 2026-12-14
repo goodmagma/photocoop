@@ -5,17 +5,15 @@
 //! The phone is opened read-only. The output holds no file names, places or ids of the phone.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use photocoop_core::local::LocalSource;
 use photocoop_core::scan::{MediaKind, ScanRules, media_kind};
 use photocoop_core::thumbnail::HEAD_LEN;
 use photocoop_core::{Source, SourceEntry, SourceError, metadata, video_start};
-use photocoop_mtp::MtpSource;
 
 use crate::{fmt, shell_image};
 
@@ -28,28 +26,8 @@ pub struct Options<'a> {
     pub save: Option<&'a Path>,
 }
 
-/// Reads up to some bytes of a file from an offset.
-type ReadAt<'a> = dyn Fn(&SourceEntry, u64, usize) -> Result<Vec<u8>, SourceError> + 'a;
-
-/// Tries the files under `path` on the phone.
-pub fn phone(source: &MtpSource, path: &str, options: &Options<'_>) -> Result<()> {
-    run(source, path, &|entry, offset, len| source.read_at(entry, offset, len), options)
-}
-
-/// Tries the files under `path` in a folder of this computer, to check the command.
-pub fn local(root: &Path, path: &str, options: &Options<'_>) -> Result<()> {
-    let source = LocalSource::open(root)?;
-    let read_at = |entry: &SourceEntry, offset: u64, len: usize| -> Result<Vec<u8>, SourceError> {
-        let mut file = File::open(root.join(&entry.path))?;
-        file.seek(SeekFrom::Start(offset))?;
-        let mut out = Vec::new();
-        file.take(len as u64).read_to_end(&mut out)?;
-        Ok(out)
-    };
-    run(&source, path, &read_at, options)
-}
-
-fn run(source: &dyn Source, path: &str, read_at: &ReadAt<'_>, options: &Options<'_>) -> Result<()> {
+/// Tries the files under `path`.
+pub fn run(source: &dyn Source, path: &str, options: &Options<'_>) -> Result<()> {
     shell_image::init()?;
     println!("listing {path} (it may take a couple of minutes)…");
     let start = Instant::now();
@@ -62,11 +40,11 @@ fn run(source: &dyn Source, path: &str, read_at: &ReadAt<'_>, options: &Options<
     if let Some(dir) = options.save {
         fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     }
-    try_videos(&videos, read_at, options)?;
-    try_photos(&photos, read_at, options.photos)
+    try_videos(source, &videos, options)?;
+    try_photos(source, &photos, options.photos)
 }
 
-fn try_videos(videos: &[SourceEntry], read_at: &ReadAt<'_>, options: &Options<'_>) -> Result<()> {
+fn try_videos(source: &dyn Source, videos: &[SourceEntry], options: &Options<'_>) -> Result<()> {
     println!("\nvideos: {}, trying {}", videos.len(), videos.len().min(options.videos));
     let clip = TempFile(std::env::temp_dir().join(format!("photocoop-clip-{}.mp4", std::process::id())));
     let (mut reading, mut drawing) = (Times::default(), Times::default());
@@ -75,7 +53,7 @@ fn try_videos(videos: &[SourceEntry], read_at: &ReadAt<'_>, options: &Options<'_
         let (mut bytes, mut calls) = (0, 0);
         let start = Instant::now();
         let found = video_start::read(entry.size, &mut |offset, len| {
-            let piece = read_at(entry, offset, len).map_err(io::Error::from)?;
+            let piece = source.read_at(entry, offset, len).map_err(io::Error::from)?;
             bytes += piece.len();
             calls += 1;
             Ok(piece)
@@ -136,13 +114,13 @@ fn try_videos(videos: &[SourceEntry], read_at: &ReadAt<'_>, options: &Options<'_
     Ok(())
 }
 
-fn try_photos(photos: &[SourceEntry], read_at: &ReadAt<'_>, limit: usize) -> Result<()> {
+fn try_photos(source: &dyn Source, photos: &[SourceEntry], limit: usize) -> Result<()> {
     println!("\nphotos: {}, reading the start of {}", photos.len(), photos.len().min(limit));
     let mut reading = Times::default();
     let (mut places, mut without, mut failures) = (0, 0, Failures::default());
     for entry in photos.iter().take(limit) {
         let start = Instant::now();
-        match read_at(entry, 0, HEAD_LEN) {
+        match source.read_at(entry, 0, HEAD_LEN) {
             Ok(head) => {
                 reading.add(start.elapsed());
                 match metadata::read_bytes(head) {
