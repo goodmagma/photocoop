@@ -12,6 +12,8 @@ mod fmt;
 mod free;
 mod import;
 mod mtp;
+#[cfg(windows)]
+mod shell_thumbs;
 
 use clap::{Parser, Subcommand};
 

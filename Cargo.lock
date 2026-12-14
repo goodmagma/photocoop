@@ -2948,6 +2948,7 @@ dependencies = [
  "clap",
  "photocoop-core",
  "photocoop-mtp",
+ "windows",
 ]
 
 [[package]]

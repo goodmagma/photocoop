@@ -19,6 +19,8 @@ use photocoop_core::{ErrorKind, Source, SourceEntry, SourceError};
 use photocoop_mtp::{DeviceInfo, MtpOptions, MtpSource, PropsMode, Timeouts, list_devices};
 
 use crate::fmt;
+#[cfg(windows)]
+use crate::shell_thumbs;
 
 #[derive(Args)]
 pub struct MtpArgs {
@@ -118,6 +120,27 @@ enum MtpCommand {
         #[arg(long)]
         save: Option<PathBuf>,
     },
+    /// Ask Windows for the thumbnails File Explorer shows for the newest videos under PATH, and
+    /// time them. Windows makes them by reading the files; the phone is not modified.
+    #[cfg(windows)]
+    ShellThumbs {
+        /// Folder path from the storage root.
+        #[arg(default_value = "DCIM/Camera")]
+        path: String,
+        /// How many videos, newest first.
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        /// How many photos, to compare.
+        #[arg(long, default_value_t = 5)]
+        photos: usize,
+        /// Save the thumbnails in this folder, to look at them.
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// Look for PATH in this folder of the computer instead of the phone, to try the
+        /// command.
+        #[arg(long)]
+        local: Option<PathBuf>,
+    },
 }
 
 pub fn run(args: MtpArgs) -> Result<()> {
@@ -149,6 +172,19 @@ pub fn run(args: MtpArgs) -> Result<()> {
             pull(&source, &path, &dest, &options)
         }
         MtpCommand::Thumbs { path, limit, save } => thumbs(&open(conn, None)?, &path, limit, save.as_deref()),
+        #[cfg(windows)]
+        MtpCommand::ShellThumbs { path, limit, photos, save, local } => {
+            let options = shell_thumbs::Options {
+                storage: conn.storage.as_deref(),
+                limit,
+                photos,
+                save: save.as_deref(),
+            };
+            match local {
+                Some(root) => shell_thumbs::local(&root, &path, &options),
+                None => shell_thumbs::phone(&select_device(conn)?.pnp_id, &path, &options),
+            }
+        }
     }
 }
 
