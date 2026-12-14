@@ -4,6 +4,7 @@
 //! and released on the thread that owns the [`Device`].
 
 mod bulk;
+mod pieces;
 
 use std::collections::HashMap;
 use std::iter::once;

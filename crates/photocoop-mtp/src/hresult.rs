@@ -4,7 +4,7 @@
 //! locked phones. Codes not listed are `Other`; the M0 measurements add the ones seen in
 //! practice.
 
-use photocoop_core::ErrorKind;
+use photocoop_core::{ErrorKind, SourceError};
 
 /// HRESULTs wrapping Win32 errors have the form `0x8007xxxx`.
 const fn win32(code: u32) -> u32 {
@@ -22,6 +22,12 @@ const fn mtp(response: u32) -> u32 {
 
 const E_WPD_DEVICE_NOT_OPEN: u32 = 0x802A_0002;
 const E_WPD_DEVICE_IS_HUNG: u32 = 0x802A_0006;
+
+/// The error for an MTP response code other than "OK", as the driver reports them.
+pub fn mtp_response(code: u32, what: &str) -> SourceError {
+    let hresult = mtp(code & 0xFFFF) as i32;
+    SourceError::new(classify(hresult), format!("{what}: the phone refused")).with_code(hresult)
+}
 
 /// Classifies an HRESULT.
 pub fn classify(hresult: i32) -> ErrorKind {

@@ -265,6 +265,20 @@ impl MtpSource {
         self.worker()
             .call(self.options.timeouts.read, "reading a thumbnail", move |d| d.thumbnail(&object_id))
     }
+
+    /// Reads up to `len` bytes of a file from `offset`, without reading what comes before;
+    /// fewer only at the end of the file. Needs an Android phone.
+    pub fn read_at(&self, entry: &SourceEntry, offset: u64, len: usize) -> Result<Vec<u8>, SourceError> {
+        let object_id = match &entry.locator {
+            Some(id) => id.clone(),
+            None => self.resolve(&entry.path, false)?,
+        };
+        let len = u32::try_from(len)
+            .map_err(|_| SourceError::new(ErrorKind::Unsupported, "too many bytes asked at once"))?;
+        self.worker().call(self.options.timeouts.read, "reading a piece of a file", move |d| {
+            d.read_at(&object_id, offset, len)
+        })
+    }
 }
 
 impl Source for MtpSource {

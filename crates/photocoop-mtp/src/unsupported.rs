@@ -49,6 +49,10 @@ impl MtpSource {
     pub fn thumbnail(&self, _entry: &SourceEntry) -> Result<Vec<u8>, SourceError> {
         match self.never {}
     }
+
+    pub fn read_at(&self, _entry: &SourceEntry, _offset: u64, _len: usize) -> Result<Vec<u8>, SourceError> {
+        match self.never {}
+    }
 }
 
 impl Source for MtpSource {
