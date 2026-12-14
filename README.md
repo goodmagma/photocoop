@@ -55,7 +55,7 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
   and never sends them your photos or their places:
   - **GitHub, to look for a new version**, at start and every 6 hours. It downloads a small
     file with the number of the latest version; GitHub sees your IP address, as for any
-    download. You can turn this off in "Informazioni" and check by hand there. An update is
+    download. You can turn this off in "About PhotoCoop" and check by hand there. An update is
     installed only when you choose to, and only if it is signed with the project's key.
   - **The map tiles**, from a provider you can configure, only after you agree to it, and you
     can turn the map off again. The tiles are downloaded by the app itself and kept on your
@@ -95,8 +95,9 @@ src/                its screens (React, TypeScript), texts in six languages
 - The archive: the folder you choose, plain files by year and month.
 - The index and the settings: `%APPDATA%\PhotoCoop` on Windows.
 - The lists of what was deleted from the phone: `%APPDATA%\PhotoCoop\logs`, as text files.
-- Thumbnails and map tiles: `%LOCALAPPDATA%\PhotoCoop` on Windows. They can be deleted at any
-  time, also with "Svuota" in "Impostazioni"; PhotoCoop makes them again.
+- Thumbnails and map tiles: the folders `thumbs` and `tiles` in `%LOCALAPPDATA%\PhotoCoop` on
+  Windows. "Empty" in "Settings" empties them at any time, and PhotoCoop makes them again. Do
+  not delete the whole `PhotoCoop` folder: the installer puts the app there too.
 
 ## Download
 
