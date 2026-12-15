@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/gallery.png" width="49%" alt="The gallery of the archive">
+  <img src="docs/screenshots/places.png" width="49%" alt="The gallery of the archive by date and place">
   <img src="docs/screenshots/map.png" width="49%" alt="The map of the photos">
 </p>
 
