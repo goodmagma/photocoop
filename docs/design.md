@@ -447,8 +447,8 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 - Before the first release: a Settings dialog, six languages, a dark theme. Results in
   `docs/settings-report.md`. Then folders of the user in place of albums. Results in
   `docs/folders-report.md`.
-- After 0.1.0: the first frame of the videos on the phone, then the views "Luoghi" and "Mappa"
-  (see "Videos on the phone" and "Places").
+- 0.2.0: the first frame of the videos on the phone, then the views "Luoghi" and "Mappa"
+  (see "Videos on the phone" and "Places"), and a bar for each step while the phone is listed.
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
