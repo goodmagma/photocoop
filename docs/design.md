@@ -455,6 +455,8 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
   `docs/folders-report.md`.
 - 0.2.0: the first frame of the videos on the phone, then the views "Luoghi" and "Mappa"
   (see "Videos on the phone" and "Places"), and a bar for each step while the phone is listed.
+- 0.2.1: how far the check of the archive is, a first check in place of the empty nest, and
+  "Nuova cartella" first in the folder dialogs.
 - **M6**: phones on Linux and macOS.
 
 ## Open questions

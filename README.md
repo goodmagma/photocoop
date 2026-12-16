@@ -33,7 +33,7 @@ round her neck.
 
 The screenshots show a made-up archive: painted landscapes with places in Tuscany.
 
-> **Status: 0.2.0.** On Windows PhotoCoop copies photos from an Android phone or a folder into
+> **Status: 0.2.1.** On Windows PhotoCoop copies photos from an Android phone or a folder into
 > the archive, shows them as a gallery by date or by place, with a viewer, a map and folders you
 > name, and frees space on the phone by deleting photos already safe in the archive. The photos
 > and videos of the phone can be seen by date, by place and on the map before the copy. On Linux
