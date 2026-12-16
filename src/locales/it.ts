@@ -240,6 +240,7 @@ export const it = {
   "home.back": "Archivio",
   "home.backTitle": "Torna alla galleria dell'archivio",
   "gallery.checking": "Controllo l'archivio…",
+  "gallery.checkingCount": "Controllo l'archivio: {done} di {total}",
   "gallery.emptyTitle": "Il nido è ancora vuoto",
   "gallery.emptyLead": "Qui vedrai le foto e i video copiati in {path}, in ordine di data, come nella galleria del telefono.",
   "viewer.info": "Dettagli (I)",

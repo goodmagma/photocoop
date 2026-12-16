@@ -359,7 +359,7 @@ button.place-name:hover { background: var(--accent-line); }
 .tabs button:hover { background: var(--hover); color: var(--text); }
 .tabs button.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .astats { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
-.checking { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--sunken); font-size: 12px; }
+.checking { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--sunken); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .checking .spinner.small { width: 12px; height: 12px; border-width: 2px; }
 .archive-view .tile { cursor: zoom-in; }
 .archive-view .selecting .tile { cursor: pointer; }

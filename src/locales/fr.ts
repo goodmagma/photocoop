@@ -237,6 +237,7 @@ export const fr: Record<Key, string> = {
   "home.back": "Archive",
   "home.backTitle": "Retour à la galerie de l'archive",
   "gallery.checking": "Je vérifie l'archive…",
+  "gallery.checkingCount": "Je vérifie l'archive : {done} sur {total}",
   "gallery.emptyTitle": "Le nid est encore vide",
   "gallery.emptyLead": "Vous verrez ici les photos et vidéos copiées dans {path}, par ordre de date, comme dans la galerie du téléphone.",
   "viewer.info": "Détails (I)",

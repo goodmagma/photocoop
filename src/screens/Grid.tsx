@@ -48,9 +48,16 @@ interface Props {
   gallery?: Gallery;
 }
 
+export interface CheckCount {
+  checked: number;
+  total: number;
+}
+
 export interface Gallery {
   /** The archive folder is being checked for changes made by hand. */
   checking: boolean;
+  /** How far the check is; null while its folders are being walked through. */
+  checkCount: CheckCount | null;
   path: string;
   onAdd: () => void;
   /** Shows the place of a file on the map of the archive; without it, the map is in this view. */
@@ -258,7 +265,12 @@ export function GridScreen(props: Props) {
             {gallery.checking && (
               <span className="checking">
                 <span className="spinner small" />
-                {t("gallery.checking")}
+                {gallery.checkCount
+                  ? t("gallery.checkingCount", {
+                      done: num(gallery.checkCount.checked),
+                      total: num(gallery.checkCount.total),
+                    })
+                  : t("gallery.checking")}
               </span>
             )}
             {items.length > 0 && `${itemsLabel(items.length)} · ${bytes(items.reduce((s, i) => s + i.size, 0))}`}

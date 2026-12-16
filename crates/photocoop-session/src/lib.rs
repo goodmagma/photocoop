@@ -113,10 +113,11 @@ pub enum Event {
         session: u64,
     },
     /// The gallery is checking the archive folder for changes made by hand: `checked` files
-    /// so far.
+    /// of `total`, every subfolder included. Sent once the folder was walked through.
     ArchiveChecking {
         session: u64,
         checked: usize,
+        total: usize,
     },
     /// The check is over; when `changed`, the files must be asked for again. `warning`: the
     /// check failed, the gallery shows what the index knew.

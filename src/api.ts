@@ -265,7 +265,7 @@ export type EngineEvent =
   | { type: "itemsChanged"; session: number }
   | { type: "placesProgress"; session: number; done: number; total: number }
   | { type: "placesDone"; session: number; error: UiError | null }
-  | { type: "archiveChecking"; session: number; checked: number }
+  | { type: "archiveChecking"; session: number; checked: number; total: number }
   | { type: "archiveChecked"; session: number; changed: boolean; warning: UiError | null }
   | { type: "copyFile"; index: number; total: number; id: number | null; name: string }
   | { type: "copyBytes"; done: number; total: number }

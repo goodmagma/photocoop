@@ -141,7 +141,10 @@ video takes seconds, so PhotoCoop reads only a few pieces of it:
   read again.
 - When the gallery opens, the archive folder is checked in the background against the index
   (`Index::rescan`): files added or removed by hand show up when it ends. The toolbar says it
-  is checking.
+  is checking, and how far ("Controllo l'archivio: 1234 di 8120") once every subfolder was
+  walked through. The first time, with files already in the folder, each one is read whole
+  for its hash: then only new or resized files are. What was read is kept file by file, so a
+  check stopped halfway goes on where it was.
 - Thumbnails of files on disk are kept in `%LOCALAPPDATA%\PhotoCoop\thumbs`, 320 pixels on the
   longer side, named by the content hash for the archive (by path, size and time for a folder):
   the next runs do not make them again. Nothing limits the size of this folder yet (about

@@ -34,7 +34,7 @@ import { t, tn } from "./i18n";
 import { Logo, useToast } from "./ui";
 import { SourceScreen } from "./screens/Source";
 import { ReadingScreen, type Listing } from "./screens/Reading";
-import { GridScreen, type GridView } from "./screens/Grid";
+import { type CheckCount, GridScreen, type GridView } from "./screens/Grid";
 import { CopyDialog, CopyToFolderDialog } from "./screens/CopyDialog";
 import { CopyScreen, type CopyRun } from "./screens/Copying";
 import { SummaryScreen } from "./screens/Summary";
@@ -106,6 +106,8 @@ export function App() {
   const [gallery, setGallery] = useState<SessionInfo | null>(null);
   const [galleryItems, setGalleryItems] = useState<Item[] | null>(null);
   const [checking, setChecking] = useState(false);
+  /** How far the check of the archive is, once its folders were walked through. */
+  const [checkCount, setCheckCount] = useState<CheckCount | null>(null);
   const [galleryView, setGalleryView] = useState<GridView>(DEFAULT_VIEW);
   const galleryRef = useRef<number | null>(null);
   const galleryScrolled = useRef(0);
@@ -185,6 +187,7 @@ export function App() {
         setGalleryItems(null);
         setFolderList(null);
         setChecking(info.checking && !checked.current.has(info.session));
+        setCheckCount(null);
       }
       reloadGallery();
       reloadFolders();
@@ -213,11 +216,16 @@ export function App() {
 
   const handle = (e: EngineEvent) => {
     // The grid follows the places by itself: see places.ts.
-    if (e.type === "archiveChecking" || e.type === "placesProgress" || e.type === "placesDone") return;
+    if (e.type === "placesProgress" || e.type === "placesDone") return;
+    if (e.type === "archiveChecking") {
+      if (e.session === galleryRef.current) setCheckCount({ checked: e.checked, total: e.total });
+      return;
+    }
     if (e.type === "archiveChecked") {
       checked.current.add(e.session);
       if (e.session !== galleryRef.current) return;
       setChecking(false);
+      setCheckCount(null);
       if (e.changed) {
         reloadGallery();
         reloadFolders();
@@ -552,6 +560,7 @@ export function App() {
 
   const galleryCommon = gallery && {
     checking,
+    checkCount,
     path: archive?.path ?? gallery.label,
     onAdd: () => goHome("source"),
     selecting,

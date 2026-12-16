@@ -576,6 +576,10 @@ fn the_gallery_finds_files_changed_by_hand_and_their_places() {
     let info = s.engine.open_archive().unwrap();
     // At first, what the index knew.
     assert_eq!(names(&s.engine.items_of(info.session).unwrap()), ["IMG_20261127_201003.jpg"]);
+    // The check tells how far it is, with the files of the subfolders in the total.
+    let first = s.events.wait(|e| matches!(e, Event::ArchiveChecking { .. }));
+    assert!(matches!(first, Event::ArchiveChecking { checked: 0, total: 2, .. }), "{first:?}");
+    s.events.wait(|e| matches!(e, Event::ArchiveChecking { checked: 2, total: 2, .. }));
     let checked = s.events.wait(|e| matches!(e, Event::ArchiveChecked { .. }));
     assert!(matches!(checked, Event::ArchiveChecked { changed: true, warning: None, .. }), "{checked:?}");
     let items = s.engine.items_of(info.session).unwrap();

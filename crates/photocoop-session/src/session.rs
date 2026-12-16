@@ -421,10 +421,10 @@ impl Session {
                         session.archive().ok_or_else(|| UiError::new("other", "not the archive"))?;
                     let _writing = lock(&write_lock);
                     let index = Index::open(&index_path)?;
-                    let report = index.rescan(archive, &mut |checked, _| {
-                        if last.elapsed() >= PROGRESS_EVERY {
+                    let report = index.rescan(archive, &mut |checked, total| {
+                        if checked == total || last.elapsed() >= PROGRESS_EVERY {
                             last = Instant::now();
-                            send(Event::ArchiveChecking { session: generation, checked });
+                            send(Event::ArchiveChecking { session: generation, checked, total });
                         }
                     })?;
                     let changed = report.changed();
