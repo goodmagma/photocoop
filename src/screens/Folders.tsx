@@ -143,7 +143,7 @@ export function GalleryBar(props: { chosen: Item[]; onCancel: () => void; onMove
 /** What the folder list can be set to: a folder there is, a new one, or the year and month folders. */
 export type FolderPick = { kind: "folder"; path: string } | { kind: "new" } | { kind: "byDate" };
 
-/** The folders to choose from, a new one, and, when moving, the year and month folders. */
+/** A new folder, when moving the year and month folders, then the folders to choose from. */
 export function FolderPicker(props: {
   folders: FolderInfo[];
   pick: FolderPick;
@@ -176,31 +176,7 @@ export function FolderPicker(props: {
 
   return (
     <div className="folder-pick">
-      {folders.map((folder) => {
-        const on = pick.kind === "folder" && pick.path === folder.path;
-        const cover = byId.get(folder.ids[0]);
-        return (
-          <div
-            key={folder.path}
-            className={`dest-opt ${on ? "on" : ""}`}
-            role="radio"
-            aria-checked={on}
-            onClick={() => props.setPick({ kind: "folder", path: folder.path })}
-          >
-            <span className="radio" />
-            <span className="ab-cover">
-              {cover && props.covers ? <Thumb session={props.covers.session} item={cover} /> : <Folder size={20} />}
-            </span>
-            <div className="dest-text">
-              <b>{folderName(folder.path)}</b>
-              <span className="muted small">
-                {itemsLabel(folder.ids.length)}
-                {already(folder)}
-              </span>
-            </div>
-          </div>
-        );
-      })}
+      {/* First, so that it is there without scrolling a long list. */}
       <div
         className={`dest-opt ${isNew ? "on" : ""}`}
         role="radio"
@@ -244,6 +220,31 @@ export function FolderPicker(props: {
           </div>
         </div>
       )}
+      {folders.map((folder) => {
+        const on = pick.kind === "folder" && pick.path === folder.path;
+        const cover = byId.get(folder.ids[0]);
+        return (
+          <div
+            key={folder.path}
+            className={`dest-opt ${on ? "on" : ""}`}
+            role="radio"
+            aria-checked={on}
+            onClick={() => props.setPick({ kind: "folder", path: folder.path })}
+          >
+            <span className="radio" />
+            <span className="ab-cover">
+              {cover && props.covers ? <Thumb session={props.covers.session} item={cover} /> : <Folder size={20} />}
+            </span>
+            <div className="dest-text">
+              <b>{folderName(folder.path)}</b>
+              <span className="muted small">
+                {itemsLabel(folder.ids.length)}
+                {already(folder)}
+              </span>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

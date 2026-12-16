@@ -384,8 +384,9 @@ would be a folder by date.
   filled by hand in Explorer shows up in the "Cartelle" tab.
 - The gallery "Foto" and the map show each content once (the file with the lowest id); the
   "Cartelle" tab and a folder show every file.
-- The dialogs list the folders, the last used first (20 remembered in `settings.json`,
-  `recentFolders`), then by name, and "Nuova cartella".
+- The dialogs offer "Nuova cartella" first (and, when moving, "Nessuna cartella: anno e mese"),
+  so that it needs no scrolling, then the folders, the last used first (20 remembered in
+  `settings.json`, `recentFolders`), then by name.
 - In the window: "Copia in una cartella…" next to "Copia nell'archivio" on the phone; a tab
   "Cartelle" next to Foto, with each folder's photos, size and "Apri la cartella";
   "Seleziona" in the gallery, then "Sposta in una cartella…"; the viewer shows the folder of
