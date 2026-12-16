@@ -227,6 +227,8 @@ export const en: Record<Key, string> = {
   "home.backTitle": "Back to the archive gallery",
   "gallery.checking": "Checking the archive…",
   "gallery.checkingCount": "Checking the archive: {done} of {total}",
+  "gallery.checkingTitle": "Reading the photos you already have",
+  "gallery.checkingLead": "PhotoCoop reads once the photos and videos already in {path}, subfolders included. It changes and moves nothing: you will see them here when it is done.",
   "gallery.emptyTitle": "The nest is still empty",
   "gallery.emptyLead": "Here you will see the photos and videos copied to {path}, by date, as in the phone's gallery.",
   "viewer.info": "Details (I)",

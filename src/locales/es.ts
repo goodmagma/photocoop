@@ -227,6 +227,8 @@ export const es: Record<Key, string> = {
   "home.backTitle": "Volver a la galería del archivo",
   "gallery.checking": "Comprobando el archivo…",
   "gallery.checkingCount": "Comprobando el archivo: {done} de {total}",
+  "gallery.checkingTitle": "Leyendo las fotos que ya tienes",
+  "gallery.checkingLead": "PhotoCoop lee una vez las fotos y los vídeos que ya están en {path}, con sus subcarpetas. No cambia ni mueve nada: los verás aquí cuando termine.",
   "gallery.emptyTitle": "El nido aún está vacío",
   "gallery.emptyLead": "Aquí verás las fotos y los vídeos copiados en {path}, por orden de fecha, como en la galería del teléfono.",
   "viewer.info": "Detalles (I)",

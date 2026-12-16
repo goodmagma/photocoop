@@ -3,13 +3,14 @@ import { Check, LayoutGrid, MapPin, Plus } from "lucide-react";
 import { errorText, type Item, type SessionInfo } from "../api";
 import { bytes, dayRange, eta, items as itemsLabel, placeName } from "../format";
 import { byPlace, groupsOf, type Arranged, type Block, type Group } from "../groups";
-import { HenNest } from "../hen";
+import { HenNest, HenReading } from "../hen";
 import { num, t, tn, type Key } from "../i18n";
 import { usePlaces, type Places } from "../places";
 import { rich, TriCheck } from "../ui";
 import type { ViewerFolders } from "./Folders";
 import { MapPane } from "./MapView";
 import { Preview } from "./Preview";
+import { ArchiveStep } from "./Reading";
 import { Thumb, Tile } from "./Tile";
 import { Viewer } from "./Viewer";
 
@@ -107,6 +108,21 @@ const matches = (item: Item, filter: Filter) => {
       return true;
   }
 };
+
+/** An archive folder that already had files when it was chosen: they show up once read. */
+function FirstCheck({ gallery }: { gallery: Gallery }) {
+  const count = gallery.checkCount;
+  return (
+    <div className="center reading first-check">
+      <HenReading />
+      <h1>{t("gallery.checkingTitle")}</h1>
+      <p className="lead">{rich("gallery.checkingLead", "path", <b>{gallery.path}</b>)}</p>
+      <ul className="places">
+        <ArchiveStep checked={count?.checked ?? 0} total={count?.total ?? null} />
+      </ul>
+    </div>
+  );
+}
 
 export function GridScreen(props: Props) {
   const { session, items, selected, setSelected, view, setView, onCopy, scrolled, mapOn, gallery } = props;
@@ -262,7 +278,7 @@ export function GridScreen(props: Props) {
         )}
         {gallery && !gallery.head && (
           <span className="astats">
-            {gallery.checking && (
+            {gallery.checking && items.length > 0 && (
               <span className="checking">
                 <span className="spinner small" />
                 {gallery.checkCount
@@ -292,7 +308,9 @@ export function GridScreen(props: Props) {
         )}
       </div>
       {(view.view === "places" || (map && mapOn)) && <PlaceBar places={places} />}
-      {items.length === 0 && gallery ? (
+      {items.length === 0 && gallery?.checking ? (
+        <FirstCheck gallery={gallery} />
+      ) : items.length === 0 && gallery ? (
         <div className="center reading">
           <HenNest />
           <h1>{t("gallery.emptyTitle")}</h1>

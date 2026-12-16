@@ -241,6 +241,8 @@ export const it = {
   "home.backTitle": "Torna alla galleria dell'archivio",
   "gallery.checking": "Controllo l'archivio…",
   "gallery.checkingCount": "Controllo l'archivio: {done} di {total}",
+  "gallery.checkingTitle": "Leggo le foto che hai già",
+  "gallery.checkingLead": "PhotoCoop legge una volta le foto e i video che ci sono già in {path}, sottocartelle comprese. Non cambia e non sposta niente: li vedrai qui appena ha finito.",
   "gallery.emptyTitle": "Il nido è ancora vuoto",
   "gallery.emptyLead": "Qui vedrai le foto e i video copiati in {path}, in ordine di data, come nella galleria del telefono.",
   "viewer.info": "Dettagli (I)",

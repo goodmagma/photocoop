@@ -78,7 +78,7 @@ function PhoneStep({ name, place, listing }: { name: string; place: number; list
   );
 }
 
-function ArchiveStep({ checked, total }: { checked: number; total: number | null }) {
+export function ArchiveStep({ checked, total }: { checked: number; total: number | null }) {
   const name = t("reading.archive");
   if (total === null) return <Step name={name} state={t("reading.counting")} part={null} done={false} />;
   if (checked >= total) return <Step name={name} state={`✓ ${num(total)}`} part={1} done />;

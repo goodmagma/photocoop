@@ -144,7 +144,9 @@ video takes seconds, so PhotoCoop reads only a few pieces of it:
   is checking, and how far ("Controllo l'archivio: 1234 di 8120") once every subfolder was
   walked through. The first time, with files already in the folder, each one is read whole
   for its hash: then only new or resized files are. What was read is kept file by file, so a
-  check stopped halfway goes on where it was.
+  check stopped halfway goes on where it was. While the gallery has nothing to show yet, it
+  says so in place of the empty nest ("Leggo le foto che hai già"), with the same bar as the
+  archive step of the phone, until the files found are shown.
 - Thumbnails of files on disk are kept in `%LOCALAPPDATA%\PhotoCoop\thumbs`, 320 pixels on the
   longer side, named by the content hash for the archive (by path, size and time for a folder):
   the next runs do not make them again. Nothing limits the size of this folder yet (about

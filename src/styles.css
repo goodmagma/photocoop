@@ -167,6 +167,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* --- reading -------------------------------------------------------------------------------- */
 /* From the top, not centred: a line that comes or goes below must not move the hen and the count. */
 .reading { padding-top: clamp(24px, 6vh, 100px); gap: 14px; }
+/* A check of an empty folder ends at once: no flash of this screen before the empty nest. */
+.first-check { animation: show-late 0.2s ease 0.4s both; }
+@keyframes show-late { from { opacity: 0; } to { opacity: 1; } }
 /* The hen of the logo, in its scenes (src/hen.tsx). */
 .hen { display: block; flex: none; height: auto; }
 .reading-hen { width: 240px; }

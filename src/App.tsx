@@ -162,11 +162,14 @@ export function App() {
     [showToast],
   );
 
-  const reloadGallery = useCallback(() => {
+  /** Reads the files of the gallery again; resolves once they are shown. */
+  const reloadGallery = useCallback(async () => {
     const wanted = galleryRef.current;
     if (wanted === null) return;
-    api.items(wanted).then(
-      (list) => galleryRef.current === wanted && setGalleryItems(list),
+    await api.items(wanted).then(
+      (list) => {
+        if (galleryRef.current === wanted) setGalleryItems(list);
+      },
       (e) => showToast(errorText(e)),
     );
   }, [showToast]);
@@ -224,11 +227,16 @@ export function App() {
     if (e.type === "archiveChecked") {
       checked.current.add(e.session);
       if (e.session !== galleryRef.current) return;
-      setChecking(false);
-      setCheckCount(null);
+      const done = () => {
+        setChecking(false);
+        setCheckCount(null);
+      };
       if (e.changed) {
-        reloadGallery();
+        // The check stays on screen until the files it found are shown.
+        reloadGallery().then(done);
         reloadFolders();
+      } else {
+        done();
       }
       if (e.warning) showToast(errorText(e.warning));
       return;
