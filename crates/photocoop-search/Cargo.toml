@@ -1,0 +1,17 @@
+[package]
+name = "photocoop-search"
+description = "PhotoCoop: finds photos by a description, with a model that runs on this computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tokenizers = "1.0"
+
+# ONNX Runtime, which runs the model. The graphics card is used through WebGPU.
+[dependencies.ort]
+version = "=2.0.0-rc.15"
+default-features = false
+features = ["std", "download-binaries", "tls-native", "copy-dylibs", "api-31", "directml"]

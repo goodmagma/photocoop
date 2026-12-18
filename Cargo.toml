@@ -11,6 +11,7 @@ repository = "https://github.com/goodmagma/photocoop"
 [workspace.dependencies]
 photocoop-core = { path = "crates/photocoop-core" }
 photocoop-mtp = { path = "crates/photocoop-mtp" }
+photocoop-search = { path = "crates/photocoop-search" }
 photocoop-session = { path = "crates/photocoop-session" }
 anyhow = "1.0"
 blake3 = "1.8"
