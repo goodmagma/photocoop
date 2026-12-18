@@ -4,6 +4,7 @@
 //! - `photocoop import` (M1): the app's import, from the phone or a folder into the archive
 //!   or another folder. `photocoop rescan` rebuilds the index of an archive.
 //! - `photocoop free --plan` (M4): what freeing space on the phone would delete.
+//! - `photocoop search` (trial, Windows only): find the photos of a folder by a description.
 //!
 //! The phone is opened read-only: no command writes to it or deletes from it. Freeing space
 //! is done only from the app, after the user confirms.
@@ -14,6 +15,8 @@ mod import;
 mod mtp;
 #[cfg(windows)]
 mod pieces;
+#[cfg(windows)]
+mod search;
 #[cfg(windows)]
 mod shell_image;
 
@@ -36,6 +39,9 @@ enum Command {
     Rescan(import::RescanArgs),
     /// What freeing space on the phone would delete. Lists only: nothing is deleted.
     Free(free::FreeArgs),
+    /// Trial: find photos and videos of a folder by a description. Nothing in the folder changes.
+    #[cfg(windows)]
+    Search(search::SearchArgs),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -44,5 +50,7 @@ fn main() -> anyhow::Result<()> {
         Command::Import(args) => import::run(args),
         Command::Rescan(args) => import::rescan(args),
         Command::Free(args) => free::run(args),
+        #[cfg(windows)]
+        Command::Search(args) => search::run(args),
     }
 }

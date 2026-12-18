@@ -17,6 +17,9 @@ clap.workspace = true
 photocoop-core.workspace = true
 photocoop-mtp.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+photocoop-search.workspace = true
+
 [target.'cfg(windows)'.dependencies.windows]
 workspace = true
 features = [
