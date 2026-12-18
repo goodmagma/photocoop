@@ -16,9 +16,6 @@ use tokenizers::{EncodeOptions, Tokenizer};
 use crate::picture::PATCH_VALUES;
 use crate::{Detail, Error, Picture, Result, Vector, graph};
 
-/// What the model's authors put before the words someone looks for.
-const QUERY: &str = "task: search result | query: ";
-
 // Tokens with a meaning of their own.
 const TEXT_START: i64 = 2;
 const TEXT_END: i64 = 1;
@@ -100,8 +97,11 @@ impl Model {
     }
 
     /// The vector of a description, in any of the languages the model knows.
+    ///
+    /// Its authors put some words before a question to find texts. To find pictures it goes
+    /// as it is: in our trials the right ones came a little higher.
     pub fn description(&mut self, text: &str) -> Result<Vector> {
-        self.text(&format!("{QUERY}{text}"))
+        self.text(text)
     }
 
     fn text(&mut self, text: &str) -> Result<Vector> {
@@ -148,6 +148,9 @@ fn vector(mind: &mut Session, tokens: Vec<i64>, features: Vec<f32>) -> Result<Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the model's authors put before the words someone looks for.
+    const QUERY: &str = "task: search result | query: ";
     use crate::likeness;
 
     /// With the files of the model in `PHOTOCOOP_SEARCH_MODEL`:
@@ -161,7 +164,7 @@ mod tests {
     #[ignore = "needs the files of the model"]
     fn words_give_the_numbers_their_authors_publish() {
         let mut model = model();
-        let question = model.description("Which planet is known as the Red Planet?").unwrap();
+        let question = model.text(&format!("{QUERY}Which planet is known as the Red Planet?")).unwrap();
         assert_eq!(question.len(), 768);
         assert!((likeness(&question, &question) - 1.0).abs() < 1e-3);
         // Texts and figures of the page of the model.
