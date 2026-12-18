@@ -4,6 +4,10 @@
 //!
 //! Everything runs on this computer: this crate opens no network connection. The files of the
 //! model are read from a folder.
+//!
+//! Windows only for now: on the other systems this crate is empty.
+
+#![cfg(windows)]
 
 mod graph;
 mod model;
