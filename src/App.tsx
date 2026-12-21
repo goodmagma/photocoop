@@ -25,6 +25,7 @@ import {
   type FreeRequest,
   type Item,
   type PlanInfo,
+  type SearchStatus,
   type SessionInfo,
   type Settings,
   type UiError,
@@ -134,6 +135,8 @@ export function App() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [about, setAbout] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** How far the reading of the photos for the search by description is. */
+  const [search, setSearch] = useState<SearchStatus | null>(null);
   /** A copy or a deletion is running: installing an update would restart in the middle. */
   const busy = screen === "copy" || deleting;
 
@@ -207,6 +210,8 @@ export function App() {
       setSettings(s);
       setWhatsapp((w) => ({ ...w, received: s.whatsapp }));
     });
+    // An event may have come first: it is newer.
+    api.searchStatus().then((s) => setSearch((known) => known ?? s), ignore);
     api.archiveStatus().then(
       async (status) => {
         setArchive(status);
@@ -220,6 +225,10 @@ export function App() {
   const handle = (e: EngineEvent) => {
     // The grid follows the places by itself: see places.ts.
     if (e.type === "placesProgress" || e.type === "placesDone") return;
+    if (e.type === "searchProgress") {
+      setSearch(e.status);
+      return;
+    }
     if (e.type === "archiveChecking") {
       if (e.session === galleryRef.current) setCheckCount({ checked: e.checked, total: e.total });
       return;
@@ -671,6 +680,7 @@ export function App() {
           onSettings={setSettings}
           onMap={setMap}
           onUpdates={setUpdates}
+          search={search}
           busy={busy}
           notify={showToast}
           onClose={() => setSettingsOpen(false)}

@@ -517,6 +517,14 @@ select.field {
 }
 select.field:focus { outline: 2px solid var(--accent-line); }
 .settings .check { margin: 0 0 14px; }
+.search-set { margin: 0 0 16px; }
+.search-set .check { margin: 0 0 8px; }
+/* Under the text of the checkbox. */
+.search-run { margin-left: 28px; font-size: 13px; }
+.search-run .bar { height: 8px; margin: 0 0 8px; }
+.search-run.set-row, .search-run .set-row { font-weight: 400; }
+.search-run .set-hint { margin: 0 0 6px !important; }
+.search-run p { margin: 0 0 8px; }
 
 /* --- dark theme: what variables cannot do ----------------------------------------------------- */
 /* OpenStreetMap draws light maps only: turned dark, keeping the hues. Photos on it stay as they are. */

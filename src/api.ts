@@ -40,6 +40,9 @@ export interface Settings {
   mapTiles: string | null;
   /** Whether to look for a new version on GitHub at start and every few hours. */
   updates: boolean;
+  /** Whether the photos of the archive are read for the search by description. */
+  search: boolean;
+  searchPaused: boolean;
   /** `auto` (the system's), `light` or `dark`. */
   theme: string;
 }
@@ -249,6 +252,33 @@ export interface ListingStep {
   total: number;
 }
 
+/** Mirrors `SearchStatus` in crates/photocoop-session/src/search.rs. */
+export interface SearchStatus {
+  state:
+    | "unsupported"
+    | "off"
+    | "noModel"
+    | "waiting"
+    | "reading"
+    | "paused"
+    | "busy"
+    | "battery"
+    | "failed"
+    | "done";
+  /** Photos and videos looked at, of `total` in the archive. */
+  seen: number;
+  total: number;
+  /** Those there is no picture of. */
+  without: number;
+  /** Seconds left, once a few photos were looked at. */
+  left: number | null;
+  /** Bytes on the disk. */
+  bytes: number;
+  /** The processor does the work: it takes longer. */
+  slow: boolean;
+  error: UiError | null;
+}
+
 /** Mirrors `Event` in crates/photocoop-session/src/lib.rs. */
 export type EngineEvent =
   | {
@@ -263,6 +293,7 @@ export type EngineEvent =
   | { type: "listingDone"; session: number; count: number; warning: UiError | null }
   | { type: "listingFailed"; session: number; error: UiError }
   | { type: "itemsChanged"; session: number }
+  | { type: "searchProgress"; status: SearchStatus }
   | { type: "placesProgress"; session: number; done: number; total: number }
   | { type: "placesDone"; session: number; error: UiError | null }
   | { type: "archiveChecking"; session: number; checked: number; total: number }
@@ -302,6 +333,11 @@ export const api = {
   readPlaces: (session: number) => invoke<void>("read_places", { session }),
   setMap: (on: boolean) => invoke<Settings>("set_map", { on }),
   setUpdates: (on: boolean) => invoke<Settings>("set_updates", { on }),
+  searchStatus: () => invoke<SearchStatus>("search_status"),
+  setSearch: (on: boolean) => invoke<Settings>("set_search", { on }),
+  pauseSearch: (paused: boolean) => invoke<Settings>("pause_search", { paused }),
+  /** Turns the search off and deletes its model and what it saw. */
+  removeSearch: () => invoke<Settings>("remove_search"),
   /** `auto` or a language code; the page must reload to show it. */
   setLanguage: (language: string) => invoke<Settings>("set_language", { language }),
   setTheme: (theme: string) => invoke<Settings>("set_theme", { theme }),

@@ -9,13 +9,14 @@ use std::sync::Arc;
 
 use photocoop_session::{
     ArchiveStatus, DestRequest, Details, Engine, FolderInfo, FreeInfo, FreeRequest, Image, Item, Moved,
-    PhoneOptions, PhoneState, Places, PlanInfo, SessionInfo, Settings, UiError,
+    PhoneOptions, PhoneState, Places, PlanInfo, SearchStatus, SessionInfo, Settings, UiError,
 };
 use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response};
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Emitter, Manager, Runtime, State, Theme, UriSchemeContext, UriSchemeResponder, WebviewWindow,
+    AppHandle, Emitter, Manager, RunEvent, Runtime, State, Theme, UriSchemeContext, UriSchemeResponder,
+    WebviewWindow,
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -221,6 +222,28 @@ async fn clear_cache(engine: State<'_, Engine>) -> Result<u64> {
 #[tauri::command]
 async fn set_updates(engine: State<'_, Engine>, on: bool) -> Result<Settings> {
     engine.set_updates(on)
+}
+
+/// How far the reading of the photos for the search by description is.
+#[tauri::command]
+async fn search_status(engine: State<'_, Engine>) -> Result<SearchStatus> {
+    Ok(engine.search_status())
+}
+
+#[tauri::command]
+async fn set_search(engine: State<'_, Engine>, on: bool) -> Result<Settings> {
+    engine.set_search(on)
+}
+
+#[tauri::command]
+async fn pause_search(engine: State<'_, Engine>, paused: bool) -> Result<Settings> {
+    engine.pause_search(paused)
+}
+
+/// Turns the search off and deletes its model and what it saw. The photos stay.
+#[tauri::command]
+async fn remove_search(engine: State<'_, Engine>) -> Result<Settings> {
+    engine.remove_search()
 }
 
 #[tauri::command]
@@ -531,6 +554,10 @@ pub fn run() {
             places,
             read_places,
             set_map,
+            search_status,
+            set_search,
+            pause_search,
+            remove_search,
             details,
             plan_copy,
             start_copy,
@@ -557,6 +584,11 @@ pub fn run() {
             updater::check_update,
             updater::install_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running PhotoCoop");
+        .build(tauri::generate_context!())
+        .expect("error while running PhotoCoop")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<Engine>().shut_down();
+            }
+        });
 }

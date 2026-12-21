@@ -78,6 +78,8 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?
         .ok_or("no update available")?;
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    // On Windows the program ends as soon as the installer starts.
+    let before = || app.state::<Engine>().shut_down();
+    update.download_and_install(|_, _| {}, before).await.map_err(|e| e.to_string())?;
     app.restart()
 }

@@ -433,6 +433,27 @@ export const it = {
   "settings.cacheHint": "Se la svuoti, PhotoCoop li rifà quando servono. Le foto non vengono toccate.",
   "settings.cacheClear": "Svuota",
   "settings.cacheCleared": "Cache svuotata: {size} liberati",
+
+  "search.title": "Ricerca per descrizione",
+  "search.hint": "Per trovare le foto scrivendo cosa si vede, per esempio «bambini in spiaggia». Usa un modello che gira su questo computer: le foto non escono da qui. La prima volta che la attivi va scaricato anche il modello, circa 540 MB.",
+  "search.noModel": "Il modello non c'è ancora.",
+  "search.waiting": "Comincio quando l'archivio è pronto.",
+  "search.reading": "Guardo le foto: {seen} di {total}",
+  "search.paused": "In pausa: {seen} di {total}",
+  "search.busy": "Aspetto che finisca la copia o la cancellazione: {seen} di {total}",
+  "search.battery": "Il computer va a batteria: riprendo quando è collegato alla corrente. {seen} di {total}",
+  "search.failed": "Non riesco a guardare le foto.",
+  "search.done.one": "{n} file guardato",
+  "search.done.other": "Tutte guardate: {n} foto e video",
+  "search.without.one": "{n} file senza un'immagine da guardare",
+  "search.without.other": "{n} file senza un'immagine da guardare",
+  "search.slow": "Senza scheda grafica ci vuole di più",
+  "search.pause": "Pausa",
+  "search.resume": "Riprendi",
+  "search.size": "Il modello e le foto guardate occupano {size}.",
+  "search.remove": "Rimuovi",
+  "search.removeAsk": "Cancello il modello e quello che ha visto? Le tue foto restano dove sono. Per usare di nuovo la ricerca andranno riguardate tutte.",
+  "search.removed": "Ricerca rimossa: {size} liberati",
 };
 
 export type Key = keyof typeof it;

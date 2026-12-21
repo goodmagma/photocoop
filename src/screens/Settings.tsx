@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { api, errorText, type Settings } from "../api";
+import { api, errorText, type SearchStatus, type Settings } from "../api";
 import { bytes } from "../format";
 import { t, type Key, type Lang } from "../i18n";
 import { applyTheme, type Theme } from "../theme";
 import { Dialog } from "../ui";
+import { SearchSettings } from "./SearchSettings";
 
 /** The languages besides "auto", each named in its own language. Mirrors `LANGUAGES` in
  * src-tauri/src/lib.rs. */
@@ -23,12 +24,15 @@ const THEMES: { value: Theme; label: Key; icon: typeof Sun }[] = [
   { value: "dark", label: "settings.themeDark", icon: Moon },
 ];
 
-/** "Impostazioni": language, light or dark look, the map, the automatic updates and the cache. */
+/** "Impostazioni": language, light or dark look, the map, the automatic updates, the search by
+ * description and the cache. */
 export function SettingsDialog(props: {
   settings: Settings;
   onSettings: (settings: Settings) => void;
   onMap: (on: boolean) => void;
   onUpdates: (on: boolean) => void;
+  /** How far the reading for the search is; null until known. */
+  search: SearchStatus | null;
   /** A copy or a deletion is running: the page cannot reload for another language now. */
   busy: boolean;
   notify: (text: string) => void;
@@ -124,6 +128,9 @@ export function SettingsDialog(props: {
             <small>{t("about.updatesHint")}</small>
           </span>
         </label>
+        {props.search && props.search.state !== "unsupported" && (
+          <SearchSettings settings={settings} status={props.search} onSettings={props.onSettings} notify={notify} />
+        )}
         <div className="set-row">
           <span>{t("settings.cache")}</span>
           <button className="secondary small" disabled={clearing || !cache} onClick={clearCache}>
