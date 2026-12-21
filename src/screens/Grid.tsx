@@ -1,12 +1,14 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, LayoutGrid, MapPin, Plus } from "lucide-react";
 import { errorText, type Item, type SessionInfo } from "../api";
+import type { Find } from "../find";
 import { bytes, dayRange, eta, items as itemsLabel, placeName } from "../format";
 import { byPlace, groupsOf, type Arranged, type Block, type Group } from "../groups";
 import { HenNest, HenReading } from "../hen";
 import { num, t, tn, type Key } from "../i18n";
 import { usePlaces, type Places } from "../places";
 import { rich, TriCheck } from "../ui";
+import { FindBar, NothingFound } from "./FindBar";
 import type { ViewerFolders } from "./Folders";
 import { MapPane } from "./MapView";
 import { Preview } from "./Preview";
@@ -73,6 +75,8 @@ export interface Gallery {
   head?: ReactNode;
   /** The folder of the file shown in the viewer. */
   folders?: ViewerFolders;
+  /** The search by description, when it can be used. */
+  find?: Find | null;
 }
 
 const GAP = 4;
@@ -86,6 +90,8 @@ const BOTTOM = 110;
 const GALLERY_BOTTOM = 24;
 /** Rows drawn beyond the visible area, in pixels. */
 const OVERSCAN = 900;
+/** How many photos to show when none stands out. */
+const NEAREST = 200;
 /** Rough copy speeds, verification included, for the time estimate. */
 const SPEED = { phone: 30e6, folder: 100e6, archive: 100e6 };
 
@@ -127,7 +133,10 @@ function FirstCheck({ gallery }: { gallery: Gallery }) {
 export function GridScreen(props: Props) {
   const { session, items, selected, setSelected, view, setView, onCopy, scrolled, mapOn, gallery } = props;
   const onlyNew = view.onlyNew && !gallery;
-  const map = view.view === "map";
+  // What was looked for takes the place of the view, whichever it is.
+  const find = gallery?.find;
+  const found = find?.result ?? null;
+  const map = view.view === "map" && !found;
   const place = gallery && !map ? view.place : "any";
   const sorted = useMemo(
     () =>
@@ -139,11 +148,20 @@ export function GridScreen(props: Props) {
   );
   const places = usePlaces(session, items, map || view.view === "places");
   const { known, unread } = places;
+  const nearest = find?.nearest;
   const arranged = useMemo((): Arranged => {
+    if (found) {
+      const byId = new Map(sorted.map((i) => [i.id, i]));
+      const known = (ids: number[]) => ids.map((id) => byId.get(id)).filter((i) => i !== undefined);
+      const clear = known(found.ids.slice(0, found.clear));
+      const list = clear.length || !nearest ? clear : known(found.ids).slice(0, NEAREST);
+      const title = t(clear.length ? "find.title" : "find.nearest", { text: found.text });
+      return { list, groups: [{ key: "found", year: "", title, from: 0, to: list.length }], blocks: [] };
+    }
     if (view.view === "places" && known) return byPlace(sorted, known, unread);
     const groups = view.view === "months" || view.view === "days" ? groupsOf(sorted, view.view) : [];
     return { list: sorted, groups, blocks: [] };
-  }, [sorted, view.view, known, unread]);
+  }, [sorted, view.view, known, unread, found, nearest]);
   const { list } = arranged;
 
   // The file shown large, among the files of the grid or some of the map. The order may change
@@ -221,6 +239,11 @@ export function GridScreen(props: Props) {
   const beforeMap = useRef<GridView["view"] | null>(null);
   const pick = (change: Partial<GridView>) => {
     lastClicked.current = null;
+    if (found && change.view) {
+      find?.close();
+      // Back to what was there before the search, where it was.
+      if (change.view === view.view && !change.focus) return;
+    }
     if (change.view === "map") {
       if (!map) beforeMap.current = view.view;
     } else if (!map || change.view !== beforeMap.current) {
@@ -239,7 +262,11 @@ export function GridScreen(props: Props) {
           <>
             <div className="seg" role="group" aria-label={t("grid.groupBy")}>
               {(["years", "months", "days", "places", "map"] as const).map((v) => (
-                <button key={v} className={view.view === v ? "on" : ""} onClick={() => pick({ view: v })}>
+                <button
+                  key={v}
+                  className={view.view === v && !found ? "on" : ""}
+                  onClick={() => pick({ view: v })}
+                >
                   {t(`grid.${v}`)}
                 </button>
               ))}
@@ -301,13 +328,14 @@ export function GridScreen(props: Props) {
               max={240}
               step={10}
               value={view.zoom}
-              disabled={view.view === "years"}
+              disabled={view.view === "years" && !found}
               onChange={(e) => setView((v) => ({ ...v, zoom: Number(e.target.value) }))}
             />
           </label>
         )}
       </div>
-      {(view.view === "places" || (map && mapOn)) && <PlaceBar places={places} />}
+      {find && items.length > 0 && <FindBar find={find} />}
+      {((view.view === "places" && !found) || (map && mapOn)) && <PlaceBar places={places} />}
       {items.length === 0 && gallery?.checking ? (
         <FirstCheck gallery={gallery} />
       ) : items.length === 0 && gallery ? (
@@ -322,9 +350,11 @@ export function GridScreen(props: Props) {
         </div>
       ) : items.length === 0 ? (
         <div className="empty">{t("grid.nothing")}</div>
+      ) : list.length === 0 && find && found ? (
+        <NothingFound find={find} filtered={found.clear > 0 || find.nearest} />
       ) : list.length === 0 ? (
         <div className="empty">{t("grid.empty")}</div>
-      ) : view.view === "years" ? (
+      ) : view.view === "years" && !found ? (
         <Years
           session={session}
           list={list}
@@ -348,15 +378,18 @@ export function GridScreen(props: Props) {
           onSelect={selectAll}
           onOpen={(id, among) => setPreview({ id, among })}
         />
-      ) : view.view === "places" && !known ? (
+      ) : view.view === "places" && !known && !found ? (
         <div className="center reading">
           <span className="spinner" />
         </div>
       ) : (
         <Tiles
+          // The results have a scroll position of their own.
+          key={found ? "found" : "all"}
           session={session}
           arranged={arranged}
           view={view}
+          looked={found && arranged.groups[0].title}
           selected={selected}
           onTile={onTile}
           onZoom={onZoom}
@@ -364,7 +397,7 @@ export function GridScreen(props: Props) {
           onPlace={(block) => toMap(list.slice(block.from, block.to).map((i) => i.id))}
           reading={places.reading}
           onScrolled={() => setView((v) => (v.scrollTo ? { ...v, scrollTo: null } : v))}
-          scrolled={scrolled}
+          scrolled={found && find ? find.scrolled : scrolled}
           gallery={!!gallery}
           picking={picking}
         />
@@ -454,6 +487,8 @@ interface TilesProps {
   session: SessionInfo;
   arranged: Arranged;
   view: GridView;
+  /** What was looked for, when these are the photos found. */
+  looked: string | null;
   selected: Set<number>;
   onTile: (idx: number, shift: boolean) => void;
   onZoom: (idx: number) => void;
@@ -535,11 +570,11 @@ function Tiles(props: TilesProps) {
     el.scrollTop = y;
     setTop(y);
     // Only when the content changes, not on every scroll or resize.
-  }, [view.view, view.filter, view.place, view.onlyNew, box.width > 0]);
+  }, [view.view, view.filter, view.place, view.onlyNew, props.looked, box.width > 0]);
 
   // Zooming, and places that arrive meanwhile, keep the first visible photo where it is: it is
   // looked for in the layout on screen. A new filter or grouping does not: see above.
-  const content = [view.view, view.filter, view.place, view.onlyNew].join();
+  const content = [view.view, view.filter, view.place, view.onlyNew, props.looked].join();
   const onScreen = useRef({ layout, content });
   useLayoutEffect(() => {
     const el = scroller.current;

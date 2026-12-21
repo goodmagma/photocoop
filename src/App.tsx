@@ -35,6 +35,7 @@ import { t, tn } from "./i18n";
 import { Logo, useToast } from "./ui";
 import { SourceScreen } from "./screens/Source";
 import { ReadingScreen, type Listing } from "./screens/Reading";
+import { useFind } from "./find";
 import { type CheckCount, GridScreen, type GridView } from "./screens/Grid";
 import { CopyDialog, CopyToFolderDialog } from "./screens/CopyDialog";
 import { CopyScreen, type CopyRun } from "./screens/Copying";
@@ -137,6 +138,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** How far the reading of the photos for the search by description is. */
   const [search, setSearch] = useState<SearchStatus | null>(null);
+  const find = useFind(gallery?.session ?? null, search, showToast);
   /** A copy or a deletion is running: installing an update would restart in the middle. */
   const busy = screen === "copy" || deleting;
 
@@ -712,7 +714,7 @@ export function App() {
               onCopy={ignore}
               scrolled={galleryScrolled}
               {...mapProps}
-              gallery={{ ...galleryCommon, bar }}
+              gallery={{ ...galleryCommon, bar, find }}
             />
           ) : (
             <div className="center reading">

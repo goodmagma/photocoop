@@ -25,6 +25,7 @@ const errorKeys: Record<string, true> = Object.fromEntries(
   [
     "phoneGone", "phoneLocked", "timeout", "busy", "notFound", "io", "index", "noPhone", "noArchive",
     "archiveMissing", "driveRoot", "insideSource", "notEnoughSpace", "noSession", "copyRunning",
+    "network", "damagedDownload",
     "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "folderEmpty", "folderTooLong",
     "folderCharacter", "folderDot", "folderReserved", "folderYear", "noPlaces", "other",
   ].map((c) => [`error.${c}`, true]),
@@ -257,6 +258,7 @@ export interface SearchStatus {
   state:
     | "unsupported"
     | "off"
+    | "downloading"
     | "noModel"
     | "waiting"
     | "reading"
@@ -270,13 +272,24 @@ export interface SearchStatus {
   total: number;
   /** Those there is no picture of. */
   without: number;
-  /** Seconds left, once a few photos were looked at. */
+  /** Seconds left of the download, or of the photos, once it can be told. */
   left: number | null;
   /** Bytes on the disk. */
   bytes: number;
+  /** Bytes of the model still to download, of `model` in all. */
+  missing: number;
+  model: number;
   /** The processor does the work: it takes longer. */
   slow: boolean;
   error: UiError | null;
+}
+
+/** Mirrors `Found` in crates/photocoop-session/src/find.rs: what a description found. */
+export interface Found {
+  /** The files analysed so far, the closest to the description first. */
+  ids: number[];
+  /** How many of them, from the first, are far closer than the others. */
+  clear: number;
 }
 
 /** Mirrors `Event` in crates/photocoop-session/src/lib.rs. */
@@ -334,10 +347,13 @@ export const api = {
   setMap: (on: boolean) => invoke<Settings>("set_map", { on }),
   setUpdates: (on: boolean) => invoke<Settings>("set_updates", { on }),
   searchStatus: () => invoke<SearchStatus>("search_status"),
+  /** On, the model is downloaded if it is not there: ask the user first. */
   setSearch: (on: boolean) => invoke<Settings>("set_search", { on }),
   pauseSearch: (paused: boolean) => invoke<Settings>("pause_search", { paused }),
   /** Turns the search off and deletes its model and what it saw. */
   removeSearch: () => invoke<Settings>("remove_search"),
+  /** The files of the gallery that show what the text describes. */
+  find: (session: number, text: string) => invoke<Found>("find_photos", { session, text }),
   /** `auto` or a language code; the page must reload to show it. */
   setLanguage: (language: string) => invoke<Settings>("set_language", { language }),
   setTheme: (theme: string) => invoke<Settings>("set_theme", { theme }),

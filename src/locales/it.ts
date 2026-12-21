@@ -83,6 +83,8 @@ export const it = {
   "error.driveRoot": "Scegli una cartella dentro il disco, o creane una nuova: non il disco intero.",
   "error.insideSource": "Non posso copiare dentro la cartella da cui prendo le foto.",
   "error.notEnoughSpace": "Non c'è abbastanza spazio sul disco.",
+  "error.network": "Non riesco a scaricare: controlla il collegamento a internet e riprova. Il download riprende da dove era arrivato.",
+  "error.damagedDownload": "Il file scaricato era rovinato: riprova.",
   "error.noSession": "Scegli di nuovo da dove prendere le foto.",
   "error.copyRunning": "C'è già una copia o una cancellazione in corso.",
   "error.unsupported": "Questo file non si può mostrare qui.",
@@ -436,7 +438,10 @@ export const it = {
 
   "search.title": "Ricerca per descrizione",
   "search.hint": "Per trovare le foto scrivendo cosa si vede, per esempio «bambini in spiaggia». Usa un modello che gira su questo computer: le foto non escono da qui. La prima volta che la attivi va scaricato anche il modello, circa 540 MB.",
-  "search.noModel": "Il modello non c'è ancora.",
+  "search.agree": "Per cominciare va scaricato il modello: {size} dal sito huggingface.co, una volta sola. Le tue foto non vengono inviate.",
+  "search.download": "Scarica",
+  "search.downloading": "Scarico il modello: {done} di {size}",
+  "search.noModel": "Il download del modello si è fermato.",
   "search.waiting": "Comincio quando l'archivio è pronto.",
   "search.reading": "Analizzo le foto: {seen} di {total}",
   "search.paused": "In pausa: {seen} di {total}",
@@ -454,6 +459,19 @@ export const it = {
   "search.remove": "Rimuovi",
   "search.removeAsk": "Cancello il modello e i dati ricavati dalle foto? Le tue foto restano dove sono. Per usare di nuovo la ricerca andranno analizzate di nuovo tutte.",
   "search.removed": "Ricerca rimossa: {size} liberati",
+
+  "find.title": "«{text}»",
+  "find.nearest": "Le più simili a «{text}»",
+  "find.placeholder": "Cerca nelle foto, per esempio «bambini in spiaggia»",
+  "find.go": "Cerca",
+  "find.clear": "Torna a tutte le foto",
+  "find.none": "Nessuna foto spicca per «{text}»",
+  "find.noneLead": "Forse non c'è, oppure ce ne sono molte simili tra loro: guarda quelle che somigliano di più, o prova con altre parole.",
+  "find.showNearest": "Mostra le più simili",
+  "find.nothingYet": "Non ho ancora analizzato nessuna foto",
+  "find.nothingYetLead": "La ricerca trova solo le foto già analizzate. A che punto è l'analisi lo vedi nelle Impostazioni.",
+  "find.left.one": "Manca ancora {n} foto da analizzare",
+  "find.left.other": "Mancano ancora {n} foto da analizzare",
 };
 
 export type Key = keyof typeof it;

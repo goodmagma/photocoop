@@ -7,6 +7,13 @@ import { num, t, tn } from "../i18n";
 function stateText(s: SearchStatus): string {
   const counts = { seen: num(s.seen), total: num(s.total) };
   switch (s.state) {
+    case "downloading":
+      return [
+        t("search.downloading", { done: bytes(s.model - s.missing), size: bytes(s.model) }),
+        s.left !== null && eta(s.left),
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "noModel":
       return t("search.noModel");
     case "waiting":
@@ -28,8 +35,8 @@ function stateText(s: SearchStatus): string {
   }
 }
 
-/** "Ricerca per descrizione" in the settings: on or off, how far the reading of the photos is, and a
- * way to delete all it keeps. */
+/** "Ricerca per descrizione" in the settings: on or off, how far the download of the model and the
+ * reading of the photos are, and a way to delete all it keeps. */
 export function SearchSettings(props: {
   settings: Settings;
   status: SearchStatus;
@@ -38,6 +45,8 @@ export function SearchSettings(props: {
 }) {
   const { settings, status, notify } = props;
   const [asking, setAsking] = useState(false);
+  /** Asks before the model is downloaded. */
+  const [agreeing, setAgreeing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const apply = (change: Promise<Settings>) => change.then(props.onSettings, (e) => notify(errorText(e)));
 
@@ -56,39 +65,75 @@ export function SearchSettings(props: {
   };
 
   const on = settings.search && status.state !== "off";
-  const handled = status.seen + status.without;
+  const downloading = status.state === "downloading";
+  const stopped = status.state === "failed" || status.state === "noModel";
+  // How far the bar is, for the model first and then for the photos.
+  const [done, total] =
+    downloading || status.state === "noModel"
+      ? [status.model - status.missing, status.model]
+      : [status.seen + status.without, status.total];
   const details = [
     status.without > 0 && tn("search.without", status.without),
     status.state === "reading" && status.slow && t("search.slow"),
     status.state === "failed" && status.error?.detail,
+    status.state === "noModel" && status.error && errorText(status.error),
   ].filter(Boolean);
   return (
     <div className="search-set">
       <label className="check">
         <input
           type="checkbox"
-          checked={settings.search}
+          checked={settings.search || agreeing}
           disabled={removing}
-          onChange={(e) => apply(api.setSearch(e.target.checked))}
+          onChange={(e) => {
+            const on = e.target.checked;
+            const first = on && status.missing > 0;
+            setAgreeing(first);
+            setAsking(false);
+            if (!first && on !== settings.search) apply(api.setSearch(on));
+          }}
         />
         <span>
           {t("search.title")}
           <small>{t("search.hint")}</small>
         </span>
       </label>
+      {agreeing && (
+        <div className="search-run">
+          <p>{t("search.agree", { size: bytes(status.missing) })}</p>
+          <div className="actions-row end">
+            <button className="ghost small" onClick={() => setAgreeing(false)}>
+              {t("common.cancel")}
+            </button>
+            <button
+              className="small"
+              onClick={() => {
+                setAgreeing(false);
+                apply(api.setSearch(true));
+              }}
+            >
+              {t("search.download")}
+            </button>
+          </div>
+        </div>
+      )}
       {on && (
         <div className="search-run">
-          {status.total > 0 && (
+          {total > 0 && (
             <div className={`bar ${status.state === "done" ? "full" : ""}`}>
               <div
-                className={status.state === "reading" || status.state === "done" ? "" : "paused"}
-                style={{ width: `${(100 * handled) / status.total}%` }}
+                className={downloading || status.state === "reading" || status.state === "done" ? "" : "paused"}
+                style={{ width: `${(100 * done) / total}%` }}
               />
             </div>
           )}
           <div className="set-row">
             <span role="status">{stateText(status)}</span>
-            {status.state === "failed" ? (
+            {downloading ? (
+              <button className="secondary small" onClick={() => apply(api.setSearch(false))}>
+                {t("common.cancel")}
+              </button>
+            ) : stopped ? (
               <button className="secondary small" onClick={() => apply(api.setSearch(true))}>
                 {t("common.retry")}
               </button>
@@ -108,6 +153,8 @@ export function SearchSettings(props: {
         </div>
       )}
       {status.bytes > 0 &&
+        !downloading &&
+        !agreeing &&
         (asking ? (
           <div className="search-run">
             <p>{t("search.removeAsk")}</p>
