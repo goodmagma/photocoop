@@ -896,7 +896,7 @@ fn the_places_wait_for_a_copy_to_end() {
     source.fail_reconnects(0);
     s.engine.cancel_copy();
     s.events.wait(|e| matches!(e, Event::CopyDone { .. }));
-    let _ = source.reconnect(Duration::ZERO);
+    // The reading opens the phone again by itself, if the copy did not.
     let done = s.events.wait(|e| matches!(e, Event::PlacesDone { .. }));
     assert_eq!(done, Event::PlacesDone { session, error: None });
     assert_eq!(towns(&s.engine.places(session).unwrap()).len(), 3);
@@ -1285,7 +1285,12 @@ fn the_search_looks_at_each_photo_once_the_newest_first() {
     assert!(root.join("Neve/IMG_20260110_101010.jpg").is_file());
     open_mock(&s, phone());
     copy(&s, vec![0], DestRequest::Archive { split_by_date: true, folder: None });
-    while search_is(&s, "done").seen < 4 {}
+    // It may be looked at before the copy tells that it is over: its event is gone by then.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while (s.engine.search_status().state, s.engine.search_status().seen) != ("done", 4) {
+        assert!(Instant::now() < deadline, "{:?}", s.engine.search_status());
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(looked(&s)[3..], ["received"]);
 
     // Started again: only the damaged file is tried, and the model is not loaded for it.
