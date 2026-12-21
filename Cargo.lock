@@ -3490,6 +3490,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

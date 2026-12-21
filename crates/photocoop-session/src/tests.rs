@@ -147,6 +147,7 @@ fn setup_in(dir: tempfile::TempDir) -> Setup {
     let net = Arc::new(FakeNet::default());
     let hub = Arc::new(FakeHub::default());
     let eyes = Arc::new(FakeEyes::default());
+    let bin = dir.path().join("bin");
     let engine = Engine::with(
         dir.path().join("data"),
         dir.path().join("cache"),
@@ -157,6 +158,10 @@ fn setup_in(dir: tempfile::TempDir) -> Setup {
         net.clone(),
         hub.clone(),
         Arc::new(eyes.clone()),
+        Arc::new(move |path| match bin.is_dir() {
+            true => Ok(fs::rename(path, bin.join(path.file_name().unwrap()))?),
+            false => Err(UiError::new("noBin", "")),
+        }),
     );
     Setup { dir, engine, events, net, hub, eyes }
 }
@@ -973,6 +978,79 @@ fn folders_of_the_archive() {
 }
 
 #[test]
+fn a_photo_deleted_from_the_archive_is_not_offered_again() {
+    let s = setup();
+    let root = s.dir.path().join("Foto");
+    s.engine.set_archive(&root).unwrap();
+    let phone_session = open_mock(&s, phone());
+    let by_date = || DestRequest::Archive { split_by_date: true, folder: None };
+    copy(&s, vec![0, 1, 2], by_date());
+    copy(&s, vec![0], DestRequest::Archive { split_by_date: true, folder: Some("Mare".into()) });
+    copy(&s, vec![0], DestRequest::Archive { split_by_date: true, folder: Some("Natale".into()) });
+    let (gallery, _) = open_gallery(&s);
+    let marks = || {
+        let items = s.engine.items().unwrap();
+        items.into_iter().map(|i| (i.archived, i.discarded)).take(3).collect::<Vec<_>>()
+    };
+    let id = |folder: &str, name: &str| {
+        let items = s.engine.items_of(gallery).unwrap();
+        items.iter().find(|i| i.folder == folder && i.name == name).unwrap().id
+    };
+    let (received, photo) = ("IMG-20261201-WA0001.jpg", "IMG_20261129_135259.jpg");
+    let copies = |id| {
+        let details = s.engine.details(gallery, id).unwrap();
+        (details.copies, details.freed)
+    };
+    assert_eq!((copies(id("Mare", received)), copies(id("2026/11", photo))), ((1, false), (0, false)));
+
+    // No bin on this disk: the file stays.
+    assert_eq!(s.engine.delete_photo(gallery, id("Mare", received)).unwrap_err().code, "noBin");
+    assert!(root.join("Mare").join(received).is_file());
+    assert_eq!(s.engine.items_of(gallery).unwrap().len(), 4);
+
+    // One of two: the archive still has it.
+    let bin = s.dir.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    s.engine.delete_photo(gallery, id("Mare", received)).unwrap();
+    s.events.wait(|e| matches!(e, Event::ItemsChanged { session } if *session == gallery));
+    s.events.wait(|e| matches!(e, Event::ItemsChanged { session } if *session == phone_session));
+    assert_eq!(fs::read(bin.join(received)).unwrap(), b"received");
+    assert_eq!(marks()[0], (Some(format!("Natale/{received}")), false));
+
+    // The only one: the phone keeps its own, which is neither in the archive nor new.
+    s.engine.delete_photo(gallery, id("2026/11", photo)).unwrap();
+    assert_eq!(s.engine.items_of(gallery).unwrap().len(), 2);
+    let at = s.engine.items().unwrap().iter().position(|i| i.name == photo).unwrap();
+    assert_eq!(marks()[at], (None, true));
+    let plan = s.engine.plan_free(FreeRequest { keep_days: 0, whatsapp: true }).unwrap();
+    assert_eq!((plan.files, plan.not_archived.files, plan.discarded.files), (2, 0, 1));
+
+    // Copied again by hand, it is in the archive as before.
+    assert_eq!(copy(&s, vec![at as u32], by_date()).copied, 1);
+    let there = (Some(format!("2026/11/{photo}")), false);
+    assert_eq!(marks()[at], there);
+
+    // Taken back from the bin: seen when the user comes back to the window.
+    s.engine.take_back().unwrap();
+    s.engine.delete_photo(gallery, id("2026/11", photo)).unwrap();
+    s.engine.take_back().unwrap();
+    assert_eq!(s.engine.items_of(gallery).unwrap().len(), 2);
+    fs::create_dir_all(root.join("2026/11")).unwrap();
+    fs::rename(bin.join(photo), root.join("2026/11").join(photo)).unwrap();
+    s.engine.take_back().unwrap();
+    assert_eq!(s.engine.items_of(gallery).unwrap().len(), 3);
+
+    // Remembered when the phone is connected again, until it is taken back from the bin.
+    s.engine.delete_photo(gallery, id("2026/11", photo)).unwrap();
+    open_mock(&s, phone());
+    assert_eq!(marks()[at], (None, true));
+    fs::create_dir_all(root.join("2026/11")).unwrap();
+    fs::rename(bin.join(photo), root.join("2026/11").join(photo)).unwrap();
+    open_mock(&s, phone());
+    assert_eq!(marks()[at], there);
+}
+
+#[test]
 fn the_cache_is_measured_and_emptied() {
     let s = setup();
     let cache = s.dir.path().join("cache");
@@ -1101,6 +1179,12 @@ fn frees_space_on_the_phone_only_for_what_the_archive_has() {
     let plan = s.engine.plan_free(FreeRequest { keep_days: 36_500, whatsapp: true }).unwrap();
     assert_eq!((plan.files, plan.recent.files), (0, 3));
 
+    let (gallery, _) = open_gallery(&s);
+    let freed = || {
+        let id = s.engine.items_of(gallery).unwrap()[0].id;
+        s.engine.details(gallery, id).unwrap().freed
+    };
+    assert!(!freed());
     s.engine.start_free(FreeRequest { keep_days: 0, whatsapp: true }, "it").unwrap();
     // The phone's list loses them first.
     s.events.wait(|e| matches!(e, Event::ItemsChanged { session: id } if *id == session));
@@ -1123,6 +1207,8 @@ fn frees_space_on_the_phone_only_for_what_the_archive_has() {
     // The phone's list no longer has them; the archive still does.
     assert!(s.engine.items().unwrap().is_empty());
     assert_eq!(fs::read(s.dir.path().join("Foto/2026/11/IMG_20261129_135259.jpg")).unwrap(), b"camera photo");
+    // The gallery knows that they may be the only ones left.
+    assert!(freed());
 }
 
 #[test]

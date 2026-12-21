@@ -321,6 +321,18 @@ async fn move_to_folder(
     engine.move_to_folder(session, &ids, folder.as_deref())
 }
 
+/// Puts a file of the gallery in the Recycle Bin.
+#[tauri::command]
+async fn delete_photo(engine: State<'_, Engine>, session: u64, id: u32) -> Result<()> {
+    engine.delete_photo(session, id)
+}
+
+/// Shows again the files deleted that the user took back from the Recycle Bin.
+#[tauri::command]
+async fn take_back(engine: State<'_, Engine>) -> Result<()> {
+    engine.take_back()
+}
+
 /// What freeing space on the phone open now would delete.
 #[tauri::command]
 async fn plan_free(engine: State<'_, Engine>, request: FreeRequest) -> Result<FreeInfo> {
@@ -574,6 +586,8 @@ pub fn run() {
             reveal_file,
             folders,
             move_to_folder,
+            delete_photo,
+            take_back,
             open_archive_folder,
             plan_free,
             start_free,

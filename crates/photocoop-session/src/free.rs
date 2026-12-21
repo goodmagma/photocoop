@@ -72,6 +72,8 @@ pub struct FreeInfo {
     pub recent: Count,
     pub whatsapp: Count,
     pub not_archived: Count,
+    /// Taken out of the archive by the user.
+    pub discarded: Count,
     /// The archive folder, where the files stay.
     pub archive: String,
 }
@@ -159,6 +161,7 @@ impl Engine {
             recent: plan.recent.into(),
             whatsapp: plan.whatsapp.into(),
             not_archived: plan.not_archived.into(),
+            discarded: plan.discarded.into(),
             archive: archive.root().display().to_string(),
         })
     }
@@ -272,6 +275,12 @@ fn free_files(
     // What went is no longer listed, whatever happened next.
     if !gone_from_phone.is_empty() && session.forget_paths(&gone_from_phone) && !session.is_closed() {
         emit(Event::ItemsChanged { session: session.generation() });
+    }
+    // The gallery warns before one of these is deleted there too.
+    if !gone_from_phone.is_empty()
+        && let Some(gallery) = lock(&inner.gallery).clone()
+    {
+        let _ = gallery.load_gallery(index);
     }
     let summary = match result {
         Ok(summary) => summary,

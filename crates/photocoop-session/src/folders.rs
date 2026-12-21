@@ -123,6 +123,63 @@ impl Engine {
         Ok(Moved { moved: report.moved, already: report.already, failed: report.failed.len() })
     }
 
+    /// Puts a file of the gallery `generation` in the Recycle Bin. The phone keeps its own.
+    pub fn delete_photo(&self, generation: u64, id: u32) -> Result<(), UiError> {
+        let session = self.session_of(generation)?;
+        let archive = session.archive().cloned().ok_or_else(|| UiError::new("other", "not the archive"))?;
+        // A deletion that frees space relies on the files of the archive.
+        if self.is_busy() {
+            return Err(UiError::new("copyRunning", "a copy or a deletion is running"));
+        }
+        let source = lock(&self.inner.session).clone();
+        let marked = {
+            let _writing = lock(&self.inner.write_lock);
+            let index = Index::open(&self.index_path())?;
+            let path = folders::discard(&archive, &index, i64::from(id), &*self.inner.bin)?;
+            lock(&self.inner.deleted).push(path);
+            session.load_gallery(&index)?;
+            // The list of the phone tells what is in the archive.
+            source.filter(|s| s.is_listed() && s.mark_archived(&archive, &index).is_ok())
+        };
+        (self.inner.emit)(Event::ItemsChanged { session: generation });
+        if let Some(source) = marked {
+            (self.inner.emit)(Event::ItemsChanged { session: source.generation() });
+        }
+        self.inner.search.wake();
+        Ok(())
+    }
+
+    /// Looks whether files deleted since the app started were taken back from the bin, and shows
+    /// them again. Those of the times before are found by the check of the archive.
+    pub fn take_back(&self) -> Result<(), UiError> {
+        let gallery = lock(&self.inner.gallery).clone();
+        let Some((gallery, archive)) = gallery.and_then(|g| Some((g.clone(), g.archive()?.clone()))) else {
+            return Ok(());
+        };
+        let mut back = lock(&self.inner.deleted).clone();
+        back.retain(|path| path.is_file());
+        // During a copy, or a deletion on the phone, they wait for the next time.
+        if back.is_empty() || self.is_busy() {
+            return Ok(());
+        }
+        let added = {
+            let _writing = lock(&self.inner.write_lock);
+            let index = Index::open(&self.index_path())?;
+            let rel_paths: Vec<String> = back.iter().filter_map(|path| archive.relative(path)).collect();
+            let added = index.take_back(&archive, &rel_paths)?;
+            if added > 0 {
+                gallery.load_gallery(&index)?;
+            }
+            added
+        };
+        lock(&self.inner.deleted).retain(|path| !back.contains(path));
+        if added > 0 {
+            (self.inner.emit)(Event::ItemsChanged { session: gallery.generation() });
+            self.inner.search.wake();
+        }
+        Ok(())
+    }
+
     /// Puts `folder` first among the last used.
     pub(crate) fn remember_folder(&self, folder: &str) -> Result<(), UiError> {
         self.update_settings(|s| {

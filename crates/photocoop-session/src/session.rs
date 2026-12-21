@@ -23,8 +23,9 @@ use photocoop_mtp::MtpSource;
 use serde::Serialize;
 
 use crate::error::UiError;
-use crate::items::{self, Item};
+use crate::items::{self, Item, Mark};
 use crate::places::{Location, Place, Town};
+use crate::recycle;
 use crate::shell;
 use crate::thumbs::{DiskCache, Image};
 use crate::{Emit, Event, ListingStep};
@@ -89,6 +90,8 @@ pub struct SessionInfo {
     pub label: String,
     /// The archive is being checked against its folder: an `archiveChecked` event follows.
     pub checking: bool,
+    /// Its files can be deleted, one at a time: there is a bin to put them in.
+    pub can_delete: bool,
 }
 
 /// More about one file, read from the file itself or, in the archive, from the index.
@@ -110,6 +113,10 @@ pub struct Details {
     /// The town at these coordinates.
     pub town: Option<Town>,
     pub duration_ms: Option<u64>,
+    /// In the archive: how many more files have the same content.
+    pub copies: usize,
+    /// In the archive: it was deleted from the phone to free space.
+    pub freed: bool,
 }
 
 #[derive(Default)]
@@ -202,7 +209,13 @@ impl Session {
         };
         Session {
             generation,
-            info: SessionInfo { session: generation, kind, label, checking: false },
+            info: SessionInfo {
+                session: generation,
+                kind,
+                label,
+                checking: false,
+                can_delete: kind == "archive" && recycle::SUPPORTED,
+            },
             handle,
             files: Mutex::default(),
             closed: Arc::default(),
@@ -405,15 +418,18 @@ impl Session {
         let archive = self.archive().ok_or_else(|| UiError::new("other", "not the archive"))?;
         let photos = index.gallery(index.archive_id(archive)?)?;
         // A photo in several folders is shown once among all photos: the first recorded.
-        let mut first: HashMap<blake3::Hash, i64> = HashMap::new();
+        let mut first: HashMap<blake3::Hash, (i64, usize)> = HashMap::new();
         for p in &photos {
-            let id = first.entry(p.photo.hash).or_insert(p.photo.id);
+            let (id, count) = first.entry(p.photo.hash).or_insert((p.photo.id, 0));
             *id = (*id).min(p.photo.id);
+            *count += 1;
         }
+        let freed = index.freed_hashes(index.archive_id(archive)?)?;
         let mut files = Files { listed: true, ..Files::default() };
         for (i, p) in photos.iter().enumerate() {
             let mut item = items::archived(p);
-            item.duplicate = first.get(&p.photo.hash) != Some(&p.photo.id);
+            let (id, count) = first[&p.photo.hash];
+            item.duplicate = id != p.photo.id;
             files.positions.insert(item.id, i);
             files.items.push(item);
             files.entries.push(SourceEntry {
@@ -422,7 +438,9 @@ impl Session {
                 modified: None,
                 locator: None,
             });
-            files.known.push(Known { details: archived_details(p), hash: p.photo.hash.to_hex().to_string() });
+            let details =
+                Details { copies: count - 1, freed: freed.contains(&p.photo.hash), ..archived_details(p) };
+            files.known.push(Known { details, hash: p.photo.hash.to_hex().to_string() });
         }
         *lock(&self.files) = files;
         Ok(())
@@ -504,13 +522,27 @@ impl Session {
     /// Marks again the files already in the archive, after a copy.
     pub fn mark_archived(&self, archive: &Archive, index: &Index) -> Result<(), UiError> {
         let entries = lock(&self.files).entries.clone();
-        let archive_id = index.archive_id(archive)?;
-        let found = index.archived(archive_id, self.source().id(), &entries)?;
+        let marks = self.marks(archive, index, &entries)?;
         let mut files = lock(&self.files);
-        for (item, path) in files.items.iter_mut().zip(found) {
-            item.archived = path.filter(|p| archive.path_of(p).is_file());
+        for (item, mark) in files.items.iter_mut().zip(marks) {
+            (item.archived, item.discarded) = (mark.archived, mark.discarded);
         }
         Ok(())
+    }
+
+    /// What the archive knows of these files of the source.
+    fn marks(&self, archive: &Archive, index: &Index, entries: &[SourceEntry]) -> Result<Vec<Mark>, UiError> {
+        let (archive_id, source) = (index.archive_id(archive)?, self.source().id());
+        let archived = index.archived(archive_id, source, entries)?;
+        let discarded = index.discarded(archive_id, source, entries)?;
+        Ok(archived
+            .into_iter()
+            .zip(discarded)
+            .map(|(path, discarded)| Mark {
+                archived: path.filter(|p| archive.path_of(p).is_file()),
+                discarded,
+            })
+            .collect())
     }
 
     /// Lists the files in the background, then marks the ones already in the archive.
@@ -594,24 +626,20 @@ impl Session {
         items::sort(&mut listed);
         let entries: Vec<SourceEntry> = listed.iter().map(|l| l.entry.clone()).collect();
         let mut warning = None;
-        let mut archived = vec![None; entries.len()];
+        let mut marks = vec![Mark::default(); entries.len()];
         if let Some(rescan) = rescan {
-            let marked =
+            let checked =
                 rescan.join().unwrap_or_else(|_| Err(UiError::new("other", "the archive check crashed")));
-            match marked.and_then(|(archive, index)| {
-                let archive_id = index.archive_id(&archive)?;
-                let found = index.archived(archive_id, self.source().id(), &entries)?;
-                Ok(found.into_iter().map(|p| p.filter(|p| archive.path_of(p).is_file())).collect())
-            }) {
-                Ok(found) => archived = found,
+            match checked.and_then(|(archive, index)| self.marks(&archive, &index, &entries)) {
+                Ok(found) => marks = found,
                 Err(err) => warning = Some(err),
             }
         }
         let items: Vec<Item> = listed
             .iter()
-            .zip(archived)
+            .zip(marks)
             .enumerate()
-            .map(|(i, (l, archived))| items::item(i as u32, l, archived))
+            .map(|(i, (l, mark))| items::item(i as u32, l, mark))
             .collect();
         let count = items.len();
         *lock(&self.files) = Files { items, entries, listed: true, ..Files::default() };

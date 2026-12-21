@@ -14,7 +14,7 @@ pub struct UiError {
     /// `timeout`, `busy`, `notFound`, `io`, `index`, `noPhone`, `noArchive`, `archiveMissing`,
     /// `driveRoot`, `insideSource`, `notEnoughSpace`, `noSession`, `copyRunning`, `folderEmpty`,
     /// `folderTooLong`, `folderCharacter`, `folderDot`, `folderReserved`, `folderYear`,
-    /// `network`, `damagedDownload`, `other`.
+    /// `network`, `damagedDownload`, `noBin`, `notDeleted`, `other`.
     pub code: &'static str,
     pub detail: String,
 }

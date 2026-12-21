@@ -27,6 +27,8 @@ pub struct Item {
     pub size: u64,
     /// Its path in the archive, when it is there already.
     pub archived: Option<String>,
+    /// It was there, and the user deleted it: it is not offered as new. In the archive always false.
+    pub discarded: bool,
     /// In the archive: whether the index knows where it was taken. Elsewhere always false.
     pub place: bool,
     /// In the archive: another file has the same content, in another folder; the photos are
@@ -48,7 +50,14 @@ pub(crate) fn sort(listed: &mut [Listed]) {
     });
 }
 
-pub(crate) fn item(id: u32, listed: &Listed, archived: Option<String>) -> Item {
+/// What the archive knows of a file of a source: its path there, or that the user deleted it.
+#[derive(Clone, Default)]
+pub(crate) struct Mark {
+    pub archived: Option<String>,
+    pub discarded: bool,
+}
+
+pub(crate) fn item(id: u32, listed: &Listed, mark: Mark) -> Item {
     let path = &listed.entry.path;
     let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir);
     Item {
@@ -62,7 +71,8 @@ pub(crate) fn item(id: u32, listed: &Listed, archived: Option<String>) -> Item {
         has_time: listed.taken.as_ref().is_some_and(|t| t.has_time),
         date_source: listed.taken.as_ref().map(|t| t.source.as_str()),
         size: listed.entry.size,
-        archived,
+        archived: mark.archived,
+        discarded: mark.discarded,
         place: false,
         duplicate: false,
     }
@@ -85,6 +95,7 @@ pub(crate) fn archived(p: &ArchivedPhoto) -> Item {
         date_source: taken.map(|t| t.source.as_str()),
         size: p.photo.size,
         archived: Some(path.clone()),
+        discarded: false,
         place: p.meta.location.is_some(),
         duplicate: false,
     }

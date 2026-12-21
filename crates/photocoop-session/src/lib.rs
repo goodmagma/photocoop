@@ -15,6 +15,7 @@ mod items;
 mod looker;
 mod phone;
 mod places;
+mod recycle;
 mod search;
 mod session;
 mod settings;
@@ -231,6 +232,10 @@ struct Inner {
     /// The copy, or the deletion that frees space on the phone, running now: one at a time.
     copy: Mutex<Option<Cancel>>,
     write_lock: Arc<Mutex<()>>,
+    /// Where the files deleted from the archive go.
+    bin: Arc<recycle::Bin>,
+    /// The files put there since the app started, to notice those taken back.
+    deleted: Mutex<Vec<PathBuf>>,
     /// The log of the last deletion.
     free_log: Mutex<Option<PathBuf>>,
     /// A phone in memory used instead of the USB ones, to try the app.
@@ -246,7 +251,15 @@ impl Engine {
     /// as thumbnails.
     pub fn new(data_dir: PathBuf, cache_dir: PathBuf, emit: Emit) -> Engine {
         let (tiles, hub) = (Arc::new(Http::new()), Arc::new(fetch::Http::new()));
-        Engine::with(data_dir, cache_dir, emit, tiles, hub, Arc::new(ModelEyes::new()))
+        Engine::with(
+            data_dir,
+            cache_dir,
+            emit,
+            tiles,
+            hub,
+            Arc::new(ModelEyes::new()),
+            Arc::new(recycle::recycle),
+        )
     }
 
     fn with(
@@ -256,6 +269,7 @@ impl Engine {
         tiles: Arc<dyn Download>,
         hub: Arc<dyn Network>,
         eyes: Arc<dyn Eyes>,
+        bin: Arc<recycle::Bin>,
     ) -> Engine {
         let settings = Settings::load(&data_dir);
         // Not one of the folders of `cache_dirs`: hours of reading are not to be emptied with them.
@@ -279,6 +293,8 @@ impl Engine {
                 finder,
                 copy: Mutex::default(),
                 write_lock: Arc::default(),
+                bin,
+                deleted: Mutex::default(),
                 free_log: Mutex::default(),
                 demo_phone: Mutex::default(),
             }),

@@ -14,6 +14,10 @@ serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# For the `implement` macro.
+windows-core.workspace = true
+
 [target.'cfg(windows)'.dependencies.windows]
 workspace = true
 features = [
