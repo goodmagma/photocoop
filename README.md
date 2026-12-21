@@ -46,6 +46,10 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
 - **Your originals are never changed or deleted without your explicit confirmation.** Files
   are removed from the phone only on request, and only once their copy in the archive has
   been verified by hash (BLAKE3).
+- **A photo you delete from the archive goes to the Recycle Bin**, one at a time and after you
+  confirm (Windows only). Take it back from there and it is in PhotoCoop again. Where there is no
+  Recycle Bin, as in a network folder, PhotoCoop does not delete. Your phone keeps its own copy,
+  which is not offered again as a photo to copy.
 - **Freeing space is the only time PhotoCoop writes to the phone.** Otherwise the phone is
   opened read-only. Freeing space proposes only files copied into the archive and unchanged
   on the phone since; by default it keeps the last 30 days and WhatsApp media. It deletes only

@@ -38,7 +38,8 @@ new folder. It can be changed later.
 ## Non-negotiable principles
 
 - Never modify or delete originals without explicit user confirmation. Files are deleted from
-  the phone only if they were copied and verified by hash.
+  the phone only if they were copied and verified by hash. From the archive they go to the
+  Recycle Bin, never away for good.
 - Local-first: no telemetry, no cloud. The only network traffic allowed is map tiles, the
   check for a new version on GitHub (M5), which can be turned off, and the download of the model
   of the search by description, once and only after the user agrees.
@@ -159,7 +160,8 @@ video takes seconds, so PhotoCoop reads only a few pieces of it:
   Videos play in the window through the `video:` scheme, which answers byte ranges; a video the
   window cannot play (HEVC without the extension) opens in the system's player. The panel shows
   the details from the index, the place as the name of the town and its coordinates (see
-  "Places"), a small map, the path in the archive and "Mostra nella cartella". Nothing is changed.
+  "Places"), a small map, the path in the archive and "Mostra nella cartella". From there a photo
+  is also moved (see "Folders") or deleted (see "Deleting from the archive").
 - The map asks first: the tiles are downloaded only after the user agrees, and a setting turns
   the map off again (`map` in `settings.json`; `mapTiles` sets another provider, with `{z}`,
   `{x}` and `{y}`). Tiles are requested by the window at `tile://localhost/<z>/<x>/<y>` and
@@ -459,6 +461,34 @@ would be a folder by date.
   stay on disk and show up as the folders "Album › <name>". Their files were hard links: they
   stay two names of the same file, which takes no extra space.
 
+## Deleting from the archive
+
+- "Elimina…" in the viewer, for the file shown and no other: a second copy in another folder
+  stays, and the question says so. There is no way to delete many at once. Windows only
+  (`SessionInfo::can_delete`).
+- The file goes to the Recycle Bin through `IFileOperation`, never away for good. The shell tells
+  before deleting whether it would use the bin (`TSF_DELETE_RECYCLE_IF_POSSIBLE` in
+  `PreDeleteItem`), and the deletion is refused when not, as in a network folder. That is not
+  enough: a file larger than the bin is deleted for good, and the shell reports success. So the
+  file gets a second name first (a hard link, or a copy where the disk has none), dropped only
+  once `PostDeleteItem` gives the file in the bin; otherwise it goes back in its place, and the
+  user is told.
+- The question warns when the photo was deleted from the phone to free space (`freed_file`) and
+  the archive has no other copy: it may be the last one.
+- The phone is not touched. What was deleted is remembered by content (table `discarded`), when
+  no other copy is left: in the list of the phone it is neither in the archive nor new. It has a
+  mark of its own, it is not counted among those to copy, and choosing a month, an area of the map
+  or a range leaves it out. Chosen by itself, it is copied again. Freeing space leaves it on the
+  phone.
+- Taken back from the bin, the photo is found when the user comes back to the window
+  (`Engine::take_back` looks only at the files deleted since the app started), or by the check of
+  the archive at the next start. Once in the archive again, in either way, it is no longer
+  remembered as deleted.
+- The ids of removed photos are not used again (table `removed_photo`): the window and the
+  thumbnail thread keep pictures by id while the gallery is open, and a new photo would show the
+  one deleted.
+- Not while a copy or a deletion on the phone is running.
+
 ## Import pipeline
 
 1. Discover: list the files of the source.
@@ -497,8 +527,11 @@ archive again.
   `photo` from the folder keeps it valid.
 - `freed_file`: every file deleted from a phone, with its size, time, hash and the path of its
   copy in the archive.
+- `discarded`: the contents the user deleted from the archive, by hash.
+- `removed_photo`: one row, the highest id of a removed photo.
 
-Schema changes go through numbered migrations (`PRAGMA user_version`).
+Schema changes go through numbered migrations (`PRAGMA user_version`), which an older PhotoCoop
+refuses. The last two tables are added without one: an older version ignores them.
 
 ## Milestones
 
