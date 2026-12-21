@@ -8,12 +8,18 @@ repository.workspace = true
 
 # Windows only for now: elsewhere the crate is empty, and ONNX Runtime is not downloaded.
 [target.'cfg(windows)'.dependencies]
+photocoop-core.workspace = true
 thiserror.workspace = true
 tokenizers = "1.0"
 
 [target.'cfg(windows)'.dependencies.windows]
 workspace = true
-features = ["Win32_Foundation", "Win32_System_LibraryLoader"]
+features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+]
 
 # ONNX Runtime, which runs the model. The graphics card is used through DirectML.
 [target.'cfg(windows)'.dependencies.ort]
