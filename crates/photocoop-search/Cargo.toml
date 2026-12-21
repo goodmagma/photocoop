@@ -11,6 +11,10 @@ repository.workspace = true
 thiserror.workspace = true
 tokenizers = "1.0"
 
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = ["Win32_Foundation", "Win32_System_LibraryLoader"]
+
 # ONNX Runtime, which runs the model. The graphics card is used through DirectML.
 [target.'cfg(windows)'.dependencies.ort]
 version = "=2.0.0-rc.15"

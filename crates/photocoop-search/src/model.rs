@@ -12,6 +12,8 @@ use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 use tokenizers::{EncodeOptions, Tokenizer};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::core::{PCSTR, w};
 
 use crate::picture::PATCH_VALUES;
 use crate::{Detail, Error, Picture, Result, Vector, graph};
@@ -46,6 +48,9 @@ impl Model {
     /// Loads the files of the model from `folder`. Without `pictures` only descriptions can be
     /// read, with less memory.
     pub fn load(folder: &Path, device: Device, pictures: bool) -> Result<Model> {
+        if device == Device::GraphicsCard && !has_directml() {
+            return Err(Error::NoDirectMl);
+        }
         let environment = environment()?;
         let open = |file: &str, sees: bool| -> Result<Session> {
             let path = folder.join(file);
@@ -112,6 +117,17 @@ impl Model {
             .map_err(|e| Error::Tokenizer(e.to_string()))?;
         let tokens = encoded.first().ok_or(Error::Answer)?.ids().iter().map(|id| i64::from(*id)).collect();
         vector(&mut self.mind, tokens, Vec::new())
+    }
+}
+
+/// Whether DirectML can be loaded. The runtime takes it for granted, and a program that loads it
+/// late ends there when it is missing.
+fn has_directml() -> bool {
+    // SAFETY: a library of Windows, or the one shipped with the runtime, both next to the
+    // program or in the folder of the system. It stays loaded: the runtime uses it.
+    unsafe {
+        // The runtime asks for this function by its number.
+        LoadLibraryW(w!("DirectML.dll")).is_ok_and(|dll| GetProcAddress(dll, PCSTR(2 as *const u8)).is_some())
     }
 }
 

@@ -27,6 +27,8 @@ pub enum Error {
     Runtime(#[from] ort::Error),
     #[error("cannot read {0}")]
     File(PathBuf),
+    #[error("Windows has no DirectML to use the graphics card with")]
+    NoDirectMl,
     #[error("the words of the model: {0}")]
     Tokenizer(String),
     #[error("the picture is empty or too narrow")]
