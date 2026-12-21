@@ -74,6 +74,7 @@ crates/
   photocoop-core/   pure logic: models, metadata, index, import, archive (no Tauri)
   photocoop-mtp/    MTP backend per platform behind the `Source` trait
   photocoop-cli/    CLI for prototypes and debugging
+  photocoop-search/ the model of the search by description (Windows only for now)
   photocoop-session/ what the app does, without its window: sources, listing, thumbnails,
                     copy, gallery, map tiles, as commands and events (tested with the mock
                     phone and a fake network)
@@ -269,8 +270,9 @@ a folder before the copy: "Luoghi" and "Mappa".
 ## Settings, languages and themes
 
 - "Impostazioni" (the gear in the top bar): language, look (automatic, light, dark), the map
-  and the automatic check for updates. All in `settings.json`: `language` (`auto` or a code),
-  `theme` (`auto`, `light`, `dark`), `map`, `updates`.
+  the automatic check for updates and the search by description. All in `settings.json`:
+  `language` (`auto` or a code), `theme` (`auto`, `light`, `dark`), `map`, `updates`, `search`,
+  `searchPaused`.
 - "Cache delle immagini" in the same dialog shows the size of the thumbnails, the places read
   from phones and the map tiles in `%LOCALAPPDATA%\PhotoCoop` and empties them with "Svuota" (`Engine::clear_cache`): the
   files on disk, and the thumbnails kept in memory. A file in use is left; the rest is made
@@ -289,6 +291,39 @@ a folder before the copy: "Luoghi" and "Mappa".
   the page, at start too, so a dark window does not flash white. OpenStreetMap has light tiles
   only: in the dark they are inverted and turned back to their hues with a CSS filter; the
   photos on the map are not touched.
+
+## Search by description
+
+In progress: the photos are read, the search box and the download of the model come next.
+
+- Finds the photos of the archive from words ("children on the beach"). A model, EmbeddingGemma 2
+  at 8 bit (Apache 2.0), turns a photo into 768 numbers, and a description into 768 numbers too:
+  the photos whose numbers point the same way are those that show it. It runs on the computer
+  with ONNX Runtime (`photocoop-search`), on the graphics card through DirectML, or on half of
+  the processor's threads when the card cannot be used. A video counts for the one picture
+  Windows makes of it.
+- Off until the user turns it on in "Impostazioni". Windows only: elsewhere it is not shown.
+- A thread (`photocoop-session/src/search.rs`) looks at the photos of the gallery one at a time,
+  the newest first, once the archive was checked. Before each photo it looks again at what there
+  is to do, so photos copied, moved or deleted meanwhile need nothing special. It waits when the
+  user pauses it, during a copy or a deletion, and on battery; it goes on from there, also after
+  the app was closed. On the computer it was tried on a photo takes about 0.6 s with the graphics
+  card and 2 s with the processor.
+- The model takes about 760 MB of memory: it is loaded for the first photo to look at and dropped
+  when there is none left, or when the reading waits.
+- What it keeps is in `%LOCALAPPDATA%\PhotoCoop\search`: `model\`, about 540 MB, and
+  `seen.sqlite`, the numbers of each photo by its hash, about 3 KB each. A photo moved or copied
+  is not looked at again. It is not in the index, so an older PhotoCoop still opens that one, and
+  not in the cache that "Svuota" empties, since reading everything again takes hours. "Rimuovi"
+  deletes the folder.
+- Numbers made by another model, or in another way, cannot be compared: `seen.sqlite` says how
+  its own were made (`Eyes::made_by`), and is emptied when that changes.
+- The pictures come from the thumbnail cache of Windows, asked not to keep them
+  (`WTS_EXTRACTDONOTCACHE`): at 768 pixels it would grow by about 200 KB a photo.
+- DirectML is loaded when the model is, not when the app starts (`src-tauri/build.rs`): a Windows
+  without it still opens the app, and the processor does the work.
+- The app waits for the photo being looked at before it closes, so that the model is not cut
+  short while the program ends.
 
 ## The hen
 
@@ -476,3 +511,7 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 7. Thumbnail cache: a size limit, or clean-up of thumbnails of files no longer in any archive?
 8. Freeing space: on the phone tested, MTP stops answering after deleting, until the cable is
    plugged in again or for a while (see the M4 report). Other phones? A way around it?
+9. Search by description, before it is released: ONNX Runtime makes the app need the Visual C++
+   libraries of Microsoft (`MSVCP140.dll`), which not every computer has and without which the app
+   does not open. Ship them with the installer? And a crash inside a driver of the graphics card
+   would close the app, at every start while the reading is on: a program of its own for the model?
