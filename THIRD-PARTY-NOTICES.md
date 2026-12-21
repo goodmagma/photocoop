@@ -13,7 +13,7 @@ CC0 or CDLA-Permissive-2.0. The main ones are:
 - BLAKE3: CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception
 - nom-exif: MIT
 - windows (Windows Portable Devices, Shell, WIC): MIT or Apache-2.0
-- ureq, to download map tiles: MIT or Apache-2.0; rustls: Apache-2.0, ISC or MIT;
+- ureq, to download map tiles and the model of the search: MIT or Apache-2.0; rustls: Apache-2.0, ISC or MIT;
   aws-lc-rs and aws-lc-sys: ISC, Apache-2.0, MIT, BSD-3-Clause
 - React: MIT
 - Leaflet: BSD-2-Clause
@@ -42,6 +42,12 @@ applications to ship them:
   DirectX Machine Learning (DirectML)" (<https://www.nuget.org/packages/Microsoft.AI.DirectML>)
 - `msvcp140.dll`, `msvcp140_1.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`, the Microsoft
   Visual C++ Runtime, from the files Visual Studio lists for distribution
+
+The model is not part of PhotoCoop. When the user turns the search on and agrees, the app downloads
+it from Hugging Face:
+
+- EmbeddingGemma 2, by Google, in the ONNX version at 8 bit of
+  <https://huggingface.co/onnx-community/embeddinggemma-2-ONNX>: Apache-2.0
 
 ## Names of places
 

@@ -52,7 +52,7 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
   after you confirm, one file at a time: just before each one it hashes the archive copy again,
   and checks that the phone's file is still the one that was copied. Every file deleted or
   kept is written to a log you can read.
-- **Local-first.** No account, no cloud, no telemetry. PhotoCoop connects to two places only,
+- **Local-first.** No account, no cloud, no telemetry. PhotoCoop connects to three places only,
   and never sends them your photos or their places (the names of the towns come from a list
   inside the app, so nobody is asked where a photo was taken):
   - **GitHub, to look for a new version**, at start and every 6 hours. It downloads a small
@@ -63,6 +63,10 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
     can turn the map off again. The tiles are downloaded by the app itself and kept on your
     computer. The map provider (OpenStreetMap by default) learns which areas of the map you
     look at, like any website showing a map.
+  - **Hugging Face, for the model of the search by description** (Windows only), when you turn
+    that search on and agree to the download: about 540 MB, once. Hugging Face sees your IP
+    address, as for any download. The model then runs on your computer: neither your photos nor
+    what you search for leave it.
 - **Your archive is plain files.** Photos are stored as ordinary files in ordinary folders
   (`<archive>/<year>/<month>/`), and the folders you make, such as "Christmas 2026", are
   ordinary folders too. The archive stays readable and useful without PhotoCoop.
@@ -77,7 +81,9 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
    and a mini map, folders, filters (origin such as camera, WhatsApp or screenshots, with or
    without location). Places and map also for the phone, before the copy.
 4. Free up space on the phone, only for files already copied and verified.
-5. Italian, English, German, Spanish, French and Portuguese; light, dark or the system's theme.
+5. On Windows, search of the photos of the archive by what they show ("children on the beach"),
+   with a model that runs on your computer.
+6. Italian, English, German, Spanish, French and Portuguese; light, dark or the system's theme.
 
 See [`docs/design.md`](docs/design.md) for the design and the milestones.
 
@@ -102,7 +108,9 @@ src/                its screens (React, TypeScript), texts in six languages
   `%LOCALAPPDATA%\PhotoCoop` on Windows. The thumbnails include the first frame of the videos you
   looked at on the phone, and the places the coordinates of its photos, even of those you did not
   copy. "Empty" in "Settings" empties these folders at any time, and PhotoCoop makes them again.
-  Do not delete the whole `PhotoCoop` folder: the installer puts the app there too.
+- The search by description, if you turn it on: `search` in the same folder, with the model and
+  the numbers worked out from your photos, about 3 KB each. "Remove" in "Settings" deletes it.
+- Do not delete the whole `PhotoCoop` folder: the installer puts the app there too.
 
 ## Download
 

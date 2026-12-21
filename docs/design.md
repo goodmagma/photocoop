@@ -39,8 +39,9 @@ new folder. It can be changed later.
 
 - Never modify or delete originals without explicit user confirmation. Files are deleted from
   the phone only if they were copied and verified by hash.
-- Local-first: no telemetry, no cloud. The only network traffic allowed is map tiles and the
-  check for a new version on GitHub (M5), which can be turned off.
+- Local-first: no telemetry, no cloud. The only network traffic allowed is map tiles, the
+  check for a new version on GitHub (M5), which can be turned off, and the download of the model
+  of the search by description, once and only after the user agrees.
 - The archive is plain folders on disk, the folders of the user too: it stays readable
   without PhotoCoop.
 - Imports are resumable: if the phone disconnects halfway, nothing is lost or corrupted.
@@ -295,8 +296,6 @@ a folder before the copy: "Luoghi" and "Mappa".
 
 ## Search by description
 
-In progress: the photos are read, the search box and the download of the model come next.
-
 - Finds the photos of the archive from words ("children on the beach"). A model, EmbeddingGemma 2
   at 8 bit (Apache 2.0), turns a photo into 768 numbers, and a description into 768 numbers too:
   the photos whose numbers point the same way are those that show it. It runs on the computer
@@ -304,6 +303,22 @@ In progress: the photos are read, the search box and the download of the model c
   the processor's threads when the card cannot be used. A video counts for the one picture
   Windows makes of it.
 - Off until the user turns it on in "Impostazioni". Windows only: elsewhere it is not shown.
+- The model is not in the installer: turning the search on asks first, saying how much there is to
+  download and from where, then `photocoop-session/src/fetch.rs` gets it from Hugging Face, always
+  the same commit. The size and the BLAKE3 of each file are in the code
+  (`photocoop-session/src/looker.rs`): a file that differs is thrown away. A download that stops,
+  because of the network, of the user or of the app closing, goes on from the bytes on disk
+  (`<name>.part`), and starts again by itself with the app while the search is on. It needs 200 MB
+  to be left free on the disk. The tests use a fake network (`Network`).
+- The search box is in "Foto" (`src/find.ts`, `src/screens/FindBar.tsx`). The results take the
+  place of the view, the closest first, under the same filters. Only the photos that stand out
+  are shown: those closer to the words than the average of the archive by more than 2.5 standard
+  deviations (`photocoop_core::vectors::standing_out`). There may be none, and what is in a large
+  part of the archive does not stand out either: then "Mostra le più simili" shows the 200 closest.
+- A search (`photocoop-session/src/find.rs`) loads only the part of the model that reads words,
+  about 260 MB of memory: the first one takes 2 or 3 seconds, the next ones about 0.2. That part is
+  dropped after 3 minutes without a search. It has a program of its own, so it works also while the
+  photos are read. The numbers are read from the disk each time: 30,000 photos take about 0.2 s.
 - A thread (`photocoop-session/src/search.rs`) looks at the photos of the gallery one at a time,
   the newest first, once the archive was checked. Before each photo it looks again at what there
   is to do, so photos copied, moved or deleted meanwhile need nothing special. It waits when the
@@ -326,8 +341,8 @@ In progress: the photos are read, the search box and the download of the model c
   (`MSVCP140.dll`), which not every computer has, and a driver of the graphics card can crash:
   neither can stop the app. When that program crashes on the graphics card, it is started again on
   the processor and looks at the same photo; if it fails there too, the settings say so.
-- The two talk through the standard input and output of the program: pictures go in, numbers come
-  out (`photocoop_core::wire`). Only the app reads the photos and writes the numbers.
+- The two talk through the standard input and output of the program: pictures or words go in,
+  numbers come out (`photocoop_core::wire`). Only the app reads the photos and writes the numbers.
 - The program never outlives the app, which does not stay in the tray either. The app stops it when
   it closes, before an update is installed, and when there is nothing to look at; and when the app
   is killed or crashes, the program sees its standard input close and ends at once.
