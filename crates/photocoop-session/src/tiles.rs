@@ -1,7 +1,6 @@
 //! Map tiles: downloaded from the map provider the first time they are shown, then kept on
-//! disk. They are the only network traffic of the app, and only once the user turned the map
-//! on. The photos and their places never leave the computer: the provider only learns which
-//! areas of the map were looked at.
+//! disk, and only once the user turned the map on. The photos and their places never leave the
+//! computer: the provider only learns which areas of the map were looked at.
 
 use std::collections::VecDeque;
 use std::fs;

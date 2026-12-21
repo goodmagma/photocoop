@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use photocoop_session::{
-    ArchiveStatus, DestRequest, Details, Engine, FolderInfo, FreeInfo, FreeRequest, Image, Item, Moved,
-    PhoneOptions, PhoneState, Places, PlanInfo, SearchStatus, SessionInfo, Settings, UiError,
+    ArchiveStatus, DestRequest, Details, Engine, FolderInfo, Found, FreeInfo, FreeRequest, Image, Item,
+    Moved, PhoneOptions, PhoneState, Places, PlanInfo, SearchStatus, SessionInfo, Settings, UiError,
 };
 use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response};
@@ -238,6 +238,12 @@ async fn set_search(engine: State<'_, Engine>, on: bool) -> Result<Settings> {
 #[tauri::command]
 async fn pause_search(engine: State<'_, Engine>, paused: bool) -> Result<Settings> {
     engine.pause_search(paused)
+}
+
+/// The files of the gallery that show what `text` describes, the closest first.
+#[tauri::command]
+async fn find_photos(engine: State<'_, Engine>, session: u64, text: String) -> Result<Found> {
+    engine.find(session, &text)
 }
 
 /// Turns the search off and deletes its model and what it saw. The photos stay.
@@ -558,6 +564,7 @@ pub fn run() {
             set_search,
             pause_search,
             remove_search,
+            find_photos,
             details,
             plan_copy,
             start_copy,

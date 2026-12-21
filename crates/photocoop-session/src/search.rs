@@ -1,6 +1,7 @@
 //! Reading the photos of the archive for the search by description, in the background: a model
 //! on this computer looks at each photo once, the newest first, and what it saw is kept in a
-//! folder of its own, with the model. The photos are only read.
+//! folder of its own, with the model. The photos are only read. The model itself is downloaded
+//! first, once: see [`crate::fetch`].
 //!
 //! It stops at the next photo when the user pauses it, during a copy or a deletion, and while
 //! the computer runs on its battery; it goes on from there, also after the app was closed. The
@@ -8,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -18,37 +19,46 @@ use serde::Serialize;
 
 use crate::cache;
 use crate::error::UiError;
+use crate::fetch::{self, ModelFile, Network, Watch};
 use crate::session::{PROGRESS_EVERY, Session, lock};
 use crate::shell::Pixels;
 use crate::{Emit, Event};
 
 /// What was seen, in the folder of the search.
-const SEEN: &str = "seen.sqlite";
+pub(crate) const SEEN: &str = "seen.sqlite";
+/// The folder of the model, in the one of the search.
+pub(crate) const MODEL: &str = "model";
 /// What nobody tells, such as the battery and the disk of the archive, is checked this often.
 const LOOK_AGAIN: Duration = Duration::from_secs(15);
 /// The time left is worked out from the last photos.
 const TIMED: usize = 20;
+/// The time left of a download can be told after this long.
+const DOWNLOAD_TIMED: Duration = Duration::from_secs(3);
 
 /// How far the reading of the photos is, for the user interface.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchStatus {
-    /// `unsupported` (not on this system), `off`, `noModel` (its files are not there),
-    /// `waiting` (no archive to read, or it is being checked), `reading`, `paused`, `busy` (a
-    /// copy or a deletion is running), `battery`, `failed` or `done`.
+    /// `unsupported` (not on this system), `off`, `downloading` (the model), `noModel` (its
+    /// download stopped: `error` tells why), `waiting` (no archive to read, or it is being
+    /// checked), `reading`, `paused`, `busy` (a copy or a deletion is running), `battery`,
+    /// `failed` or `done`.
     pub state: &'static str,
     /// Photos and videos looked at, of `total` in the archive. Copies count once.
     pub seen: usize,
     pub total: usize,
     /// Those there is no picture of, such as a damaged file.
     pub without: usize,
-    /// Seconds left, once a few photos were looked at.
+    /// Seconds left of the download, or of the photos, once it can be told.
     pub left: Option<u64>,
     /// Bytes on the disk: the model and what was seen.
     pub bytes: u64,
+    /// Bytes of the model still to download, of `model` in all.
+    pub missing: u64,
+    pub model: u64,
     /// The graphics card cannot be used: it takes longer.
     pub slow: bool,
-    /// Why it `failed`.
+    /// Why it `failed`, or why there is `noModel`.
     pub error: Option<UiError>,
 }
 
@@ -58,10 +68,13 @@ pub(crate) trait Eyes: Send + Sync {
     fn supported(&self) -> bool;
     /// The model and how it looks at a photo: see [`Vectors::open`].
     fn made_by(&self) -> &'static str;
-    /// Whether the files of the model are in `folder`.
-    fn installed(&self, folder: &Path) -> bool;
+    /// The files of the model.
+    fn files(&self) -> &'static [ModelFile];
     fn picture(&self, path: &Path) -> Option<Pixels>;
+    /// Loads the model from the folder of its files, to look at photos.
     fn open(&self, folder: &Path) -> Result<Box<dyn Eye>, UiError>;
+    /// Loads only what it takes to read words.
+    fn mind(&self, folder: &Path) -> Result<Box<dyn Mind>, UiError>;
     fn on_battery(&self) -> bool;
     /// Stops the model for good, in the middle of a photo too: the app is closing.
     fn stop(&self) {}
@@ -72,6 +85,12 @@ pub(crate) trait Eye {
     /// The numbers for a picture; `None` when it is too narrow to be looked at.
     fn look(&mut self, picture: Pixels) -> Result<Option<Vec<f32>>, UiError>;
     fn slow(&self) -> bool;
+}
+
+/// The model, loaded to read words.
+pub(crate) trait Mind: Send {
+    /// The numbers for a description, to compare with those of the pictures.
+    fn read(&mut self, words: &str) -> Result<Vec<f32>, UiError>;
 }
 
 /// What the rest of the app told the reading.
@@ -91,6 +110,7 @@ struct Control {
 struct Shared {
     dir: PathBuf,
     eyes: Arc<dyn Eyes>,
+    network: Arc<dyn Network>,
     emit: Emit,
     control: Mutex<Control>,
     wake: Condvar,
@@ -104,18 +124,26 @@ pub(crate) struct Reader {
 
 impl Reader {
     /// `dir`: the folder of the search.
-    pub fn start(dir: PathBuf, eyes: Arc<dyn Eyes>, emit: Emit, on: bool, paused: bool) -> Reader {
+    pub fn start(
+        dir: PathBuf,
+        eyes: Arc<dyn Eyes>,
+        network: Arc<dyn Network>,
+        emit: Emit,
+        on: bool,
+        paused: bool,
+    ) -> Reader {
         let supported = eyes.supported();
-        let status =
-            SearchStatus { state: if supported { "off" } else { "unsupported" }, ..Default::default() };
         let shared = Arc::new(Shared {
             dir,
             eyes,
+            network,
             emit,
             control: Mutex::new(Control { on, paused, ..Control::default() }),
             wake: Condvar::new(),
-            status: Mutex::new((status, None)),
+            status: Mutex::default(),
         });
+        let state = if supported { "off" } else { "unsupported" };
+        lock(&shared.status).0 = SearchStatus { state, ..shared.disk() };
         let worker = shared.clone();
         let thread = supported.then(|| {
             thread::Builder::new()
@@ -131,10 +159,7 @@ impl Reader {
     }
 
     fn change(&self, change: impl FnOnce(&mut Control)) {
-        let mut control = lock(&self.shared.control);
-        change(&mut control);
-        control.woken = true;
-        self.shared.wake.notify_all();
+        self.shared.change(change);
     }
 
     pub fn set(&self, on: bool, paused: bool) {
@@ -191,9 +216,55 @@ enum Then {
     Rest,
 }
 
+/// The download of the model, on a thread of its own: the network can keep it waiting for long.
+struct Fetching {
+    watch: Arc<Watch>,
+    done: Receiver<Result<bool, UiError>>,
+    since: Instant,
+    /// The bytes that were missing when it started.
+    missing: u64,
+}
+
+impl Fetching {
+    fn start(shared: &Arc<Shared>, missing: u64) -> Fetching {
+        let reader = Arc::downgrade(shared);
+        let tell = move || {
+            if let Some(shared) = reader.upgrade() {
+                shared.change(|_| {});
+            }
+        };
+        let watch = Arc::new(Watch::new(tell.clone()));
+        let (send, done) = mpsc::channel();
+        let (network, files, dir) = (shared.network.clone(), shared.eyes.files(), shared.dir.join(MODEL));
+        let watched = watch.clone();
+        thread::Builder::new()
+            .name("photocoop-download".into())
+            .spawn(move || {
+                let _ = send.send(fetch::download(files, &dir, network.as_ref(), &watched));
+                tell();
+            })
+            .expect("cannot start the download thread");
+        Fetching { watch, done, since: Instant::now(), missing }
+    }
+
+    /// Seconds left, from how it went so far.
+    fn left(&self, missing: u64) -> Option<u64> {
+        let (took, came) = (self.since.elapsed(), self.missing.checked_sub(missing)?);
+        let left = took.as_secs_f64() * missing as f64 / came as f64;
+        (took >= DOWNLOAD_TIMED && came > 0).then_some(left as u64)
+    }
+}
+
+impl Drop for Fetching {
+    fn drop(&mut self) {
+        self.watch.stop();
+    }
+}
+
 /// What the thread keeps between a photo and the next.
 #[derive(Default)]
 struct Run {
+    fetching: Option<Fetching>,
     eye: Option<Box<dyn Eye>>,
     store: Option<Vectors>,
     /// The photos looked at, by hash in hex.
@@ -244,6 +315,24 @@ impl Run {
 }
 
 impl Shared {
+    fn change(&self, change: impl FnOnce(&mut Control)) {
+        let mut control = lock(&self.control);
+        change(&mut control);
+        control.woken = true;
+        self.wake.notify_all();
+    }
+
+    /// What the search has on the disk.
+    fn disk(&self) -> SearchStatus {
+        let files = self.eyes.files();
+        SearchStatus {
+            bytes: cache::size(&[&self.dir]),
+            missing: fetch::missing(files, &self.dir.join(MODEL)),
+            model: files.iter().map(|file| file.size).sum(),
+            ..SearchStatus::default()
+        }
+    }
+
     /// Tells the user interface, not too often.
     fn tell(&self, status: SearchStatus) {
         let mut last = lock(&self.status);
@@ -260,22 +349,45 @@ impl Shared {
         }
     }
 
+    /// Has the model downloaded, and tells how it goes.
+    fn fetch(self: &Arc<Self>, run: &mut Run, status: SearchStatus) -> Then {
+        let fetching = run.fetching.get_or_insert_with(|| Fetching::start(self, status.missing));
+        match fetching.done.try_recv() {
+            Ok(Ok(_)) => {
+                run.fetching = None;
+                Then::Again
+            }
+            // It goes on from there at the next change, such as the user asking for it.
+            Ok(Err(error)) => {
+                run.fetching = None;
+                self.tell(SearchStatus { state: "noModel", error: Some(error), ..status });
+                Then::Rest
+            }
+            Err(_) => {
+                let left = fetching.left(status.missing);
+                self.tell(SearchStatus { state: "downloading", left, ..status });
+                Then::Rest
+            }
+        }
+    }
+
     /// Looks at one photo, or says why not.
-    fn step(&self, run: &mut Run) -> Result<Then, UiError> {
+    fn step(self: &Arc<Self>, run: &mut Run) -> Result<Then, UiError> {
         let (on, paused, busy, archive) = {
             let control = lock(&self.control);
             (control.on, control.paused, control.busy, control.archive.clone())
         };
-        let mut status = SearchStatus { bytes: cache::size(&[&self.dir]), ..SearchStatus::default() };
+        let mut status = self.disk();
         let archive = archive.filter(|a| !a.is_closed() && !a.is_checking());
         if !on {
+            run.fetching = None;
             self.tell(SearchStatus { state: "off", ..status });
             return Ok(Then::Rest);
         }
-        if !self.eyes.installed(&self.dir) {
-            self.tell(SearchStatus { state: "noModel", ..status });
-            return Ok(Then::LookLater);
+        if status.missing > 0 {
+            return Ok(self.fetch(run, status));
         }
+        run.fetching = None;
         let Some(archive) = archive.filter(|a| a.is_there()) else {
             self.tell(SearchStatus { state: "waiting", ..status });
             return Ok(Then::LookLater);
@@ -318,7 +430,7 @@ impl Shared {
         let loaded = run.eye.is_some();
         let eye = match &mut run.eye {
             Some(eye) => eye,
-            none => none.insert(self.eyes.open(&self.dir)?),
+            none => none.insert(self.eyes.open(&self.dir.join(MODEL))?),
         };
         match (eye.look(picture)?, blake3::Hash::from_hex(&hash), &run.store) {
             (Some(numbers), Ok(key), Some(store)) => {
@@ -340,7 +452,7 @@ impl Shared {
     }
 }
 
-fn work(shared: &Shared) {
+fn work(shared: &Arc<Shared>) {
     let mut run = Run::default();
     loop {
         let remove = {
@@ -355,11 +467,7 @@ fn work(shared: &Shared) {
             // The files are closed before they are deleted.
             run = Run::default();
             cache::empty(&shared.dir);
-            shared.tell(SearchStatus {
-                state: "off",
-                bytes: cache::size(&[&shared.dir]),
-                ..Default::default()
-            });
+            shared.tell(SearchStatus { state: "off", ..shared.disk() });
             let _ = done.send(());
             continue;
         }
@@ -407,8 +515,8 @@ impl Eyes for ModelEyes {
         ""
     }
 
-    fn installed(&self, _folder: &Path) -> bool {
-        false
+    fn files(&self) -> &'static [ModelFile] {
+        &[]
     }
 
     fn picture(&self, path: &Path) -> Option<Pixels> {
@@ -416,6 +524,10 @@ impl Eyes for ModelEyes {
     }
 
     fn open(&self, _folder: &Path) -> Result<Box<dyn Eye>, UiError> {
+        Err(UiError::new("unsupported", "not on this system"))
+    }
+
+    fn mind(&self, _folder: &Path) -> Result<Box<dyn Mind>, UiError> {
         Err(UiError::new("unsupported", "not on this system"))
     }
 

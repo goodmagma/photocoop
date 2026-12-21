@@ -7,7 +7,9 @@ use photocoop_core::mock::{Fault, MockSource};
 use photocoop_core::{ErrorKind, Source};
 
 use super::*;
-use crate::search::Eye;
+use crate::fetch::ModelFile;
+use crate::fetch::tests::{Does, FakeHub, WEIGHTS, weights};
+use crate::search::{Eye, Mind};
 use crate::shell::Pixels;
 use crate::tiles::tests::{FakeNet, PNG};
 
@@ -42,10 +44,11 @@ struct Setup {
     engine: Engine,
     events: Arc<Events>,
     net: Arc<FakeNet>,
+    hub: Arc<FakeHub>,
     eyes: Arc<FakeEyes>,
 }
 
-/// A model that sees what is written in a file. It is installed when its folder exists.
+/// A model that sees what is written in a file.
 #[derive(Default)]
 struct FakeEyes {
     looked: Mutex<Vec<String>>,
@@ -54,9 +57,18 @@ struct FakeEyes {
     held: AtomicBool,
     battery: AtomicBool,
     broken: AtomicBool,
+    /// How many times the part that reads words was loaded, and whether it stops at the next ones.
+    minds: AtomicU64,
+    stopped: AtomicBool,
 }
 
 struct FakeEye(Arc<FakeEyes>);
+struct FakeMind(Arc<FakeEyes>);
+
+/// The numbers of something: what it says of each of these.
+fn numbers(of: &str) -> Vec<f32> {
+    ["sea", "dog", "snow"].iter().map(|word| f32::from(of.contains(word))).collect()
+}
 
 impl Eyes for Arc<FakeEyes> {
     fn supported(&self) -> bool {
@@ -67,8 +79,8 @@ impl Eyes for Arc<FakeEyes> {
         "fake"
     }
 
-    fn installed(&self, folder: &Path) -> bool {
-        folder.join("model").is_dir()
+    fn files(&self) -> &'static [ModelFile] {
+        weights()
     }
 
     fn picture(&self, path: &Path) -> Option<Pixels> {
@@ -76,9 +88,17 @@ impl Eyes for Arc<FakeEyes> {
         Some(Pixels { width: 1, height: 1, rgb })
     }
 
-    fn open(&self, _folder: &Path) -> Result<Box<dyn Eye>, UiError> {
+    fn open(&self, folder: &Path) -> Result<Box<dyn Eye>, UiError> {
+        assert_eq!(fs::read(folder.join("weights")).unwrap(), WEIGHTS);
         self.loaded.fetch_add(1, Ordering::Relaxed);
         Ok(Box::new(FakeEye(self.clone())))
+    }
+
+    fn mind(&self, folder: &Path) -> Result<Box<dyn Mind>, UiError> {
+        assert_eq!(fs::read(folder.join("weights")).unwrap(), WEIGHTS);
+        self.minds.fetch_add(1, Ordering::Relaxed);
+        self.stopped.store(false, Ordering::Relaxed);
+        Ok(Box::new(FakeMind(self.clone())))
     }
 
     fn on_battery(&self) -> bool {
@@ -96,13 +116,22 @@ impl Eye for FakeEye {
             return Err(UiError::new("other", "broken"));
         }
         let seen = String::from_utf8_lossy(&picture.rgb).into_owned();
-        let numbers = vec![seen.len() as f32];
+        let numbers = numbers(&seen);
         lock(&self.0.looked).push(seen);
         Ok(Some(numbers))
     }
 
     fn slow(&self) -> bool {
         false
+    }
+}
+
+impl Mind for FakeMind {
+    fn read(&mut self, words: &str) -> Result<Vec<f32>, UiError> {
+        match self.0.stopped.load(Ordering::Relaxed) {
+            true => Err(UiError::new("other", "stopped")),
+            false => Ok(numbers(words)),
+        }
     }
 }
 
@@ -115,6 +144,7 @@ fn setup_in(dir: tempfile::TempDir) -> Setup {
     let events = Arc::new(Events::default());
     let sink = events.clone();
     let net = Arc::new(FakeNet::default());
+    let hub = Arc::new(FakeHub::default());
     let eyes = Arc::new(FakeEyes::default());
     let engine = Engine::with(
         dir.path().join("data"),
@@ -124,9 +154,10 @@ fn setup_in(dir: tempfile::TempDir) -> Setup {
             sink.added.notify_all();
         }),
         net.clone(),
+        hub.clone(),
         Arc::new(eyes.clone()),
     );
-    Setup { dir, engine, events, net, eyes }
+    Setup { dir, engine, events, net, hub, eyes }
 }
 
 fn phone() -> Arc<MockSource> {
@@ -1109,6 +1140,13 @@ fn freeing_space_needs_a_phone() {
 
 /// An archive with `files`, open in the gallery and checked, and the model of the search.
 fn archive_to_search(s: &Setup, files: &[(&str, &str)]) -> PathBuf {
+    fs::create_dir_all(s.dir.path().join("cache/search/model")).unwrap();
+    fs::write(s.dir.path().join("cache/search/model/weights"), WEIGHTS).unwrap();
+    archive_with(s, files)
+}
+
+/// An archive with these files, open. The model is not there.
+fn archive_with(s: &Setup, files: &[(&str, &str)]) -> PathBuf {
     let root = s.dir.path().join("Foto");
     s.engine.set_archive(&root).unwrap();
     for (path, content) in files {
@@ -1116,8 +1154,6 @@ fn archive_to_search(s: &Setup, files: &[(&str, &str)]) -> PathBuf {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
     }
-    fs::create_dir_all(s.dir.path().join("cache/search/model")).unwrap();
-    fs::write(s.dir.path().join("cache/search/model/weights"), b"weights").unwrap();
     open_gallery(s);
     root
 }
@@ -1246,9 +1282,104 @@ fn the_search_is_removed_without_touching_the_photos() {
     assert_eq!((status.state, status.bytes), ("off", 0));
     assert_eq!(walk_files(&s.dir.path().join("cache/search")), Vec::<PathBuf>::new());
     assert!(root.join("IMG_20260110_101010.jpg").is_file());
-    // On again: the model is missing.
+    // On again: the model is downloaded again, and the photo looked at again.
+    assert!(s.hub.asked().is_empty());
     s.engine.set_search(true).unwrap();
-    search_is(&s, "noModel");
+    assert_eq!(search_is(&s, "done").seen, 1);
+    assert_eq!((s.hub.asked().len(), looked(&s).len()), (1, 2));
+}
+
+#[test]
+fn the_model_is_downloaded_once_and_only_when_the_search_is_on() {
+    let s = setup();
+    archive_with(&s, &[("IMG_20260110_101010.jpg", "january")]);
+    let status = s.engine.search_status();
+    assert_eq!((status.state, status.missing, status.model), ("off", 7, 7));
+    assert!(s.hub.asked().is_empty());
+
+    // The network goes away: it says so, and goes on from there when it is asked to.
+    *lock(&s.hub.next) = [Does::Send(3)].into_iter().chain([Does::Refuse; 5]).collect();
+    s.engine.set_search(true).unwrap();
+    assert_eq!(search_is(&s, "downloading").missing, 7);
+    let stopped = search_is(&s, "noModel");
+    assert_eq!((stopped.missing, stopped.error.unwrap().code), (4, "network"));
+    s.engine.set_search(true).unwrap();
+    let done = search_is(&s, "done");
+    assert_eq!((done.missing, done.seen), (0, 1));
+    assert_eq!(s.hub.asked()[5..], [3, 3]);
+
+    // The next time the app starts it is there.
+    let Setup { dir, engine, .. } = s;
+    drop(engine);
+    let s = setup_in(dir);
+    open_gallery(&s);
+    search_is(&s, "done");
+    assert!(s.hub.asked().is_empty());
+}
+
+#[test]
+fn a_download_the_network_keeps_waiting_stops_at_once() {
+    let s = setup();
+    archive_with(&s, &[("IMG_20260110_101010.jpg", "january")]);
+    let (asked, asks) = mpsc::channel();
+    let (answer, answers) = mpsc::channel::<()>();
+    *lock(&s.hub.at) = Some(Box::new(move || {
+        asked.send(()).unwrap();
+        let _ = answers.recv_timeout(Duration::from_secs(10));
+    }));
+    s.engine.set_search(true).unwrap();
+    asks.recv_timeout(Duration::from_secs(10)).unwrap();
+    s.engine.set_search(false).unwrap();
+    search_is(&s, "off");
+    s.engine.remove_search().unwrap();
+    // The network answers now: nobody wants it any more.
+    answer.send(()).unwrap();
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(walk_files(&s.dir.path().join("cache/search")), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_description_finds_the_photos_that_show_it() {
+    let s = setup();
+    let others: Vec<(String, String)> =
+        (10..30).map(|i| (format!("IMG_202601{i}_101010.jpg"), format!("house {i}"))).collect();
+    let mut files: Vec<(&str, &str)> = others.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    files.extend([
+        ("IMG_20260301_101010.jpg", "a dog by the sea"),
+        ("Mare/IMG_20260301_101010.jpg", "a dog by the sea"),
+        ("IMG_20260302_101010.jpg", "the sea"),
+        ("IMG_20260303_101010.jpg", "damaged"),
+    ]);
+    archive_to_search(&s, &files);
+    s.engine.set_search(true).unwrap();
+    assert_eq!(search_is(&s, "done").seen, 22);
+    let gallery = s.engine.open_archive().unwrap().session;
+    let find = |text: &str| {
+        let found = s.engine.find(gallery, text).unwrap();
+        let items = s.engine.items_of(gallery).unwrap();
+        // All those looked at are told, copies too.
+        assert_eq!(found.ids.len(), if text.trim().is_empty() { 0 } else { 23 });
+        let clear: Vec<&str> = found.ids[..found.clear]
+            .iter()
+            .map(|id| items.iter().find(|i| i.id == *id).unwrap().name.as_str())
+            .collect();
+        clear.join(" ").replace("IMG_202603", "").replace("_101010.jpg", "")
+    };
+    assert_eq!(find(" sea "), "02 01 01");
+    assert_eq!(find("a dog in the sea"), "01 01");
+    assert_eq!(find("snow"), "");
+    assert_eq!(find("  "), "");
+    assert_eq!(s.eyes.minds.load(Ordering::Relaxed), 1);
+    // Its program was ended: another one is started.
+    s.eyes.stopped.store(true, Ordering::Relaxed);
+    assert_eq!(find("dog"), "01 01");
+    assert_eq!(s.eyes.minds.load(Ordering::Relaxed), 2);
+
+    // Off, it does not open the files of the model.
+    s.engine.set_search(false).unwrap();
+    assert!(s.engine.find(gallery, "sea").is_err());
+    assert_eq!(s.eyes.minds.load(Ordering::Relaxed), 2);
+    assert_eq!(s.engine.find(gallery + 7, "sea").unwrap_err().code, "noSession");
 }
 
 #[test]

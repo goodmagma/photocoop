@@ -13,7 +13,8 @@ pub struct UiError {
     /// What went wrong, as a key of the interface texts: `phoneGone`, `phoneLocked`,
     /// `timeout`, `busy`, `notFound`, `io`, `index`, `noPhone`, `noArchive`, `archiveMissing`,
     /// `driveRoot`, `insideSource`, `notEnoughSpace`, `noSession`, `copyRunning`, `folderEmpty`,
-    /// `folderTooLong`, `folderCharacter`, `folderDot`, `folderReserved`, `folderYear`, `other`.
+    /// `folderTooLong`, `folderCharacter`, `folderDot`, `folderReserved`, `folderYear`,
+    /// `network`, `damagedDownload`, `other`.
     pub code: &'static str,
     pub detail: String,
 }

@@ -1,7 +1,8 @@
 //! The model of the search, which runs in a program of its own next to the app
 //! (`photocoop-search`): the app opens on a computer without the libraries the model needs, and
 //! goes on when a driver of the graphics card crashes. That program lives only while there are
-//! photos to look at, and never longer than the app.
+//! photos to look at, and another one while the user looks for something; never longer than the
+//! app.
 
 use std::io::{BufWriter, Read, Write};
 use std::os::windows::process::CommandExt;
@@ -13,31 +14,86 @@ use std::{env, thread};
 use photocoop_core::platform;
 use photocoop_core::wire::{self, Answer};
 use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetErrorMode};
-use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
+use windows::Win32::System::Threading::{
+    BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, NORMAL_PRIORITY_CLASS,
+};
 
 use crate::error::UiError;
-use crate::search::{Eye, Eyes};
+use crate::fetch::ModelFile;
+use crate::search::{Eye, Eyes, Mind};
 use crate::session::lock;
 use crate::shell::{self, Pixels};
 
 /// The program, from the folder of the app.
 const PROGRAM: &str = "helper\\photocoop-search.exe";
-/// The folder of the model, in the one of the search.
-const FOLDER: &str = "model";
-const FILES: [&str; 5] = [
-    "model_quantized.onnx",
-    "model_quantized.onnx_data",
-    "vision_encoder_quantized.onnx",
-    "vision_encoder_quantized.onnx_data",
-    "tokenizer.json",
+
+/// EmbeddingGemma 2 at 8 bit, as it was on Hugging Face at one moment: whatever happens there,
+/// the files are these or there are none.
+macro_rules! published {
+    ($path:literal) => {
+        concat!(
+            "https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/resolve/",
+            "daa72c51243991dfcaf9f9137d2c573d8f7790c0/",
+            $path
+        )
+    };
+}
+
+/// The smallest first: if they cannot be had, it shows at once.
+const FILES: &[ModelFile] = &[
+    ModelFile {
+        name: "vision_encoder_quantized.onnx",
+        url: published!("onnx/vision_encoder_quantized.onnx"),
+        size: 162_495,
+        hash: "8e2eccdfb63b39ef30256b3fb9a0c29111700409b9d69c934680b7e18af9d1b9",
+    },
+    ModelFile {
+        name: "model_quantized.onnx",
+        url: published!("onnx/model_quantized.onnx"),
+        size: 495_165,
+        hash: "70ca44ca5e587421bb2b365816e6054cc0bdd41bab92597909eaf172f09d1d1c",
+    },
+    ModelFile {
+        name: "tokenizer.json",
+        url: published!("tokenizer.json"),
+        size: 32_170_510,
+        hash: "6b4990373a19d167397cba21d5531700b547a2f8fc832722a1d55b3fb16dfe6c",
+    },
+    ModelFile {
+        name: "vision_encoder_quantized.onnx_data",
+        url: published!("onnx/vision_encoder_quantized.onnx_data"),
+        size: 195_228_672,
+        hash: "af54ca0686196780cce09f6b37da8dfaf94f5cf4bb8197465486ef777299da7a",
+    },
+    ModelFile {
+        name: "model_quantized.onnx_data",
+        url: published!("onnx/model_quantized.onnx_data"),
+        size: 313_724_928,
+        hash: "3b3a3ea64a88b94b40db997584a7274c408183277eb222cfa8703d1714bf8f04",
+    },
 ];
 /// Pixels on the longer side of the pictures: more than the model looks at.
 const SIDE: u32 = 768;
 
 /// EmbeddingGemma 2, on the graphics card or on the processor.
+#[derive(Clone)]
 pub(crate) struct ModelEyes {
     program: PathBuf,
-    running: Arc<Mutex<Running>>,
+    /// The one that looks at photos.
+    looking: Arc<Mutex<Running>>,
+    /// The one that reads words: a search does not wait for the photos.
+    reading: Arc<Mutex<Running>>,
+}
+
+/// What the program is started for.
+#[derive(Clone, Copy)]
+enum For {
+    /// Looking at photos, with the graphics card.
+    Card,
+    /// Looking at photos, with the processor.
+    Processor,
+    /// Reading words.
+    Words,
 }
 
 /// The program of the model, while it runs.
@@ -61,33 +117,43 @@ impl Running {
 impl ModelEyes {
     pub fn new() -> ModelEyes {
         let app = env::current_exe().unwrap_or_default();
-        ModelEyes { program: app.with_file_name(PROGRAM), running: Arc::default() }
+        ModelEyes::with(app.with_file_name(PROGRAM))
+    }
+
+    fn with(program: PathBuf) -> ModelEyes {
+        ModelEyes { program, looking: Arc::default(), reading: Arc::default() }
     }
 
     /// Starts the program and waits for the model to be loaded.
-    fn start(&self, folder: &Path, slow: bool) -> Result<Link, UiError> {
+    fn start(&self, folder: &Path, what: For) -> Result<Link, UiError> {
         let mut command = Command::new(&self.program);
         command.arg(folder);
-        match slow {
-            false => command.arg("card"),
+        match what {
+            For::Card => command.arg("card"),
             // Half of the processor, so that the computer stays usable.
-            true => command
+            For::Processor => command
                 .arg("processor")
                 .arg(thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).to_string()),
+            For::Words => command.arg("words"),
+        };
+        let (slot, priority) = match what {
+            // The user waits for it.
+            For::Words => (&self.reading, NORMAL_PRIORITY_CLASS),
+            // What the user is doing comes first.
+            _ => (&self.looking, BELOW_NORMAL_PRIORITY_CLASS),
         };
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            // What the user is doing comes first.
-            .creation_flags(CREATE_NO_WINDOW.0 | BELOW_NORMAL_PRIORITY_CLASS.0);
+            .creation_flags(CREATE_NO_WINDOW.0 | priority.0);
         // Without this, Windows shows a window about a library that is missing and waits for it to
         // be closed. A program inherits it from the one that starts it.
         // SAFETY: only sets a mode of this process.
         unsafe { SetErrorMode(SEM_FAILCRITICALERRORS) };
 
         let mut link = {
-            let mut running = lock(&self.running);
+            let mut running = lock(slot);
             if running.over {
                 return Err(failed("PhotoCoop is closing"));
             }
@@ -99,11 +165,7 @@ impl ModelEyes {
             let (Some(input), Some(output)) = (input, output) else {
                 return Err(failed("no way to talk to the program of the model"));
             };
-            Link {
-                input: Box::new(BufWriter::new(input)),
-                output: Box::new(output),
-                running: self.running.clone(),
-            }
+            Link { input: Box::new(BufWriter::new(input)), output: Box::new(output), running: slot.clone() }
         };
         match link.answer()? {
             Answer::Ready => Ok(link),
@@ -123,8 +185,8 @@ impl Eyes for ModelEyes {
         "EmbeddingGemma 2, 8 bit, medium detail, 1"
     }
 
-    fn installed(&self, folder: &Path) -> bool {
-        FILES.iter().all(|file| folder.join(FOLDER).join(file).is_file())
+    fn files(&self) -> &'static [ModelFile] {
+        FILES
     }
 
     fn picture(&self, path: &Path) -> Option<Pixels> {
@@ -132,9 +194,13 @@ impl Eyes for ModelEyes {
     }
 
     fn open(&self, folder: &Path) -> Result<Box<dyn Eye>, UiError> {
-        let folder = folder.join(FOLDER);
-        let eyes = ModelEyes { program: self.program.clone(), running: self.running.clone() };
-        Ok(Box::new(ModelEye::open(move |slow| eyes.start(&folder, slow))?))
+        let (eyes, folder) = (self.clone(), folder.to_path_buf());
+        let start = move |slow| eyes.start(&folder, if slow { For::Processor } else { For::Card });
+        Ok(Box::new(ModelEye::open(start)?))
+    }
+
+    fn mind(&self, folder: &Path) -> Result<Box<dyn Mind>, UiError> {
+        Ok(Box::new(self.start(folder, For::Words)?))
     }
 
     fn on_battery(&self) -> bool {
@@ -142,9 +208,11 @@ impl Eyes for ModelEyes {
     }
 
     fn stop(&self) {
-        let mut running = lock(&self.running);
-        running.over = true;
-        running.end();
+        for slot in [&self.looking, &self.reading] {
+            let mut running = lock(slot);
+            running.over = true;
+            running.end();
+        }
     }
 }
 
@@ -154,8 +222,8 @@ fn failed(why: impl Into<String>) -> UiError {
 
 /// The two ends of a running program.
 struct Link {
-    input: Box<dyn Write>,
-    output: Box<dyn Read>,
+    input: Box<dyn Write + Send>,
+    output: Box<dyn Read + Send>,
     running: Arc<Mutex<Running>>,
 }
 
@@ -179,6 +247,17 @@ impl Link {
             };
             failed(format!("the program of the model stopped ({how})"))
         })
+    }
+}
+
+impl Mind for Link {
+    fn read(&mut self, words: &str) -> Result<Vec<f32>, UiError> {
+        let _ = wire::send_words(&mut self.input, words);
+        match self.answer()? {
+            Answer::Numbers(numbers) => Ok(numbers),
+            Answer::Failed(why) => Err(failed(why)),
+            _ => Err(failed("the program of the model gave an unexpected answer")),
+        }
     }
 }
 
@@ -280,16 +359,26 @@ mod tests {
     #[test]
     fn a_program_that_is_missing_or_that_says_nothing_is_an_error() {
         let folder = Path::new("C:\\");
-        let with = |program: &str| ModelEyes { program: program.into(), running: Arc::default() };
-        assert!(with("C:\\no such program.exe").start(folder, false).is_err());
+        let with = |program: &str| ModelEyes::with(program.into());
+        assert!(with("C:\\no such program.exe").start(folder, For::Card).is_err());
         // One that ends at once: its exit code is told.
         let ends = with("C:\\Windows\\System32\\where.exe");
-        let Err(err) = ends.start(folder, false) else { panic!("it is not the model") };
+        let Err(err) = ends.start(folder, For::Card) else { panic!("it is not the model") };
         assert!(err.detail.contains("exit code") || err.detail.contains("unexpected"), "{err}");
-        assert!(lock(&ends.running).child.is_none());
+        assert!(lock(&ends.looking).child.is_none());
 
         ends.stop();
-        let Err(err) = ends.start(folder, false) else { panic!("the app is closing") };
-        assert!(err.detail.contains("closing"));
+        for what in [For::Card, For::Words] {
+            let Err(err) = ends.start(folder, what) else { panic!("the app is closing") };
+            assert!(err.detail.contains("closing"));
+        }
+    }
+
+    #[test]
+    fn words_get_their_numbers_or_say_why_not() {
+        let mut mind = program(&[Answer::Numbers(vec![0.5]), Answer::Failed("no memory".into())]);
+        assert_eq!(mind.read("un cane").unwrap(), [0.5]);
+        assert_eq!(mind.read("un cane").unwrap_err().detail, "no memory");
+        assert!(mind.read("un cane").unwrap_err().detail.contains("stopped"));
     }
 }

@@ -257,6 +257,12 @@ impl Session {
         files.known.iter().zip(&files.entries).map(|(k, e)| (k.hash.clone(), e.path.clone())).collect()
     }
 
+    /// The files of the archive, newest first: the id of each, and its hash, in hex.
+    pub(crate) fn hashes(&self) -> Vec<(u32, String)> {
+        let files = lock(&self.files);
+        files.items.iter().zip(&files.known).map(|(i, k)| (i.id, k.hash.clone())).collect()
+    }
+
     /// Where the file at `path` in a folder or in the archive is on this computer.
     pub(crate) fn full_path(&self, path: &str) -> Option<PathBuf> {
         Some(self.handle.local()?.root().join(photocoop_core::paths::local_relative_path(path)))

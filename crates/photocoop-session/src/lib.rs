@@ -6,6 +6,8 @@
 mod cache;
 mod copy;
 mod error;
+mod fetch;
+mod find;
 mod folders;
 mod free;
 mod items;
@@ -37,6 +39,7 @@ use serde::Serialize;
 
 pub use copy::{CopySummary, DestRequest, FailedFile, PlanInfo};
 pub use error::UiError;
+pub use find::Found;
 pub use folders::{FolderInfo, Moved};
 pub use free::{Count, FreeInfo, FreeMonth, FreeReport, FreeRequest, KeptFile};
 pub use items::Item;
@@ -50,6 +53,8 @@ pub use thumbs::{Image, Respond};
 pub use tiles::{OSM_TILES, USER_AGENT};
 
 use copy::{BYTES_EVERY, Dest, Throttle};
+use fetch::Network;
+use find::Finder;
 use phone::PhoneSlot;
 use places::{Location, PlaceCache};
 use search::{Eyes, ModelEyes, Reader};
@@ -222,6 +227,7 @@ struct Inner {
     places: Arc<PlaceCache>,
     tiles: Tiles,
     search: Reader,
+    finder: Finder,
     /// The copy, or the deletion that frees space on the phone, running now: one at a time.
     copy: Mutex<Option<Cancel>>,
     write_lock: Arc<Mutex<()>>,
@@ -239,20 +245,23 @@ impl Engine {
     /// `data_dir` holds the settings and the index; `cache_dir` what can be made again, such
     /// as thumbnails.
     pub fn new(data_dir: PathBuf, cache_dir: PathBuf, emit: Emit) -> Engine {
-        Engine::with(data_dir, cache_dir, emit, Arc::new(Http::new()), Arc::new(ModelEyes::new()))
+        let (tiles, hub) = (Arc::new(Http::new()), Arc::new(fetch::Http::new()));
+        Engine::with(data_dir, cache_dir, emit, tiles, hub, Arc::new(ModelEyes::new()))
     }
 
     fn with(
         data_dir: PathBuf,
         cache_dir: PathBuf,
         emit: Emit,
-        network: Arc<dyn Download>,
+        tiles: Arc<dyn Download>,
+        hub: Arc<dyn Network>,
         eyes: Arc<dyn Eyes>,
     ) -> Engine {
         let settings = Settings::load(&data_dir);
         // Not one of the folders of `cache_dirs`: hours of reading are not to be emptied with them.
         let dir = cache_dir.join("search");
-        let search = Reader::start(dir, eyes, emit.clone(), settings.search, settings.search_paused);
+        let finder = Finder::new(dir.clone(), eyes.clone(), settings.search);
+        let search = Reader::start(dir, eyes, hub, emit.clone(), settings.search, settings.search_paused);
         Engine {
             inner: Arc::new(Inner {
                 data_dir,
@@ -265,8 +274,9 @@ impl Engine {
                 generation: AtomicU64::new(0),
                 thumbs: Thumbs::start(DiskCache::new(cache_dir.join("thumbs"))),
                 places: Arc::new(PlaceCache::new(cache_dir.join("places"))),
-                tiles: Tiles::start(cache_dir.join("tiles"), network),
+                tiles: Tiles::start(cache_dir.join("tiles"), tiles),
                 search,
+                finder,
                 copy: Mutex::default(),
                 write_lock: Arc::default(),
                 free_log: Mutex::default(),
@@ -351,8 +361,8 @@ impl Engine {
         Ok(self.settings())
     }
 
-    /// Turns the reading of the photos for the search by description on or off. Off, what was
-    /// seen is kept.
+    /// Turns the search by description on or off. On, its model is downloaded if it is not there,
+    /// so the user must have agreed to that, and the photos are read. Off, all of it is kept.
     pub fn set_search(&self, on: bool) -> Result<Settings, UiError> {
         self.change_search(|s| (s.search, s.search_paused) = (on, false))
     }
@@ -365,12 +375,19 @@ impl Engine {
     fn change_search(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, UiError> {
         self.update_settings(change)?;
         let settings = self.settings();
+        self.inner.finder.set(settings.search);
         self.inner.search.set(settings.search, settings.search_paused);
         Ok(settings)
     }
 
     pub fn search_status(&self) -> SearchStatus {
         self.inner.search.status()
+    }
+
+    /// Looks for the files of the gallery `generation` that show what `text` describes. The first
+    /// time it takes a second or two.
+    pub fn find(&self, generation: u64, text: &str) -> Result<Found, UiError> {
+        self.inner.finder.find(self.session_of(generation)?.as_ref(), text)
     }
 
     /// Turns the search off, and deletes its model and what was seen. The photos stay.
