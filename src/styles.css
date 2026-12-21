@@ -242,8 +242,13 @@ button.place-name:hover { background: var(--accent-line); }
 .find-box input::placeholder { color: var(--muted); }
 .find-box .spinner.small { width: 16px; height: 16px; border-width: 2px; }
 .find-box svg, .analysed svg { flex: none; }
-.analysed { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.analysed { display: flex; align-items: center; gap: 7px; flex: none; max-width: calc(100% - 232px); color: var(--muted); }
 .analysed span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* How far the analysis is, at a glance. */
+.analysed .gauge { flex: none; width: 36px; height: 11px; border: 1px solid var(--track); border-radius: 999px; background: var(--track); }
+.gauge span { display: block; height: 100%; min-width: 3px; border-radius: 0 999px 999px 0; background: var(--accent-ink); transition: width 0.3s; }
+.gauge.still span { background: var(--muted); }
+.gauge.full span { background: var(--ok); }
 .placebar { display: flex; align-items: center; gap: 14px; padding: 9px 18px; background: var(--accent-soft); border-bottom: 1px solid var(--accent-line); font-size: 13px; }
 .placebar .bar { flex: 1; max-width: 260px; height: 8px; }
 .tile { position: relative; flex: none; border-radius: 4px; cursor: pointer; overflow: hidden; background: var(--placeholder); }

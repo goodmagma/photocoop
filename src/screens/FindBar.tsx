@@ -1,4 +1,4 @@
-import { Check, Pause, Search, X } from "lucide-react";
+import { Pause, Search, X } from "lucide-react";
 import type { SearchStatus } from "../api";
 import type { Find } from "../find";
 import { t, tn } from "../i18n";
@@ -50,9 +50,13 @@ function Analysed({ status }: { status: SearchStatus }) {
   const about = stateText(status);
   const done = status.state === "done";
   const stopped = ["paused", "busy", "battery"].includes(status.state);
+  // Those without a picture are done with, too: when nothing is left it is full.
+  const part = done ? 1 : status.total > 0 ? (status.seen + status.without) / status.total : 0;
   return (
     <span className="analysed" title={about}>
-      {done && <Check size={16} className="ok" />}
+      <span className={`gauge ${done ? "full" : status.state === "reading" ? "" : "still"}`} aria-hidden="true">
+        {part > 0 && <span style={{ width: `${part * 100}%` }} />}
+      </span>
       {stopped && <Pause size={14} />}
       <span>{(status.state === "reading" || stopped) && left > 0 ? tn("find.left", left) : about}</span>
     </span>
