@@ -9,7 +9,8 @@
 //! - [`places`]: the name of the town a photo was taken in, with no network.
 //! - [`archive`]: the archive folder; [`index`]: the SQLite index of what it holds;
 //!   [`folders`]: its folders, by year and month or chosen by the user.
-//! - [`vectors`]: what the search by description keeps of each photo.
+//! - [`vectors`]: what the search by description keeps of each photo; [`wire`]: how the app talks
+//!   to the program of its model.
 //! - [`listing`]: listing the photos of a phone or a folder; [`import`]: copying them;
 //!   [`free`]: deleting from the phone what is safe in the archive.
 //! - [`paths`]: turning a source path into a safe local path.
@@ -38,5 +39,6 @@ pub mod vectors;
 pub mod verified_copy;
 pub mod video_start;
 pub mod walk;
+pub mod wire;
 
 pub use source::{Clock, Deleted, Deleter, ErrorKind, ListProgress, Source, SourceEntry, SourceError};
