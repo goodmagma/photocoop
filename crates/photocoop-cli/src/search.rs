@@ -21,6 +21,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use photocoop_core::listing;
 use photocoop_core::local::LocalSource;
 use photocoop_core::scan::MediaKind;
+use photocoop_core::vectors::standing_out;
 use photocoop_search::{Detail, Device, Model, Picture, Vector, likeness};
 
 use crate::{fmt, shell_image};
@@ -29,9 +30,6 @@ use crate::{fmt, shell_image};
 const SIDE: i32 = 768;
 /// Numbers in a vector.
 const NUMBERS: usize = 768;
-/// How far above the others a photo must be to stand out, in standard deviations. In our
-/// trials it kept 100 of the 106 right photos, and fewer than 2 wrong ones a search.
-const STANDS_OUT: f32 = 2.5;
 
 #[derive(Args)]
 pub struct SearchArgs {
@@ -337,15 +335,6 @@ fn find(
     }
 }
 
-/// How many of the scores, highest first, are far above the others. None when nothing matches,
-/// but also when a large part of the photos does.
-fn standing_out(scores: &[f32]) -> usize {
-    let count = scores.len().max(1) as f32;
-    let mean = scores.iter().sum::<f32>() / count;
-    let deviation = (scores.iter().map(|s| (s - mean).powi(2)).sum::<f32>() / count).sqrt();
-    scores.iter().take_while(|s| **s - mean > STANDS_OUT * deviation).count()
-}
-
 /// Writes the page with the photos found among `seen` and tells where it is: first those that
 /// stand out, then the nearest of the others.
 fn page(
@@ -471,16 +460,6 @@ mod tests {
         assert_eq!(all[1].vector[767], 76.7);
         assert_eq!(fs::metadata(&store).unwrap().len(), whole);
         fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn only_scores_far_above_the_others_stand_out() {
-        let mut scores = vec![0.7, 0.69];
-        scores.extend((0..80).map(|i| 0.6 - i as f32 * 0.0005));
-        assert_eq!(standing_out(&scores), 2);
-        assert_eq!(standing_out(&scores[2..]), 0);
-        assert_eq!(standing_out(&[0.5; 9]), 0);
-        assert_eq!(standing_out(&[]), 0);
     }
 
     #[test]
