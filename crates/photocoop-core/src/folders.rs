@@ -12,7 +12,7 @@
 
 use std::fs::{self, File};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::archive::{self, Archive};
 use crate::index::{Index, IndexError, Photo};
@@ -266,6 +266,28 @@ pub fn move_to(
     Ok(report)
 }
 
+/// Takes a file out of the archive, on the word of the user: `recycle` puts it where they can take
+/// it back. If that fails nothing changes. The other files with the same content stay. Returns the
+/// path it had.
+pub fn discard<E: From<IndexError> + From<io::Error>>(
+    archive: &Archive,
+    index: &Index,
+    photo_id: i64,
+    recycle: impl FnOnce(&Path) -> Result<(), E>,
+) -> Result<PathBuf, E> {
+    let archive_id = index.archive_id(archive)?;
+    let photo = index.photo(archive_id, photo_id)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let path = archive.path_of(&photo.rel_path);
+    // Already removed by hand: there is only the index to put right.
+    if path.is_file() {
+        recycle(&path)?;
+    }
+    let last = copies(archive, index, archive_id, &photo.hash)?.iter().all(|p| p.id == photo_id);
+    index.discard(archive_id, &photo, last)?;
+    remove_empty_automatic(archive, parent(&photo.rel_path));
+    Ok(path)
+}
+
 fn io_error(err: CopyError) -> io::Error {
     match err {
         CopyError::Read(err) | CopyError::Write(err) => err,
@@ -301,6 +323,7 @@ mod tests {
     use crate::dating::{DateSource, Taken};
     use crate::index::NewPhoto;
     use crate::scan::{MediaKind, Origin};
+    use crate::source::SourceEntry;
 
     struct Setup {
         _dir: tempfile::TempDir,
@@ -445,6 +468,46 @@ mod tests {
         move_to(&s.archive, &s.index, &[b], Some("Natale"), true).unwrap();
         assert_eq!(s.paths(), ["Natale/a (1).jpg", "Natale/a.jpg", "Natale/b.jpg"]);
         assert!(!s.exists("2026/12/b.jpg"));
+    }
+
+    #[test]
+    fn discarding_one_file_at_a_time() {
+        let s = setup();
+        let a = s.add("2026/12/a.jpg", b"a");
+        let copy = s.add("Natale/a.jpg", b"a");
+        let hash = blake3::hash(b"a");
+        let id = s.index.archive_id(&s.archive).unwrap();
+        let discard = |photo, recycle: &dyn Fn(&Path) -> io::Result<()>| {
+            discard::<FolderError>(&s.archive, &s.index, photo, |path| Ok(recycle(path)?))
+        };
+        // Without a bin nothing changes.
+        assert!(discard(a, &|_| Err(io::Error::other("no bin"))).is_err());
+        assert_eq!(s.paths(), ["2026/12/a.jpg", "Natale/a.jpg"]);
+        assert!(s.exists("2026/12/a.jpg"));
+
+        discard(a, &|path| fs::remove_file(path)).unwrap();
+        assert_eq!(s.paths(), ["Natale/a.jpg"]);
+        assert!(s.exists("Natale/a.jpg") && !s.archive.path_of("2026").exists());
+        let phone = SourceEntry { path: "a.jpg".into(), size: 1, modified: None, locator: None };
+        s.index.record_source_file(id, "phone", &phone, &hash).unwrap();
+        let discarded = || s.index.discarded(id, "phone", std::slice::from_ref(&phone)).unwrap()[0];
+        assert!(!discarded());
+        // Taken back, with its month, which had been removed.
+        fs::create_dir_all(s.archive.path_of("2026/12")).unwrap();
+        fs::write(s.archive.path_of("2026/12/a.jpg"), b"a").unwrap();
+        let gone = || ["2026/12/a.jpg".to_string(), "2026/12/b.jpg".to_string()];
+        assert_eq!(s.index.take_back(&s.archive, &gone()).unwrap(), 1);
+        assert_eq!(s.index.take_back(&s.archive, &gone()).unwrap(), 0);
+        assert_eq!(s.paths(), ["2026/12/a.jpg", "Natale/a.jpg"]);
+        let back = s.index.find_by_path(id, "2026/12/a.jpg").unwrap().unwrap().id;
+        assert!(back > copy);
+        discard(back, &|path| fs::remove_file(path)).unwrap();
+
+        // The last one, already removed by hand.
+        fs::remove_file(s.archive.path_of("Natale/a.jpg")).unwrap();
+        discard(copy, &|_| panic!("nothing to recycle")).unwrap();
+        assert!(s.paths().is_empty() && discarded());
+        assert!(matches!(discard(copy, &|_| Ok(())), Err(FolderError::Io(_))));
     }
 
     #[test]

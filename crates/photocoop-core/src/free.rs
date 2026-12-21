@@ -89,6 +89,8 @@ pub struct FreePlan {
     pub whatsapp: Tally,
     /// Not copied into the archive yet, changed since they were, or whose copy is gone.
     pub not_archived: Tally,
+    /// The user took them out of the archive: only the phone has them.
+    pub discarded: Tally,
 }
 
 /// Works out which `candidates` of the source `source_id` can be deleted.
@@ -102,14 +104,16 @@ pub fn plan(
     let archive_id = index.archive_id(archive)?;
     let entries: Vec<SourceEntry> = candidates.iter().map(|c| c.entry.clone()).collect();
     let found = index.archived_copies(archive_id, source_id, &entries)?;
+    let discarded = index.discarded(archive_id, source_id, &entries)?;
     let since = rules.now - i64::from(rules.keep_days) * DAY;
     let mut plan = FreePlan::default();
-    for (candidate, found) in candidates.into_iter().zip(found) {
+    for ((candidate, found), discarded) in candidates.into_iter().zip(found).zip(discarded) {
         let copies = found.map(|(hash, paths)| {
             (hash, paths.into_iter().filter(|p| archive.path_of(p).is_file()).collect::<Vec<_>>())
         });
         let Some((hash, copies)) = copies.filter(|(_, paths)| !paths.is_empty()) else {
-            plan.not_archived.add(&candidate.entry);
+            let kept = if discarded { &mut plan.discarded } else { &mut plan.not_archived };
+            kept.add(&candidate.entry);
             continue;
         };
         if rules.keep_days > 0 && candidate.date.is_some_and(|d| d >= since) {

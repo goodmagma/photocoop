@@ -115,6 +115,7 @@ pub fn run(args: FreeArgs) -> Result<()> {
         line("from WhatsApp", plan.whatsapp);
     }
     line("not in this archive, or changed since the copy", plan.not_archived);
+    line("taken out of the archive by the user", plan.discarded);
     println!("\nNothing was deleted: freeing space is done from the app.");
     Ok(())
 }

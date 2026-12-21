@@ -66,16 +66,30 @@ impl LocalSource {
                 out.push(Node::Dir { name, handle: entry.path() });
             } else if file_type.is_file() {
                 let meta = entry.metadata()?;
-                let modified = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs() as i64);
-                out.push(Node::File { name, size: meta.len(), modified, handle: entry.path() });
+                out.push(Node::File {
+                    name,
+                    size: meta.len(),
+                    modified: modified(&meta),
+                    handle: entry.path(),
+                });
             }
         }
         Ok(out)
     }
+
+    /// The file at `path`, without walking through the folder.
+    pub fn entry(&self, path: &str) -> Result<SourceEntry, SourceError> {
+        let meta = fs::metadata(self.local_path(path)?)?;
+        if !meta.is_file() {
+            return Err(io::Error::from(io::ErrorKind::NotFound).into());
+        }
+        Ok(SourceEntry { path: path.into(), size: meta.len(), modified: modified(&meta), locator: None })
+    }
+}
+
+fn modified(meta: &fs::Metadata) -> Option<i64> {
+    let since = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(since.as_secs() as i64)
 }
 
 impl Source for LocalSource {

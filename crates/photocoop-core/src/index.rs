@@ -112,6 +112,28 @@ DROP TABLE album;
 "#,
 ];
 
+/// Added without a schema version: an older PhotoCoop, which does not know about it, still opens the
+/// index.
+const ADDED: &str = r#"
+CREATE TABLE IF NOT EXISTS discarded (
+    archive_id INTEGER NOT NULL REFERENCES archive (id) ON DELETE CASCADE,
+    hash BLOB NOT NULL,
+    discarded_at INTEGER NOT NULL,
+    PRIMARY KEY (archive_id, hash)
+) WITHOUT ROWID;
+
+-- The highest id a removed photo had, in one row: ids are not used again, because the gallery
+-- keeps thumbnails by id while it is open.
+CREATE TABLE IF NOT EXISTS removed_photo (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    last_id INTEGER NOT NULL
+);
+"#;
+
+/// The id of the next photo recorded.
+const NEXT_ID: &str = "1 + MAX(COALESCE((SELECT MAX(id) FROM photo), 0),
+                               COALESCE((SELECT last_id FROM removed_photo), 0))";
+
 #[derive(Debug, thiserror::Error)]
 pub enum IndexError {
     #[error("index database: {0}")]
@@ -236,6 +258,7 @@ impl Index {
             tx.pragma_update(None, "user_version", i as i64 + 1)?;
             tx.commit()?;
         }
+        conn.execute_batch(ADDED)?;
         Ok(Index { conn })
     }
 
@@ -358,15 +381,19 @@ impl Index {
     }
 
     fn upsert_photo(&self, archive_id: i64, p: &NewPhoto<'_>) -> Result<i64, IndexError> {
+        // Copied again, or taken back from the bin: the user wants it.
+        self.conn
+            .prepare_cached("DELETE FROM discarded WHERE archive_id = ?1 AND hash = ?2")?
+            .execute(params![archive_id, p.hash.as_bytes()])?;
         let meta = p.meta.cloned().unwrap_or_default();
         let taken = p.taken.as_ref();
         Ok(self
             .conn
-            .prepare_cached(
-                "INSERT INTO photo (archive_id, rel_path, hash, size, kind, origin,
+            .prepare_cached(&format!(
+                "INSERT INTO photo (id, archive_id, rel_path, hash, size, kind, origin,
                  taken_local, taken_offset, taken_has_time, taken_source,
                  width, height, orientation, duration_ms, latitude, longitude, make, model, added_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+             VALUES ({NEXT_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
              ON CONFLICT (archive_id, rel_path) DO UPDATE SET
                  hash = excluded.hash, size = excluded.size, kind = excluded.kind,
                  taken_local = excluded.taken_local, taken_offset = excluded.taken_offset,
@@ -375,7 +402,7 @@ impl Index {
                  duration_ms = excluded.duration_ms, latitude = excluded.latitude,
                  longitude = excluded.longitude, make = excluded.make, model = excluded.model
              RETURNING id",
-            )?
+            ))?
             .query_row(
                 params![
                     archive_id,
@@ -456,6 +483,30 @@ impl Index {
                 )
                 .optional()?;
             out.push(found);
+        }
+        Ok(out)
+    }
+
+    /// For each entry of a source, whether the user took the same file out of the archive (see
+    /// [`Index::discard`]). As for [`Index::archived`], nothing is read.
+    pub fn discarded(
+        &self,
+        archive_id: i64,
+        source_id: &str,
+        entries: &[SourceEntry],
+    ) -> Result<Vec<bool>, IndexError> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM source_file s
+             JOIN discarded d ON d.archive_id = s.archive_id AND d.hash = s.hash
+             WHERE s.archive_id = ?1 AND s.source_id = ?2 AND s.path = ?3
+               AND s.size = ?4 AND s.modified IS ?5)",
+        )?;
+        let mut out = Vec::with_capacity(entries.len());
+        for entry in entries {
+            out.push(stmt.query_row(
+                params![archive_id, source_id, entry.path, entry.size as i64, entry.modified],
+                |r| r.get(0),
+            )?);
         }
         Ok(out)
     }
@@ -545,25 +596,52 @@ impl Index {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// The contents deleted from sources to free space: the archive may have the only copy left.
+    pub fn freed_hashes(&self, archive_id: i64) -> Result<HashSet<blake3::Hash>, IndexError> {
+        let mut stmt = self.conn.prepare_cached("SELECT hash FROM freed_file WHERE archive_id = ?1")?;
+        let rows = stmt.query_map(params![archive_id], |r| hash_column(r, 0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Forgets a file the user took out of the archive. When it was the `last` with its content,
+    /// that content is remembered: a source that still has it does not offer it as new.
+    pub fn discard(&self, archive_id: i64, photo: &Photo, last: bool) -> Result<(), IndexError> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.remove_photo(photo.id)?;
+        if last {
+            self.conn.execute(
+                "INSERT OR REPLACE INTO discarded (archive_id, hash, discarded_at) VALUES (?1, ?2, ?3)",
+                params![archive_id, photo.hash.as_bytes(), now()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Forgets a file of the archive.
     pub fn remove_photo(&self, photo_id: i64) -> Result<(), IndexError> {
         self.conn.execute("DELETE FROM photo WHERE id = ?1", params![photo_id])?;
+        self.conn.execute(
+            "INSERT INTO removed_photo (one, last_id) VALUES (1, ?1)
+             ON CONFLICT (one) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)",
+            params![photo_id],
+        )?;
         Ok(())
     }
 
     /// Records a copy of file `photo_id` at `rel_path`, with the same content and details; its
     /// id.
     pub fn copy_photo(&self, photo_id: i64, rel_path: &str) -> Result<i64, IndexError> {
-        self.conn.execute(
-            "INSERT INTO photo (archive_id, rel_path, hash, size, kind, origin, taken_local, taken_offset,
+        let copy = format!(
+            "INSERT INTO photo (id, archive_id, rel_path, hash, size, kind, origin, taken_local, taken_offset,
                  taken_has_time, taken_source, width, height, orientation, duration_ms, latitude, longitude,
                  make, model, added_at)
-             SELECT archive_id, ?2, hash, size, kind, origin, taken_local, taken_offset, taken_has_time,
+             SELECT {NEXT_ID}, archive_id, ?2, hash, size, kind, origin, taken_local, taken_offset, taken_has_time,
                  taken_source, width, height, orientation, duration_ms, latitude, longitude, make, model, ?3
              FROM photo WHERE id = ?1
-             ON CONFLICT (archive_id, rel_path) DO NOTHING",
-            params![photo_id, rel_path, now()],
-        )?;
+             ON CONFLICT (archive_id, rel_path) DO NOTHING"
+        );
+        self.conn.execute(&copy, params![photo_id, rel_path, now()])?;
         let id = self.conn.query_row(
             "SELECT p.id FROM photo p JOIN photo o ON o.archive_id = p.archive_id
              WHERE o.id = ?1 AND p.rel_path = ?2",
@@ -602,6 +680,20 @@ impl Index {
         }
         self.forget_gone(archive_id, &seen, &mut report)?;
         Ok(report)
+    }
+
+    /// Records again the files at `rel_paths` that are back in the archive folder, as
+    /// [`Index::rescan`] would, without going through all of it. How many there were.
+    pub fn take_back(&self, archive: &Archive, rel_paths: &[String]) -> Result<usize, IndexError> {
+        let archive_id = self.archive_id(archive)?;
+        let source = LocalSource::open(archive.root())?;
+        let mut report = RescanReport::default();
+        for path in rel_paths {
+            if let Ok(entry) = source.entry(path) {
+                self.rescan_file(archive, archive_id, &entry, &mut report)?;
+            }
+        }
+        Ok(report.added)
     }
 
     /// Records a file of the archive found on disk, unless the index has it with the same size.
@@ -809,6 +901,53 @@ mod tests {
         let photo = index.find_by_hash(id, &blake3::hash(b"one")).unwrap().unwrap();
         index.remove_photo(photo.id).unwrap();
         assert_eq!(index.archived(id, "mtp:x", &[on_phone]).unwrap(), [None]);
+    }
+
+    #[test]
+    fn the_id_of_a_removed_photo_is_not_used_again() {
+        let (_dir, _archive, index, id) = setup();
+        let add = |path, content| index.add_photo(id, &new_photo(path, content), None).unwrap();
+        let (a, b) = (add("a.jpg", b"a"), add("b.jpg", b"b"));
+        index.remove_photo(b).unwrap();
+        let c = add("c.jpg", b"c");
+        assert!(c > b);
+        index.remove_photo(c).unwrap();
+        let copy = index.copy_photo(a, "Mare/a.jpg").unwrap();
+        assert!(copy > c);
+        // The one removed last is not always the highest.
+        index.remove_photo(a).unwrap();
+        assert!(add("d.jpg", b"d") > copy);
+        // A file already recorded keeps its own.
+        assert_eq!(index.copy_photo(copy, "Mare/a.jpg").unwrap(), copy);
+        assert_eq!(add("Mare/a.jpg", b"changed"), copy);
+    }
+
+    #[test]
+    fn what_the_user_discards_is_remembered_until_it_comes_back() {
+        let (_dir, _archive, index, id) = setup();
+        let on_phone = entry("DCIM/a.jpg", 1, Some(5));
+        let add = |path| {
+            index.add_photo(id, &new_photo(path, b"a"), Some(("mtp:x", &on_phone))).unwrap();
+            index.find_by_path(id, path).unwrap().unwrap()
+        };
+        let marks = || {
+            let entries = std::slice::from_ref(&on_phone);
+            let archived = index.archived(id, "mtp:x", entries).unwrap().remove(0);
+            (archived, index.discarded(id, "mtp:x", entries).unwrap().remove(0))
+        };
+        let (first, second) = (add("2026/12/a.jpg"), add("Natale/a.jpg"));
+        index.discard(id, &first, false).unwrap();
+        assert_eq!(marks(), (Some("Natale/a.jpg".into()), false));
+        index.discard(id, &second, true).unwrap();
+        assert_eq!(marks(), (None, true));
+        // Not for another phone, or for a file that changed.
+        assert_eq!(index.discarded(id, "mtp:y", std::slice::from_ref(&on_phone)).unwrap(), [false]);
+        assert_eq!(index.discarded(id, "mtp:x", &[entry("DCIM/a.jpg", 2, Some(5))]).unwrap(), [false]);
+        // Back in the archive, and then gone without the user saying so: it is new again.
+        let back = add("2026/12/a.jpg");
+        assert_eq!(marks(), (Some("2026/12/a.jpg".into()), false));
+        index.remove_photo(back.id).unwrap();
+        assert_eq!(marks(), (None, false));
     }
 
     #[test]
