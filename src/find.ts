@@ -5,11 +5,12 @@ import { api, errorText, type Found, type SearchStatus } from "./api";
 export interface Find {
   /** What is written in the box. */
   text: string;
-  setText: (text: string) => void;
+  /** Writes in the box: the search starts by itself after a pause. */
+  write: (text: string) => void;
   /** What the last search found, shown in place of all the photos. */
   result: (Found & { text: string }) | null;
   busy: boolean;
-  /** Looks for what is written. */
+  /** Looks for what is written, without waiting for a pause. */
   run: () => void;
   /** Back to all the photos. */
   close: () => void;
@@ -21,6 +22,11 @@ export interface Find {
   /** Where the results were scrolled to. */
   scrolled: { current: number };
 }
+
+/** The search starts this long after the last key, in milliseconds. */
+const PAUSE = 500;
+/** Fewer letters say too little: they are looked for with Enter only. */
+const SHORTEST = 3;
 
 /** Without these there is nothing to look in. */
 const NOT_READY: SearchStatus["state"][] = ["unsupported", "off", "downloading", "noModel"];
@@ -38,10 +44,15 @@ export function useFind(
   const scrolled = useRef(0);
   /** Counts the searches: the answer to an old one is not shown. */
   const last = useRef(0);
+  /** What the last search looks for, so that the same words are not looked for again. */
+  const asked = useRef("");
+  const timer = useRef<number>(undefined);
   const ready = session !== null && status !== null && !NOT_READY.includes(status.state);
 
   const close = useCallback(() => {
     last.current++;
+    asked.current = "";
+    clearTimeout(timer.current);
     setText("");
     setResult(null);
     setBusy(false);
@@ -50,10 +61,10 @@ export function useFind(
   useEffect(() => close, [session, ready, close]);
 
   if (!ready) return null;
-  const run = () => {
-    const words = text.trim();
-    if (!words) return close();
+  const look = (words: string) => {
+    clearTimeout(timer.current);
     const search = ++last.current;
+    asked.current = words;
     setBusy(true);
     api
       .find(session, words)
@@ -64,16 +75,28 @@ export function useFind(
           setNearest(false);
           setResult({ ...found, text: words });
         },
-        (e) => search === last.current && notify(errorText(e)),
+        (e) => {
+          if (search !== last.current) return;
+          asked.current = "";
+          notify(errorText(e));
+        },
       )
       .finally(() => search === last.current && setBusy(false));
   };
+  const write = (text: string) => {
+    const words = text.trim();
+    if (!words) return close();
+    setText(text);
+    clearTimeout(timer.current);
+    if (words.length < SHORTEST || words === asked.current) return;
+    timer.current = window.setTimeout(() => look(words), PAUSE);
+  };
   return {
     text,
-    setText,
+    write,
     result,
     busy,
-    run,
+    run: () => (text.trim() ? look(text.trim()) : close()),
     close,
     nearest,
     showNearest: () => setNearest(true),

@@ -449,7 +449,6 @@ export const es: Record<Key, string> = {
   "find.title": "«{text}»",
   "find.nearest": "Las más parecidas a «{text}»",
   "find.placeholder": "Busca en las fotos, por ejemplo «niños en la playa»",
-  "find.go": "Buscar",
   "find.clear": "Volver a todas las fotos",
   "find.none": "Ninguna foto destaca para «{text}»",
   "find.noneLead": "Quizá no haya ninguna, o haya muchas parecidas: mira las que más se acercan, o prueba con otras palabras.",

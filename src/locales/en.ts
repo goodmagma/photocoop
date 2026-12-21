@@ -449,7 +449,6 @@ export const en: Record<Key, string> = {
   "find.title": "“{text}”",
   "find.nearest": "Most similar to “{text}”",
   "find.placeholder": "Search the photos, for example “children on the beach”",
-  "find.go": "Search",
   "find.clear": "Back to all the photos",
   "find.none": "No photo stands out for “{text}”",
   "find.noneLead": "Maybe there is none, or there are many alike: look at the ones that come closest, or try other words.",

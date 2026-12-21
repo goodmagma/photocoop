@@ -2,7 +2,7 @@ import { Search, X } from "lucide-react";
 import type { Find } from "../find";
 import { t, tn } from "../i18n";
 
-/** The box to look for photos by a description. */
+/** The box to look for photos by a description: the search starts while one writes, or with Enter. */
 export function FindBar({ find }: { find: Find }) {
   return (
     <form
@@ -20,7 +20,7 @@ export function FindBar({ find }: { find: Find }) {
           maxLength={300}
           placeholder={t("find.placeholder")}
           aria-label={t("search.title")}
-          onChange={(e) => find.setText(e.target.value)}
+          onChange={(e) => find.write(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") find.close();
           }}
@@ -37,9 +37,6 @@ export function FindBar({ find }: { find: Find }) {
           </button>
         )}
       </div>
-      <button type="submit" className="secondary small" disabled={!find.text.trim()}>
-        {t("find.go")}
-      </button>
       {find.result && find.left > 0 && (
         <span className="muted">{tn("find.left", find.left)}</span>
       )}

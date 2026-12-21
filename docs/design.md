@@ -311,7 +311,8 @@ a folder before the copy: "Luoghi" and "Mappa".
   (`<name>.part`), and starts again by itself with the app while the search is on. It needs 200 MB
   to be left free on the disk. The tests use a fake network (`Network`).
 - The search box is in "Foto" (`src/find.ts`, `src/screens/FindBar.tsx`). The results take the
-  place of the view, the closest first, under the same filters. Only the photos that stand out
+  place of the view, the closest first, under the same filters. A search starts by itself half a
+  second after the last key, from three letters on, or at once with Enter. Only the photos that stand out
   are shown: those closer to the words than the average of the archive by more than 2.5 standard
   deviations (`photocoop_core::vectors::standing_out`). There may be none, and what is in a large
   part of the archive does not stand out either: then "Mostra le più simili" shows the 200 closest.

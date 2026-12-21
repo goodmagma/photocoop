@@ -463,7 +463,6 @@ export const it = {
   "find.title": "«{text}»",
   "find.nearest": "Le più simili a «{text}»",
   "find.placeholder": "Cerca nelle foto, per esempio «bambini in spiaggia»",
-  "find.go": "Cerca",
   "find.clear": "Torna a tutte le foto",
   "find.none": "Nessuna foto spicca per «{text}»",
   "find.noneLead": "Forse non c'è, oppure ce ne sono molte simili tra loro: guarda quelle che somigliano di più, o prova con altre parole.",
