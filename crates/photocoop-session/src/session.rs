@@ -241,6 +241,27 @@ impl Session {
         self.closed.load(Ordering::Relaxed)
     }
 
+    /// Whether the archive is being checked against its folder.
+    pub(crate) fn is_checking(&self) -> bool {
+        self.checking.load(Ordering::Relaxed)
+    }
+
+    /// Whether the folder of the archive can be reached: its disk may be disconnected.
+    pub(crate) fn is_there(&self) -> bool {
+        self.archive().is_some_and(|a| a.root().is_dir())
+    }
+
+    /// The files of the archive, newest first: the hash of each, in hex, and its path in it.
+    pub(crate) fn contents(&self) -> Vec<(String, String)> {
+        let files = lock(&self.files);
+        files.known.iter().zip(&files.entries).map(|(k, e)| (k.hash.clone(), e.path.clone())).collect()
+    }
+
+    /// Where the file at `path` in a folder or in the archive is on this computer.
+    pub(crate) fn full_path(&self, path: &str) -> Option<PathBuf> {
+        Some(self.handle.local()?.root().join(photocoop_core::paths::local_relative_path(path)))
+    }
+
     /// Stops what this session does in the background; its events are no longer sent.
     pub fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
@@ -356,8 +377,8 @@ impl Session {
 
     /// Where file `id` is on this computer, for a folder or the archive.
     pub fn local_path(&self, id: u32) -> Option<PathBuf> {
-        let local = self.handle.local()?;
-        Some(local.root().join(photocoop_core::paths::local_relative_path(&self.entry(id)?.0.path)))
+        self.handle.local()?;
+        self.full_path(&self.entry(id)?.0.path)
     }
 
     /// The files of the archive that have a place.

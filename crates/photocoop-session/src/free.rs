@@ -175,6 +175,7 @@ impl Engine {
         let cancel = Cancel::new();
         *running = Some(cancel.clone());
         drop(running);
+        self.inner.search.busy(true);
         self.inner.thumbs.clear();
         let inner = self.inner.clone();
         let words = Words::of(language);
@@ -186,6 +187,7 @@ impl Engine {
                     Err(error) => Event::FreeFailed { error },
                 };
                 *lock(&inner.copy) = None;
+                inner.search.busy(false);
                 (inner.emit)(event);
             })
             .map_err(|e| UiError::new("other", e.to_string()))?;

@@ -25,6 +25,10 @@ pub struct Settings {
     pub map_tiles: Option<String>,
     /// Whether to look for a new version on GitHub at start and every few hours.
     pub updates: bool,
+    /// Whether the photos of the archive are read for the search by description.
+    pub search: bool,
+    /// The user stopped that reading for now.
+    pub search_paused: bool,
     /// The look of the window: one of [`THEMES`].
     pub theme: String,
     /// The folders of the user that files were last copied or moved into, the last first.
@@ -44,6 +48,8 @@ impl Default for Settings {
             map: None,
             map_tiles: None,
             updates: true,
+            search: false,
+            search_paused: false,
             theme: "auto".into(),
             recent_folders: Vec::new(),
         }
@@ -86,6 +92,8 @@ mod tests {
         assert_eq!(Settings::load(dir.path()), Settings { whatsapp: false, ..Settings::default() });
         // Settings saved before updates were checked: the check is on.
         assert!(Settings::load(dir.path()).updates);
+        // Settings saved before there was a search: nothing is read until the user asks.
+        assert!(!Settings::load(dir.path()).search);
         // Settings saved before there was a theme: the system's.
         assert_eq!(Settings::load(dir.path()).theme, "auto");
     }

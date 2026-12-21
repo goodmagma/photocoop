@@ -1,12 +1,14 @@
 use std::fs;
-use std::sync::Condvar;
-use std::sync::mpsc;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Condvar, mpsc};
 use std::time::{Duration, Instant};
 
 use photocoop_core::mock::{Fault, MockSource};
 use photocoop_core::{ErrorKind, Source};
 
 use super::*;
+use crate::search::Eye;
+use crate::shell::Pixels;
 use crate::tiles::tests::{FakeNet, PNG};
 
 const CAMERA: &str = "DCIM/Camera";
@@ -40,14 +42,81 @@ struct Setup {
     engine: Engine,
     events: Arc<Events>,
     net: Arc<FakeNet>,
+    eyes: Arc<FakeEyes>,
+}
+
+/// A model that sees what is written in a file. It is installed when its folder exists.
+#[derive(Default)]
+struct FakeEyes {
+    looked: Mutex<Vec<String>>,
+    loaded: AtomicU64,
+    /// The next photos wait.
+    held: AtomicBool,
+    battery: AtomicBool,
+    broken: AtomicBool,
+}
+
+struct FakeEye(Arc<FakeEyes>);
+
+impl Eyes for Arc<FakeEyes> {
+    fn supported(&self) -> bool {
+        true
+    }
+
+    fn made_by(&self) -> &'static str {
+        "fake"
+    }
+
+    fn installed(&self, folder: &Path) -> bool {
+        folder.join("model").is_dir()
+    }
+
+    fn picture(&self, path: &Path) -> Option<Pixels> {
+        let rgb = fs::read(path).ok().filter(|b| !b.starts_with(b"damaged"))?;
+        Some(Pixels { width: 1, height: 1, rgb })
+    }
+
+    fn open(&self, _folder: &Path) -> Result<Box<dyn Eye>, UiError> {
+        self.loaded.fetch_add(1, Ordering::Relaxed);
+        Ok(Box::new(FakeEye(self.clone())))
+    }
+
+    fn on_battery(&self) -> bool {
+        self.battery.load(Ordering::Relaxed)
+    }
+}
+
+impl Eye for FakeEye {
+    fn look(&mut self, picture: Pixels) -> Result<Option<Vec<f32>>, UiError> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.0.held.load(Ordering::Relaxed) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(1));
+        }
+        if self.0.broken.load(Ordering::Relaxed) {
+            return Err(UiError::new("other", "broken"));
+        }
+        let seen = String::from_utf8_lossy(&picture.rgb).into_owned();
+        let numbers = vec![seen.len() as f32];
+        lock(&self.0.looked).push(seen);
+        Ok(Some(numbers))
+    }
+
+    fn slow(&self) -> bool {
+        false
+    }
 }
 
 fn setup() -> Setup {
-    let dir = tempfile::tempdir().unwrap();
+    setup_in(tempfile::tempdir().unwrap())
+}
+
+/// An app with its settings and what it keeps in `dir`.
+fn setup_in(dir: tempfile::TempDir) -> Setup {
     let events = Arc::new(Events::default());
     let sink = events.clone();
     let net = Arc::new(FakeNet::default());
-    let engine = Engine::with_network(
+    let eyes = Arc::new(FakeEyes::default());
+    let engine = Engine::with(
         dir.path().join("data"),
         dir.path().join("cache"),
         Arc::new(move |event| {
@@ -55,8 +124,9 @@ fn setup() -> Setup {
             sink.added.notify_all();
         }),
         net.clone(),
+        Arc::new(eyes.clone()),
     );
-    Setup { dir, engine, events, net }
+    Setup { dir, engine, events, net, eyes }
 }
 
 fn phone() -> Arc<MockSource> {
@@ -330,7 +400,31 @@ fn thumbnails_from_the_system() {
     assert_eq!(fs::read(&kept[0]).unwrap(), *image.bytes);
 }
 
+/// The pixels the search looks at: upright, red first, no larger than asked.
 #[cfg(windows)]
+#[test]
+fn pixels_from_the_system() {
+    let dir = tempfile::tempdir().unwrap();
+    // A bitmap of 40 x 20: its upper half red, its lower half blue. Its lines go from the bottom
+    // up, blue first.
+    let mut bmp = b"BM".to_vec();
+    for field in [54 + 40 * 20 * 3, 0, 54, 40, 40, 20, 1 | 24 << 16, 0, 0, 0, 0, 0, 0u32] {
+        bmp.extend(field.to_le_bytes());
+    }
+    bmp.extend([255, 0, 0].repeat(40 * 10));
+    bmp.extend([0, 0, 255].repeat(40 * 10));
+    let path = dir.path().join("flag.bmp");
+    fs::write(&path, bmp).unwrap();
+    let pixels = crate::shell::pixels(&path, 768).unwrap();
+    assert_eq!((pixels.width, pixels.height, pixels.rgb.len()), (40, 20, 40 * 20 * 3));
+    assert_eq!((&pixels.rgb[..3], &pixels.rgb[40 * 20 * 3 - 3..]), (&[255, 0, 0][..], &[0, 0, 255][..]));
+
+    let small = crate::shell::pixels(&path, 20).unwrap();
+    assert_eq!((small.width, small.height), (20, 10));
+    fs::write(&path, b"not a bitmap").unwrap();
+    assert!(crate::shell::pixels(&path, 20).is_none());
+}
+
 fn walk_files(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for entry in fs::read_dir(dir).unwrap().flatten() {
@@ -1011,4 +1105,168 @@ fn freeing_space_needs_a_phone() {
     assert_eq!(err.code, "noPhone");
     let err = s.engine.start_free(FreeRequest { keep_days: 0, whatsapp: true }, "en").unwrap_err();
     assert_eq!(err.code, "noPhone");
+}
+
+/// An archive with `files`, open in the gallery and checked, and the model of the search.
+fn archive_to_search(s: &Setup, files: &[(&str, &str)]) -> PathBuf {
+    let root = s.dir.path().join("Foto");
+    s.engine.set_archive(&root).unwrap();
+    for (path, content) in files {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    fs::create_dir_all(s.dir.path().join("cache/search/model")).unwrap();
+    fs::write(s.dir.path().join("cache/search/model/weights"), b"weights").unwrap();
+    open_gallery(s);
+    root
+}
+
+/// Waits for the reading to be in this state, as the window hears it.
+fn search_is(s: &Setup, state: &str) -> SearchStatus {
+    let event = s.events.wait(|e| matches!(e, Event::SearchProgress { status } if status.state == state));
+    let Event::SearchProgress { status } = event else { unreachable!() };
+    status
+}
+
+fn looked(s: &Setup) -> Vec<String> {
+    lock(&s.eyes.looked).clone()
+}
+
+#[test]
+fn the_search_looks_at_each_photo_once_the_newest_first() {
+    let s = setup();
+    let root = archive_to_search(
+        &s,
+        &[
+            ("2026/01/IMG_20260110_101010.jpg", "january"),
+            ("2026/03/IMG_20260310_101010.jpg", "march"),
+            ("Mare/IMG_20260310_101010.jpg", "march"),
+            ("2026/02/VID_20260210_101010.mp4", "february"),
+            ("2026/02/IMG_20260211_101010.jpg", "damaged"),
+        ],
+    );
+    assert_eq!(s.engine.search_status().state, "off");
+    assert!(looked(&s).is_empty());
+    assert!(s.engine.set_search(true).unwrap().search);
+    let done = search_is(&s, "done");
+    assert_eq!(looked(&s), ["march", "february", "january"]);
+    assert_eq!((done.seen, done.total, done.without), (3, 4, 1));
+    assert!(done.bytes > 7, "{done:?}");
+    assert_eq!(s.engine.search_status(), done);
+
+    // Moved: known by its content. Copied from the phone: looked at after the copy.
+    let gallery = s.engine.open_archive().unwrap().session;
+    let id = |name: &str| s.engine.items_of(gallery).unwrap().iter().find(|i| i.name == name).unwrap().id;
+    s.engine.move_to_folder(gallery, &[id("IMG_20260110_101010.jpg")], Some("Neve")).unwrap();
+    assert!(root.join("Neve/IMG_20260110_101010.jpg").is_file());
+    open_mock(&s, phone());
+    copy(&s, vec![0], DestRequest::Archive { split_by_date: true, folder: None });
+    while search_is(&s, "done").seen < 4 {}
+    assert_eq!(looked(&s)[3..], ["received"]);
+
+    // Started again: only the damaged file is tried, and the model is not loaded for it.
+    let Setup { dir, engine, .. } = s;
+    drop(engine);
+    let s = setup_in(dir);
+    open_gallery(&s);
+    let done = search_is(&s, "done");
+    assert_eq!((done.seen, done.total, done.without), (4, 5, 1));
+    assert_eq!((looked(&s).len(), s.eyes.loaded.load(Ordering::Relaxed)), (0, 0));
+}
+
+#[test]
+fn the_search_waits_when_asked_during_a_copy_and_on_battery() {
+    let s = setup();
+    let files: Vec<(String, String)> = (10..40)
+        .map(|i| (format!("IMG_202601{:02}_1010{i}.jpg", i % 28 + 1), format!("photo {i}")))
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    archive_to_search(&s, &files);
+    let source = phone();
+    open_mock(&s, source);
+
+    // The photo being looked at is finished, the next ones wait.
+    s.eyes.held.store(true, Ordering::Relaxed);
+    s.engine.set_search(true).unwrap();
+    assert_eq!(search_is(&s, "reading").total, 30);
+    assert!(s.engine.pause_search(true).unwrap().search_paused);
+    s.eyes.held.store(false, Ordering::Relaxed);
+    let paused = search_is(&s, "paused");
+    assert_eq!((paused.seen, paused.total), (looked(&s).len(), 30));
+    assert!(paused.seen <= 1, "{paused:?}");
+
+    // Paused also the next time the app starts.
+    let Setup { dir, engine, .. } = s;
+    drop(engine);
+    let s = setup_in(dir);
+    s.eyes.battery.store(true, Ordering::Relaxed);
+    open_gallery(&s);
+    assert_eq!(search_is(&s, "paused").seen, paused.seen);
+    s.engine.pause_search(false).unwrap();
+    search_is(&s, "battery");
+    assert!(looked(&s).is_empty());
+
+    // Plugged in again.
+    s.eyes.battery.store(false, Ordering::Relaxed);
+    s.eyes.held.store(true, Ordering::Relaxed);
+    s.engine.inner.search.wake();
+    search_is(&s, "reading");
+    let source = phone();
+    open_mock(&s, source.clone());
+    source.add_fault(Fault::Unplug { path: format!("{CAMERA}/IMG_20261129_135259.jpg"), after: 3 });
+    source.fail_reconnects(u32::MAX);
+    s.engine.start_copy(vec![2], DestRequest::Archive { split_by_date: true, folder: None }).unwrap();
+    s.eyes.held.store(false, Ordering::Relaxed);
+    let busy = search_is(&s, "busy");
+    assert!(busy.seen < 30);
+    let before = looked(&s).len();
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(looked(&s).len(), before);
+    s.engine.cancel_copy();
+    assert_eq!(search_is(&s, "done").seen, 30);
+}
+
+#[test]
+fn the_search_is_removed_without_touching_the_photos() {
+    let s = setup();
+    let root = archive_to_search(&s, &[("IMG_20260110_101010.jpg", "january")]);
+    s.engine.set_search(true).unwrap();
+    search_is(&s, "done");
+    // Emptying the cache does not lose what was seen, nor does turning the search off.
+    s.engine.clear_cache();
+    s.engine.set_search(false).unwrap();
+    assert!(search_is(&s, "off").bytes > 0);
+    s.engine.set_search(true).unwrap();
+    assert_eq!(search_is(&s, "done").seen, 1);
+    assert_eq!(looked(&s).len(), 1);
+
+    assert!(!s.engine.remove_search().unwrap().search);
+    let status = s.engine.search_status();
+    assert_eq!((status.state, status.bytes), ("off", 0));
+    assert_eq!(walk_files(&s.dir.path().join("cache/search")), Vec::<PathBuf>::new());
+    assert!(root.join("IMG_20260110_101010.jpg").is_file());
+    // On again: the model is missing.
+    s.engine.set_search(true).unwrap();
+    search_is(&s, "noModel");
+}
+
+#[test]
+fn the_search_tells_what_went_wrong_and_tries_again_when_asked() {
+    let s = setup();
+    let root = archive_to_search(&s, &[("IMG_20260110_101010.jpg", "january")]);
+    s.eyes.broken.store(true, Ordering::Relaxed);
+    s.engine.set_search(true).unwrap();
+    let failed = search_is(&s, "failed");
+    assert_eq!((failed.seen, failed.error.unwrap().detail.as_str()), (0, "broken"));
+    s.eyes.broken.store(false, Ordering::Relaxed);
+    // The disk of the archive is away: the photo is not taken for a damaged one.
+    let away = s.dir.path().join("away");
+    fs::rename(&root, &away).unwrap();
+    s.engine.set_search(true).unwrap();
+    search_is(&s, "waiting");
+    fs::rename(&away, &root).unwrap();
+    s.engine.set_search(true).unwrap();
+    let done = search_is(&s, "done");
+    assert_eq!((done.seen, done.without), (1, 0));
 }

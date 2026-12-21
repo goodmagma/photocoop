@@ -11,6 +11,7 @@ mod free;
 mod items;
 mod phone;
 mod places;
+mod search;
 mod session;
 mod settings;
 mod shell;
@@ -40,6 +41,7 @@ pub use items::Item;
 pub use phone::PhoneState;
 pub use photocoop_core::listing::PhoneOptions;
 pub use places::{Place, Places, Town};
+pub use search::SearchStatus;
 pub use session::{Details, SessionInfo};
 pub use settings::Settings;
 pub use thumbs::{Image, Respond};
@@ -48,6 +50,7 @@ pub use tiles::{OSM_TILES, USER_AGENT};
 use copy::{BYTES_EVERY, Dest, Throttle};
 use phone::PhoneSlot;
 use places::{Location, PlaceCache};
+use search::{Eyes, ModelEyes, Reader};
 use session::{ArchiveRef, Handle, Session};
 use thumbs::{DiskCache, Thumbs};
 use tiles::{Download, Http, Tile, Tiles};
@@ -106,6 +109,10 @@ pub enum Event {
     PlacesDone {
         session: u64,
         error: Option<UiError>,
+    },
+    /// How far the reading of the photos for the search by description is, or why it stopped.
+    SearchProgress {
+        status: SearchStatus,
     },
     /// The files changed: the marks "already in the archive" (another archive folder was
     /// chosen), or the files of the gallery after a copy.
@@ -212,6 +219,7 @@ struct Inner {
     thumbs: Thumbs,
     places: Arc<PlaceCache>,
     tiles: Tiles,
+    search: Reader,
     /// The copy, or the deletion that frees space on the phone, running now: one at a time.
     copy: Mutex<Option<Cancel>>,
     write_lock: Arc<Mutex<()>>,
@@ -229,11 +237,20 @@ impl Engine {
     /// `data_dir` holds the settings and the index; `cache_dir` what can be made again, such
     /// as thumbnails.
     pub fn new(data_dir: PathBuf, cache_dir: PathBuf, emit: Emit) -> Engine {
-        Engine::with_network(data_dir, cache_dir, emit, Arc::new(Http::new()))
+        Engine::with(data_dir, cache_dir, emit, Arc::new(Http::new()), Arc::new(ModelEyes))
     }
 
-    fn with_network(data_dir: PathBuf, cache_dir: PathBuf, emit: Emit, network: Arc<dyn Download>) -> Engine {
+    fn with(
+        data_dir: PathBuf,
+        cache_dir: PathBuf,
+        emit: Emit,
+        network: Arc<dyn Download>,
+        eyes: Arc<dyn Eyes>,
+    ) -> Engine {
         let settings = Settings::load(&data_dir);
+        // Not one of the folders of `cache_dirs`: hours of reading are not to be emptied with them.
+        let dir = cache_dir.join("search");
+        let search = Reader::start(dir, eyes, emit.clone(), settings.search, settings.search_paused);
         Engine {
             inner: Arc::new(Inner {
                 data_dir,
@@ -247,6 +264,7 @@ impl Engine {
                 thumbs: Thumbs::start(DiskCache::new(cache_dir.join("thumbs"))),
                 places: Arc::new(PlaceCache::new(cache_dir.join("places"))),
                 tiles: Tiles::start(cache_dir.join("tiles"), network),
+                search,
                 copy: Mutex::default(),
                 write_lock: Arc::default(),
                 free_log: Mutex::default(),
@@ -297,6 +315,7 @@ impl Engine {
         self.update_settings(|s| s.archive = Some(path.to_path_buf()))?;
         if let Some(old) = lock(&self.inner.gallery).take_if(|g| g.archive() != Some(&archive)) {
             old.close();
+            self.inner.search.archive(None);
         }
         if let Ok(session) = self.session()
             && session.is_listed()
@@ -328,6 +347,41 @@ impl Engine {
     pub fn set_updates(&self, on: bool) -> Result<Settings, UiError> {
         self.update_settings(|s| s.updates = on)?;
         Ok(self.settings())
+    }
+
+    /// Turns the reading of the photos for the search by description on or off. Off, what was
+    /// seen is kept.
+    pub fn set_search(&self, on: bool) -> Result<Settings, UiError> {
+        self.change_search(|s| (s.search, s.search_paused) = (on, false))
+    }
+
+    /// Stops that reading for now, or goes on with it.
+    pub fn pause_search(&self, paused: bool) -> Result<Settings, UiError> {
+        self.change_search(|s| s.search_paused = paused)
+    }
+
+    fn change_search(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, UiError> {
+        self.update_settings(change)?;
+        let settings = self.settings();
+        self.inner.search.set(settings.search, settings.search_paused);
+        Ok(settings)
+    }
+
+    pub fn search_status(&self) -> SearchStatus {
+        self.inner.search.status()
+    }
+
+    /// Turns the search off, and deletes its model and what was seen. The photos stay.
+    pub fn remove_search(&self) -> Result<Settings, UiError> {
+        let settings = self.set_search(false)?;
+        self.inner.search.remove();
+        Ok(settings)
+    }
+
+    /// To be called before the program ends: what works in the background and cannot be cut
+    /// short is stopped.
+    pub fn shut_down(&self) {
+        self.inner.search.quit();
     }
 
     /// Sets the language of the interface: `auto` for the system's, or a language code. The
@@ -432,10 +486,23 @@ impl Engine {
         let session =
             Arc::new(Session::new(self.next_generation(), Handle::Archive(Arc::new(folder), archive)));
         session.load_gallery(&Index::open(&self.index_path())?)?;
-        session.start_check(self.index_path(), self.inner.write_lock.clone(), self.inner.emit.clone());
+        let inner = Arc::downgrade(&self.inner);
+        let emit: Emit = {
+            let emit = self.inner.emit.clone();
+            Arc::new(move |event| {
+                let checked = matches!(event, Event::ArchiveChecked { .. });
+                emit(event);
+                // The photos are read for the search once the list is right.
+                if checked && let Some(inner) = inner.upgrade() {
+                    inner.search.wake();
+                }
+            })
+        };
+        session.start_check(self.index_path(), self.inner.write_lock.clone(), emit);
         if let Some(old) = gallery.replace(session.clone()) {
             old.close();
         }
+        self.inner.search.archive(Some(session.clone()));
         Ok(session.info())
     }
 
@@ -591,6 +658,7 @@ impl Engine {
         let cancel = Cancel::new();
         *running = Some(cancel.clone());
         drop(running);
+        self.inner.search.busy(true);
         // The grid is gone: its thumbnails would only slow the copy down.
         self.inner.thumbs.clear();
         let inner = self.inner.clone();
@@ -603,6 +671,7 @@ impl Engine {
                 };
 
                 *lock(&inner.copy) = None;
+                inner.search.busy(false);
                 (inner.emit)(event);
             })
             .map_err(|e| UiError::new("other", e.to_string()))?;
