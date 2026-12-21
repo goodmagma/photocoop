@@ -32,19 +32,27 @@ fn ended(child: &mut Child) -> Option<i32> {
 
 #[test]
 fn without_the_model_it_says_why_and_ends() {
-    let mut child = start(&["C:\\no such folder", "processor", "1"]);
-    let mut output = child.stdout.take().unwrap();
-    let Answer::Failed(why) = wire::next_answer(&mut output).unwrap() else { panic!("it has no model") };
-    assert!(!why.is_empty());
-    let mut rest = Vec::new();
-    output.read_to_end(&mut rest).unwrap();
-    assert!(rest.is_empty());
-    assert_eq!(ended(&mut child), Some(0));
+    for args in [&["C:\\no such folder", "processor", "1"][..], &["C:\\no such folder", "words"]] {
+        let mut child = start(args);
+        let mut output = child.stdout.take().unwrap();
+        let Answer::Failed(why) = wire::next_answer(&mut output).unwrap() else { panic!("it has no model") };
+        assert!(!why.is_empty());
+        let mut rest = Vec::new();
+        output.read_to_end(&mut rest).unwrap();
+        assert!(rest.is_empty());
+        assert_eq!(ended(&mut child), Some(0));
+    }
 }
 
 #[test]
 fn it_does_nothing_when_it_is_asked_for_nonsense() {
-    for args in [&[][..], &["folder"], &["folder", "elsewhere"], &["folder", "processor", "many"]] {
+    for args in [
+        &[][..],
+        &["folder"],
+        &["folder", "elsewhere"],
+        &["folder", "processor", "many"],
+        &["folder", "words", "1"],
+    ] {
         assert_eq!(ended(&mut start(args)), Some(2), "{args:?}");
     }
 }

@@ -1,18 +1,31 @@
 //! What the app and the program of the model say to each other, for the search by description.
-//! The app starts that program and writes pictures to its standard input; the numbers come back
-//! from its standard output, one answer for each picture. Both are always of the same version.
+//! The app starts that program and writes questions to its standard input, a picture or some
+//! words each; the numbers come back from its standard output, one answer for each question. Both
+//! are always of the same version.
 
 use std::io::{self, Read, Write};
 
 /// An answer is a few thousand bytes: a longer one is not an answer.
 const LONGEST: u32 = 1 << 20;
 
-/// What the program of the model says: once when it starts, then for each picture.
+/// A description is a sentence or two: longer words are not a description.
+pub const LONGEST_WORDS: usize = 1 << 12;
+
+/// What the app asks the numbers of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Question {
+    /// Its width, its height, its pixels: three bytes each.
+    Picture(usize, usize, Vec<u8>),
+    /// A description of what to look for.
+    Words(String),
+}
+
+/// What the program of the model says: once when it starts, then for each question.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
     /// The model is loaded.
     Ready,
-    /// The numbers of the picture.
+    /// The numbers of the picture or of the words.
     Numbers(Vec<f32>),
     /// The picture is empty or too narrow to be looked at.
     TooNarrow,
@@ -25,18 +38,46 @@ pub fn send_picture(to: &mut impl Write, width: usize, height: usize, rgb: &[u8]
     if size(width, height) != Some(rgb.len()) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "the picture has the wrong size"));
     }
+    to.write_all(b"p")?;
     to.write_all(&(width as u32).to_le_bytes())?;
     to.write_all(&(height as u32).to_le_bytes())?;
     to.write_all(rgb)?;
     to.flush()
 }
 
-/// Waits for a picture: its width, its height, its pixels. Fails when the app is gone.
-pub fn next_picture(from: &mut impl Read) -> io::Result<(usize, usize, Vec<u8>)> {
-    let (width, height) = (number(from)? as usize, number(from)? as usize);
-    let mut rgb = vec![0; size(width, height).ok_or(io::ErrorKind::InvalidData)?];
-    from.read_exact(&mut rgb)?;
-    Ok((width, height, rgb))
+/// Sends the words of a description, [`LONGEST_WORDS`] bytes at most.
+pub fn send_words(to: &mut impl Write, words: &str) -> io::Result<()> {
+    if words.len() > LONGEST_WORDS {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "the description is too long"));
+    }
+    to.write_all(b"w")?;
+    to.write_all(&(words.len() as u32).to_le_bytes())?;
+    to.write_all(words.as_bytes())?;
+    to.flush()
+}
+
+/// Waits for a question. Fails when the app is gone.
+pub fn next_question(from: &mut impl Read) -> io::Result<Question> {
+    let mut kind = [0];
+    from.read_exact(&mut kind)?;
+    match kind[0] {
+        b'p' => {
+            let (width, height) = (number(from)? as usize, number(from)? as usize);
+            let mut rgb = vec![0; size(width, height).ok_or(io::ErrorKind::InvalidData)?];
+            from.read_exact(&mut rgb)?;
+            Ok(Question::Picture(width, height, rgb))
+        }
+        b'w' => {
+            let length = number(from)? as usize;
+            if length > LONGEST_WORDS {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let mut words = vec![0; length];
+            from.read_exact(&mut words)?;
+            Ok(Question::Words(String::from_utf8(words).map_err(|_| io::ErrorKind::InvalidData)?))
+        }
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
 }
 
 pub fn send_answer(to: &mut impl Write, answer: &Answer) -> io::Result<()> {
@@ -89,15 +130,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pictures_and_answers_arrive_as_they_were_sent() {
+    fn questions_and_answers_arrive_as_they_were_sent() {
         let mut line = Vec::new();
         send_picture(&mut line, 2, 1, &[1, 2, 3, 4, 5, 6]).unwrap();
+        send_words(&mut line, "il caffè sul tavolo").unwrap();
         send_picture(&mut line, 0, 0, &[]).unwrap();
+        send_words(&mut line, "").unwrap();
         let mut from = line.as_slice();
-        assert_eq!(next_picture(&mut from).unwrap(), (2, 1, vec![1, 2, 3, 4, 5, 6]));
-        assert_eq!(next_picture(&mut from).unwrap(), (0, 0, vec![]));
+        assert_eq!(next_question(&mut from).unwrap(), Question::Picture(2, 1, vec![1, 2, 3, 4, 5, 6]));
+        assert_eq!(next_question(&mut from).unwrap(), Question::Words("il caffè sul tavolo".into()));
+        assert_eq!(next_question(&mut from).unwrap(), Question::Picture(0, 0, vec![]));
+        assert_eq!(next_question(&mut from).unwrap(), Question::Words(String::new()));
         // The app is gone.
-        assert_eq!(next_picture(&mut from).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(next_question(&mut from).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
 
         let answers = [
             Answer::Ready,
@@ -119,8 +164,16 @@ mod tests {
     #[test]
     fn what_makes_no_sense_is_refused() {
         assert!(send_picture(&mut Vec::new(), 2, 2, &[0; 3]).is_err());
-        // A picture of four billion pixels a side, and an answer as long.
-        assert_eq!(next_picture(&mut [0xFF; 8].as_slice()).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(send_words(&mut Vec::new(), &"a".repeat(LONGEST_WORDS + 1)).is_err());
+        // A picture of four billion pixels a side, words and an answer as long, broken letters.
+        for bad in [
+            &[b'p', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF][..],
+            &[b'w', 0xFF, 0xFF, 0xFF, 0xFF],
+            &[b'w', 1, 0, 0, 0, 0xFF],
+            b"?",
+        ] {
+            assert_eq!(next_question(&mut &*bad).unwrap_err().kind(), io::ErrorKind::InvalidData, "{bad:?}");
+        }
         let endless = [b'n', 0xFF, 0xFF, 0xFF, 0xFF];
         assert_eq!(next_answer(&mut endless.as_slice()).unwrap_err().kind(), io::ErrorKind::InvalidData);
         let unknown = [b'?', 0, 0, 0, 0];
