@@ -74,7 +74,8 @@ crates/
   photocoop-core/   pure logic: models, metadata, index, import, archive (no Tauri)
   photocoop-mtp/    MTP backend per platform behind the `Source` trait
   photocoop-cli/    CLI for prototypes and debugging
-  photocoop-search/ the model of the search by description (Windows only for now)
+  photocoop-search/ the model of the search by description, and the program that runs it next
+                    to the app (Windows only for now)
   photocoop-session/ what the app does, without its window: sources, listing, thumbnails,
                     copy, gallery, map tiles, as commands and events (tested with the mock
                     phone and a fake network)
@@ -320,10 +321,21 @@ In progress: the photos are read, the search box and the download of the model c
   its own were made (`Eyes::made_by`), and is emptied when that changes.
 - The pictures come from the thumbnail cache of Windows, asked not to keep them
   (`WTS_EXTRACTDONOTCACHE`): at 768 pixels it would grow by about 200 KB a photo.
-- DirectML is loaded when the model is, not when the app starts (`src-tauri/build.rs`): a Windows
-  without it still opens the app, and the processor does the work.
-- The app waits for the photo being looked at before it closes, so that the model is not cut
-  short while the program ends.
+- The model runs in a program of its own, `helper\photocoop-search.exe` in the folder of the app,
+  with no window and at a lower priority. ONNX Runtime needs the C++ libraries of Microsoft
+  (`MSVCP140.dll`), which not every computer has, and a driver of the graphics card can crash:
+  neither can stop the app. When that program crashes on the graphics card, it is started again on
+  the processor and looks at the same photo; if it fails there too, the settings say so.
+- The two talk through the standard input and output of the program: pictures go in, numbers come
+  out (`photocoop_core::wire`). Only the app reads the photos and writes the numbers.
+- The program never outlives the app, which does not stay in the tray either. The app stops it when
+  it closes, before an update is installed, and when there is nothing to look at; and when the app
+  is killed or crashes, the program sees its standard input close and ends at once.
+- `npm run build:helper` (`scripts/build-helper.mjs`) builds it and puts it in
+  `src-tauri/binaries/helper` with the libraries it needs, taken from Visual Studio, and with
+  `DirectML.dll`. `tauri dev` and `tauri build` run it on Windows; the app also compiles without
+  it, and then the search says that the program is missing. DirectML is loaded with the model
+  (`crates/photocoop-search/build.rs`), so that without a good one the processor does the work.
 
 ## The hen
 
@@ -511,7 +523,3 @@ Schema changes go through numbered migrations (`PRAGMA user_version`).
 7. Thumbnail cache: a size limit, or clean-up of thumbnails of files no longer in any archive?
 8. Freeing space: on the phone tested, MTP stops answering after deleting, until the cable is
    plugged in again or for a while (see the M4 report). Other phones? A way around it?
-9. Search by description, before it is released: ONNX Runtime makes the app need the Visual C++
-   libraries of Microsoft (`MSVCP140.dll`), which not every computer has and without which the app
-   does not open. Ship them with the installer? And a crash inside a driver of the graphics card
-   would close the app, at every start while the reading is on: a program of its own for the model?
