@@ -17,8 +17,8 @@ export interface Find {
   /** Nothing stands out: the nearest photos are shown all the same. */
   nearest: boolean;
   showNearest: () => void;
-  /** Photos that are still to be analysed, and so cannot be found. */
-  left: number;
+  /** How far the analysis of the photos is: those it did not reach cannot be found. */
+  status: SearchStatus;
   /** Where the results were scrolled to. */
   scrolled: { current: number };
 }
@@ -100,7 +100,7 @@ export function useFind(
     close,
     nearest,
     showNearest: () => setNearest(true),
-    left: Math.max(0, status.total - status.seen - status.without),
+    status,
     scrolled,
   };
 }

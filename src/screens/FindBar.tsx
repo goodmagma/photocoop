@@ -1,6 +1,8 @@
-import { Search, X } from "lucide-react";
+import { Check, Pause, Search, X } from "lucide-react";
+import type { SearchStatus } from "../api";
 import type { Find } from "../find";
 import { t, tn } from "../i18n";
+import { stateText } from "./SearchSettings";
 
 /** The box to look for photos by a description: the search starts while one writes, or with Enter. */
 export function FindBar({ find }: { find: Find }) {
@@ -37,10 +39,23 @@ export function FindBar({ find }: { find: Find }) {
           </button>
         )}
       </div>
-      {find.result && find.left > 0 && (
-        <span className="muted">{tn("find.left", find.left)}</span>
-      )}
+      <Analysed status={find.status} />
     </form>
+  );
+}
+
+/** How many photos cannot be found yet, or that all can. More of it when pointed at. */
+function Analysed({ status }: { status: SearchStatus }) {
+  const left = status.total - status.seen - status.without;
+  const about = stateText(status);
+  const done = status.state === "done";
+  const stopped = ["paused", "busy", "battery"].includes(status.state);
+  return (
+    <span className="analysed" title={about}>
+      {done && <Check size={16} className="ok" />}
+      {stopped && <Pause size={14} />}
+      <span>{(status.state === "reading" || stopped) && left > 0 ? tn("find.left", left) : about}</span>
+    </span>
   );
 }
 

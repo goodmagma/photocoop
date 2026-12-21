@@ -240,7 +240,9 @@ button.place-name:hover { background: var(--accent-line); }
 .find-box input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; }
 .find-box input::placeholder { color: var(--muted); }
 .find-box .spinner.small { width: 16px; height: 16px; border-width: 2px; }
-.find-box svg { flex: none; }
+.find-box svg, .analysed svg { flex: none; }
+.analysed { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.analysed span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .placebar { display: flex; align-items: center; gap: 14px; padding: 9px 18px; background: var(--accent-soft); border-bottom: 1px solid var(--accent-line); font-size: 13px; }
 .placebar .bar { flex: 1; max-width: 260px; height: 8px; }
 .tile { position: relative; flex: none; border-radius: 4px; cursor: pointer; overflow: hidden; background: var(--placeholder); }

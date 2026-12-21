@@ -4,7 +4,7 @@ import { bytes, eta } from "../format";
 import { num, t, tn } from "../i18n";
 
 /** What the reading of the photos is doing, in a sentence. */
-function stateText(s: SearchStatus): string {
+export function stateText(s: SearchStatus): string {
   const counts = { seen: num(s.seen), total: num(s.total) };
   switch (s.state) {
     case "downloading":

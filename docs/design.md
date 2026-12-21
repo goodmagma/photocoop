@@ -312,7 +312,8 @@ a folder before the copy: "Luoghi" and "Mappa".
   to be left free on the disk. The tests use a fake network (`Network`).
 - The search box is in "Foto" (`src/find.ts`, `src/screens/FindBar.tsx`). The results take the
   place of the view, the closest first, under the same filters. A search starts by itself half a
-  second after the last key, from three letters on, or at once with Enter. Only the photos that stand out
+  second after the last key, from three letters on, or at once with Enter. Next to the box there is
+  always how many photos are still to be analysed, or a green tick when none is. Only the photos that stand out
   are shown: those closer to the words than the average of the archive by more than 2.5 standard
   deviations (`photocoop_core::vectors::standing_out`). There may be none, and what is in a large
   part of the archive does not stand out either: then "Mostra le più simili" shows the 200 closest.
