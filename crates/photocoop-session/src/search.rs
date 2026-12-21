@@ -63,6 +63,8 @@ pub(crate) trait Eyes: Send + Sync {
     fn picture(&self, path: &Path) -> Option<Pixels>;
     fn open(&self, folder: &Path) -> Result<Box<dyn Eye>, UiError>;
     fn on_battery(&self) -> bool;
+    /// Stops the model for good, in the middle of a photo too: the app is closing.
+    fn stop(&self) {}
 }
 
 /// The model, loaded.
@@ -164,10 +166,10 @@ impl Reader {
         }
     }
 
-    /// Stops the reading for good and waits for the photo being looked at: the model must not
-    /// be at work while the program ends.
+    /// Stops the reading for good, with the program of the model.
     pub fn quit(&self) {
         self.change(|c| c.quit = true);
+        self.shared.eyes.stop();
         if let Some(thread) = lock(&self.thread).take() {
             let _ = thread.join();
         }
@@ -364,6 +366,8 @@ fn work(shared: &Shared) {
         let look_later = match shared.step(&mut run) {
             Ok(Then::Again) => continue,
             Ok(then) => matches!(then, Then::LookLater),
+            // The model was stopped on purpose.
+            Err(_) if lock(&shared.control).quit => return,
             Err(error) => {
                 let last = lock(&shared.status).0.clone();
                 shared.tell(SearchStatus { state: "failed", left: None, error: Some(error), ..last });
@@ -380,112 +384,18 @@ fn work(shared: &Shared) {
 }
 
 #[cfg(windows)]
-pub(crate) use model::ModelEyes;
-
-#[cfg(windows)]
-mod model {
-    use std::path::{Path, PathBuf};
-    use std::thread;
-
-    use photocoop_core::platform;
-    use photocoop_search::{Detail, Device, Error, Model, Picture};
-
-    use super::{Eye, Eyes};
-    use crate::error::UiError;
-    use crate::shell::{self, Pixels};
-
-    /// The folder of the model, in the one of the search.
-    const FOLDER: &str = "model";
-    const FILES: [&str; 5] = [
-        "model_quantized.onnx",
-        "model_quantized.onnx_data",
-        "vision_encoder_quantized.onnx",
-        "vision_encoder_quantized.onnx_data",
-        "tokenizer.json",
-    ];
-    const DETAIL: Detail = Detail::Medium;
-    /// Pixels on the longer side of the pictures: more than the model looks at.
-    const SIDE: u32 = 768;
-
-    /// EmbeddingGemma 2, on the graphics card or on the processor.
-    pub(crate) struct ModelEyes;
-
-    impl Eyes for ModelEyes {
-        fn supported(&self) -> bool {
-            true
-        }
-
-        fn made_by(&self) -> &'static str {
-            // To be changed with anything that changes the numbers.
-            "EmbeddingGemma 2, 8 bit, medium detail, 1"
-        }
-
-        fn installed(&self, folder: &Path) -> bool {
-            FILES.iter().all(|file| folder.join(FOLDER).join(file).is_file())
-        }
-
-        fn picture(&self, path: &Path) -> Option<Pixels> {
-            shell::pixels(path, SIDE)
-        }
-
-        fn open(&self, folder: &Path) -> Result<Box<dyn Eye>, UiError> {
-            let folder = folder.join(FOLDER);
-            let (model, slow) = match Model::load(&folder, Device::GraphicsCard, true) {
-                Ok(model) => (model, false),
-                Err(_) => (Model::load(&folder, processor(), true)?, true),
-            };
-            Ok(Box::new(ModelEye { folder, model, slow }))
-        }
-
-        fn on_battery(&self) -> bool {
-            platform::on_battery()
-        }
-    }
-
-    /// Half of the processor, so that the computer stays usable.
-    fn processor() -> Device {
-        Device::Processor { threads: thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)) }
-    }
-
-    struct ModelEye {
-        folder: PathBuf,
-        model: Model,
-        slow: bool,
-    }
-
-    impl Eye for ModelEye {
-        fn look(&mut self, picture: Pixels) -> Result<Option<Vec<f32>>, UiError> {
-            let Some(picture) = Picture::new(picture.width, picture.height, picture.rgb) else {
-                return Ok(None);
-            };
-            match self.model.picture(&picture, DETAIL) {
-                Ok(numbers) => Ok(Some(numbers)),
-                Err(Error::Picture) => Ok(None),
-                // The graphics card gave up, for example after an update of its driver.
-                Err(_) if !self.slow => {
-                    self.model = Model::load(&self.folder, processor(), true)?;
-                    self.slow = true;
-                    Ok(Some(self.model.picture(&picture, DETAIL)?))
-                }
-                Err(err) => Err(err.into()),
-            }
-        }
-
-        fn slow(&self) -> bool {
-            self.slow
-        }
-    }
-
-    impl From<Error> for UiError {
-        fn from(err: Error) -> UiError {
-            UiError::new("other", err.to_string())
-        }
-    }
-}
+pub(crate) use crate::looker::ModelEyes;
 
 /// Where photos cannot be looked at yet.
 #[cfg(not(windows))]
 pub(crate) struct ModelEyes;
+
+#[cfg(not(windows))]
+impl ModelEyes {
+    pub fn new() -> ModelEyes {
+        ModelEyes
+    }
+}
 
 #[cfg(not(windows))]
 impl Eyes for ModelEyes {

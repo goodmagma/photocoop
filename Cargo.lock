@@ -3485,7 +3485,6 @@ dependencies = [
  "blake3",
  "photocoop-core",
  "photocoop-mtp",
- "photocoop-search",
  "serde",
  "serde_json",
  "tempfile",

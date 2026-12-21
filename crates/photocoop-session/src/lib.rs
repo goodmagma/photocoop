@@ -9,6 +9,8 @@ mod error;
 mod folders;
 mod free;
 mod items;
+#[cfg(windows)]
+mod looker;
 mod phone;
 mod places;
 mod search;
@@ -237,7 +239,7 @@ impl Engine {
     /// `data_dir` holds the settings and the index; `cache_dir` what can be made again, such
     /// as thumbnails.
     pub fn new(data_dir: PathBuf, cache_dir: PathBuf, emit: Emit) -> Engine {
-        Engine::with(data_dir, cache_dir, emit, Arc::new(Http::new()), Arc::new(ModelEyes))
+        Engine::with(data_dir, cache_dir, emit, Arc::new(Http::new()), Arc::new(ModelEyes::new()))
     }
 
     fn with(
