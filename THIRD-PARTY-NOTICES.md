@@ -1,7 +1,7 @@
 # Third-party notices
 
 PhotoCoop is released under the MIT License (see `LICENSE`). It is built with the open-source
-libraries below, which keep their own licences. PhotoCoop bundles no separate program.
+libraries below, which keep their own licences.
 
 ## Libraries compiled into PhotoCoop
 
@@ -26,6 +26,22 @@ The full list, with every library's version, licence and licence text, is in
 
 Some of the Rust crates (cssparser, selectors, dtoa-short, option-ext) are under the Mozilla
 Public License 2.0. PhotoCoop uses them unmodified, and their source is available on crates.io.
+
+## Search by description (Windows)
+
+The program that runs the model, `helper\photocoop-search.exe`, is part of PhotoCoop. Compiled into
+it, among the libraries of the full list:
+
+- ONNX Runtime, by Microsoft: MIT; used through ort: MIT or Apache-2.0
+- tokenizers, by Hugging Face: Apache-2.0
+
+Next to it, in the same folder, are files of Microsoft that are not open source. Their terms allow
+applications to ship them:
+
+- `directml.dll`, the DirectML Redistributable Library: "Microsoft Software License Terms, Microsoft
+  DirectX Machine Learning (DirectML)" (<https://www.nuget.org/packages/Microsoft.AI.DirectML>)
+- `msvcp140.dll`, `msvcp140_1.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`, the Microsoft
+  Visual C++ Runtime, from the files Visual Studio lists for distribution
 
 ## Names of places
 

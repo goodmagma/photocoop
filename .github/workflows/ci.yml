@@ -44,6 +44,11 @@ jobs:
       - run: npm run build
       - run: npm run build:licenses
 
+      # The program that runs the model of the search, with the libraries shipped with it.
+      - name: Program of the model
+        if: runner.os == 'Windows'
+        run: npm run build:helper
+
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check

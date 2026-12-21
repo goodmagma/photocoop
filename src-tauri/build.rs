@@ -1,9 +1,11 @@
+use std::{env, fs};
+
 fn main() {
-    // The model of the search uses DirectML on the graphics card. Loaded when it is needed, not
-    // when the app starts: without it, or with a broken one, the app would not open at all.
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:DirectML.dll");
-        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    // On Windows the program of the model (`npm run build:helper`) goes next to the app, with its
+    // libraries: see tauri.windows.conf.json. The app compiles without it, for the checks.
+    if env::var("CARGO_CFG_WINDOWS").is_ok() {
+        fs::create_dir_all("binaries/helper").expect("cannot create binaries/helper");
+        println!("cargo:rerun-if-changed=binaries/helper");
     }
     tauri_build::build()
 }

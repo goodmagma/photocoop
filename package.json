@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:licenses": "node scripts/collect-licenses.mjs",
+    "build:helper": "node scripts/build-helper.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
