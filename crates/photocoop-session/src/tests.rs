@@ -40,12 +40,13 @@ impl Events {
 }
 
 struct Setup {
-    dir: tempfile::TempDir,
     engine: Engine,
     events: Arc<Events>,
     net: Arc<FakeNet>,
     hub: Arc<FakeHub>,
     eyes: Arc<FakeEyes>,
+    /// Dropped after the engine, which keeps files of it open.
+    dir: tempfile::TempDir,
 }
 
 /// A model that sees what is written in a file.
@@ -1205,7 +1206,8 @@ fn the_search_looks_at_each_photo_once_the_newest_first() {
     let Setup { dir, engine, .. } = s;
     drop(engine);
     let s = setup_in(dir);
-    open_gallery(&s);
+    // Without waiting for the check of the archive: the reading may be done before it.
+    s.engine.open_archive().unwrap();
     let done = search_is(&s, "done");
     assert_eq!((done.seen, done.total, done.without), (4, 5, 1));
     assert_eq!((looked(&s).len(), s.eyes.loaded.load(Ordering::Relaxed)), (0, 0));
