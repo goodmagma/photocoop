@@ -154,7 +154,7 @@ function FreePlan(props: Props) {
             </span>
           </label>
         )}
-        {(info.recent.files > 0 || info.whatsapp.files > 0 || info.notArchived.files > 0) && (
+        {(info.recent.files > 0 || info.whatsapp.files > 0 || info.notArchived.files > 0 || info.discarded.files > 0) && (
           <div className="keep-list">
             <b>{t("free.stays")}</b>
             <ul>
@@ -175,6 +175,9 @@ function FreePlan(props: Props) {
                     {t("free.copyFirst")}
                   </a>
                 </li>
+              )}
+              {info.discarded.files > 0 && (
+                <li>{t("free.staysDiscarded", { items: itemsLabel(info.discarded.files) })}</li>
               )}
             </ul>
           </div>

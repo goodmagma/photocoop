@@ -143,7 +143,7 @@ export function Preview({ session, list, index, setIndex, selected, onToggle, on
                 <code>{item.archived}</code>
               </>
             ) : (
-              t("preview.notCopied")
+              t(item.discarded ? "grid.badgeDiscarded" : "preview.notCopied")
             )}
           </dd>
         </dl>

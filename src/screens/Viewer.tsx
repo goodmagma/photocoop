@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Film, FolderInput, FolderOpen, ImageOff, Info, Map as MapIcon, Pause, Play, X } from "lucide-react";
-import { api, previewUrl, thumbUrl, videoUrl, type Details, type Item, type SessionInfo } from "../api";
+import { Film, FolderInput, FolderOpen, ImageOff, Info, Map as MapIcon, Pause, Play, Trash2, X } from "lucide-react";
+import { api, previewUrl, thumbUrl, videoUrl, type Details, type Item, type SessionInfo, type UiError } from "../api";
 import { bytes, duration, longDate, wallClock } from "../format";
-import { t, type Key } from "../i18n";
-import { dialogOpen, PlaceText } from "../ui";
+import { t, tn, type Key } from "../i18n";
+import { Dialog, dialogOpen, ErrorBox, PlaceText } from "../ui";
 import { folderName, type ViewerFolders } from "./Folders";
 import { MiniMap } from "./MapView";
 
@@ -19,6 +19,8 @@ interface Props {
   onMap: (item: Item) => void;
   /** The folder of the file, and the way to move it. */
   folders?: ViewerFolders;
+  /** Deletes the file, once the user confirms; fails with the reason. */
+  onDelete?: (item: Item) => Promise<void>;
 }
 
 /** Whether the panel of details is open; kept while the app runs. */
@@ -27,11 +29,13 @@ let infoOpen = true;
 /** Archive paths are kept with `/`; Windows users know them with `\`. */
 const localPath = (path: string) => (navigator.userAgent.includes("Windows") ? path.replaceAll("/", "\\") : path);
 
-/** A file of the archive in full screen, with what is known about it. Nothing is changed. */
-export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, folders }: Props) {
+/** A file of the archive in full screen, with what is known about it. */
+export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, folders, onDelete }: Props) {
   const item = list[index];
   const [details, setDetails] = useState<Details | null>(null);
   const [info, setInfo] = useState(infoOpen);
+  // The file to delete: once it is gone, another one is shown and the question goes away.
+  const [deleting, setDeleting] = useState<number | null>(null);
   const toggleInfo = () =>
     setInfo((open) => {
       infoOpen = !open;
@@ -218,10 +222,68 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, 
               <FolderOpen size={16} />
               {t("viewer.reveal")}
             </button>
+            {onDelete && (
+              <button className="secondary" onClick={() => setDeleting(item.id)}>
+                <Trash2 size={16} />
+                {t("viewer.delete")}
+              </button>
+            )}
           </div>
         </aside>
       )}
+      {onDelete && deleting === item.id && (
+        <DeleteDialog
+          item={item}
+          details={details}
+          onClose={() => setDeleting(null)}
+          onDelete={() => onDelete(item)}
+        />
+      )}
     </div>
+  );
+}
+
+/** Asks before a file goes to the bin, and tells what is left of it. */
+function DeleteDialog(props: {
+  item: Item;
+  /** Null until they are read. */
+  details: Details | null;
+  onClose: () => void;
+  onDelete: () => Promise<void>;
+}) {
+  const { item, details } = props;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<UiError | null>(null);
+  const remove = () => {
+    setError(null);
+    setBusy(true);
+    props.onDelete().catch((e) => {
+      setError(e as UiError);
+      setBusy(false);
+    });
+  };
+  return (
+    <Dialog onClose={props.onClose}>
+      <h2>{t(item.kind === "video" ? "delete.titleVideo" : "delete.titlePhoto")}</h2>
+      <p>{t("delete.bin")}</p>
+      {details &&
+        (details.copies > 0 ? (
+          <p>{tn("delete.copies", details.copies)}</p>
+        ) : details.freed ? (
+          <p className="danger-text">{t("delete.onlyCopy")}</p>
+        ) : null)}
+      {details && !details.freed && <p className="muted small">{t("delete.phone")}</p>}
+      {error && <ErrorBox error={error} />}
+      <div className="actions-row end">
+        <button className="secondary" onClick={props.onClose}>
+          {t("common.cancel")}
+        </button>
+        <button className="danger" disabled={!details || busy} onClick={remove}>
+          <Trash2 size={16} />
+          {t("delete.delete")}
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

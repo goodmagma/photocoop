@@ -1,5 +1,5 @@
 import { memo, useEffect, useState, type CSSProperties } from "react";
-import { Check, Expand, Film, Image as ImageIcon, MessageCircle, Play } from "lucide-react";
+import { Check, Expand, Film, Image as ImageIcon, MessageCircle, Play, Trash2 } from "lucide-react";
 import { thumbUrl, type Item } from "../api";
 import { t } from "../i18n";
 
@@ -27,7 +27,7 @@ export const Tile = memo(function Tile(props: {
     size === undefined ? undefined : { position: "absolute", left, top, width: size, height: size };
   return (
     <div
-      className={`tile ${archived ? "copied" : ""} ${props.selected ? "selected" : ""}`}
+      className={`tile ${archived || item.discarded ? "copied" : ""} ${props.selected ? "selected" : ""}`}
       style={style}
       title={item.name}
       onClick={(e) => props.onTile(idx, e.shiftKey)}
@@ -56,7 +56,7 @@ export const Tile = memo(function Tile(props: {
           <Play size={12} fill="currentColor" />
         </span>
       )}
-      {(whatsapp || archived) && (
+      {(whatsapp || archived || item.discarded) && (
         <span className="badges">
           {whatsapp && (
             <span className="badge wa" title={t("grid.badgeWhatsapp")}>
@@ -66,6 +66,11 @@ export const Tile = memo(function Tile(props: {
           {archived && (
             <span className="badge done" title={t("grid.badgeArchived")}>
               <Check size={13} />
+            </span>
+          )}
+          {item.discarded && (
+            <span className="badge gone" title={t("grid.badgeDiscarded")}>
+              <Trash2 size={12} />
             </span>
           )}
         </span>

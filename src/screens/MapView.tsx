@@ -3,7 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import Supercluster from "supercluster";
 import { Map as MapIcon } from "lucide-react";
-import { api, thumbUrl, tileTemplate, type Item, type SessionInfo } from "../api";
+import { api, pickable, thumbUrl, tileTemplate, type Item, type SessionInfo } from "../api";
 import { items as itemsLabel } from "../format";
 import { num, t, tn } from "../i18n";
 import type { Places } from "../places";
@@ -199,15 +199,21 @@ function PhotoMap(props: Props) {
     });
   }, [known, bounds, list]);
 
+  const discarded = useMemo(() => new Set(list.filter((i) => i.discarded).map((i) => i.id)), [list]);
+  /** Of a group, the files that choosing it takes. */
+  const pick = useCallback((ids: number[]) => pickable(ids, (id) => discarded.has(id)), [discarded]);
+
   // What the pins do, read when they are clicked.
-  const now = useRef({ props, inView });
-  now.current = { props, inView };
+  const now = useRef({ props, inView, pick });
+  now.current = { props, inView, pick };
   const onPin = useCallback((pin: Pin, e: L.LeafletMouseEvent) => {
     const m = map.current;
     if (!m) return;
-    const { props, inView } = now.current;
+    const { props, inView, pick } = now.current;
     if ((e.originalEvent.target as Element).closest(".pin-sel")) {
-      props.onSelect(pin.ids, !pin.ids.every((id) => props.selected.has(id)));
+      const offered = pick(pin.ids);
+      const on = !offered.every((id) => props.selected.has(id));
+      props.onSelect(on ? offered : pin.ids, on);
     } else if (pin.ids.length === 1) {
       const [id] = pin.ids;
       props.onOpen(id, inView.some((i) => i.id === id) ? inView.map((i) => i.id) : pin.ids);
@@ -265,17 +271,18 @@ function PhotoMap(props: Props) {
   // How many there are in each group, and whether they are chosen.
   useEffect(() => {
     for (const { el, ids } of pins.current.values()) {
-      const chosen = picking ? ids.reduce((n, id) => n + (selected.has(id) ? 1 : 0), 0) : 0;
+      const offered = pick(ids);
+      const chosen = picking ? offered.reduce((n, id) => n + (selected.has(id) ? 1 : 0), 0) : 0;
       el.classList.toggle("picking", picking);
-      el.classList.toggle("selected", chosen === ids.length);
-      el.classList.toggle("partial", chosen > 0 && chosen < ids.length);
+      el.classList.toggle("selected", chosen === offered.length);
+      el.classList.toggle("partial", chosen > 0 && chosen < offered.length);
       const count = el.querySelector<HTMLElement>(".n")!;
       count.textContent = num(ids.length);
       count.hidden = ids.length === 1;
       const tick = el.querySelector<HTMLElement>(".pin-sel")!;
-      tick.title = chosen === ids.length ? t("preview.unselect") : t("map.selectGroup", { items: itemsLabel(ids.length) });
+      tick.title = chosen === offered.length ? t("preview.unselect") : t("map.selectGroup", { items: itemsLabel(ids.length) });
     }
-  }, [clusters, bounds, selected, picking]);
+  }, [clusters, bounds, selected, picking, pick]);
 
   const inViewRef = useRef(inView);
   inViewRef.current = inView;
@@ -294,7 +301,8 @@ function PhotoMap(props: Props) {
   );
 
   const without = known ? list.filter((i) => !known.has(i.id) && !unread.has(i.id)).length : 0;
-  const chosen = inView.reduce((n, i) => n + (selected.has(i.id) ? 1 : 0), 0);
+  const offered = pick(inView.map((i) => i.id));
+  const chosen = offered.reduce((n, id) => n + (selected.has(id) ? 1 : 0), 0);
   return (
     <div className="mapscreen">
       <div className="map">
@@ -321,14 +329,9 @@ function PhotoMap(props: Props) {
           {picking && inView.length > 0 && (
             <label className="gsel">
               <TriCheck
-                checked={chosen === inView.length}
-                partial={chosen > 0 && chosen < inView.length}
-                onChange={(on) =>
-                  props.onSelect(
-                    inView.map((i) => i.id),
-                    on,
-                  )
-                }
+                checked={chosen === offered.length}
+                partial={chosen > 0 && chosen < offered.length}
+                onChange={(on) => props.onSelect(on ? offered : inView.map((i) => i.id), on)}
               />
               {tn("map.selectHere", inView.length)}
             </label>

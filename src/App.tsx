@@ -207,6 +207,13 @@ export function App() {
     }
   }, [reloadGallery, reloadFolders]);
 
+  // Photos taken back from the Recycle Bin show up when the user comes back from there.
+  useEffect(() => {
+    const look = () => void api.takeBack().catch(ignore);
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, []);
+
   useEffect(() => {
     api.settings().then((s) => {
       setSettings(s);
@@ -284,8 +291,8 @@ export function App() {
         setListing((l) => ({ ...l, error: e.error }));
         break;
       case "itemsChanged":
-        // Files deleted to free space leave the list: nothing to tell.
-        reloadItems(() => screen !== "free" && showToast(t("grid.marksChanged")));
+        // Told only where the marks are on screen.
+        reloadItems(() => screen === "grid" && showToast(t("grid.marksChanged")));
         break;
       case "copyFile":
         setCopy((c) => c && { ...c, index: e.index, files: e.total, currentId: e.id, currentName: e.name });
@@ -560,6 +567,13 @@ export function App() {
     showToast(text);
   };
 
+  /** Deletes a file of the archive; fails with the reason, which the dialog shows. */
+  const deleteItem = async (item: Item) => {
+    if (!gallery) return;
+    await api.deletePhoto(gallery.session, item.id);
+    showToast(t(item.kind === "video" ? "deleted.video" : "deleted.photo"));
+  };
+
   const viewerFolders: ViewerFolders | undefined = folderList
     ? {
         of: (item) => folderOf.get(item.id) ?? null,
@@ -585,6 +599,7 @@ export function App() {
     selecting,
     onSelect: () => setSelecting(true),
     folders: viewerFolders,
+    onDelete: gallery.canDelete ? deleteItem : undefined,
   };
 
   const mapProps = { mapOn: settings?.map ?? null, onMapSetting: setMap };

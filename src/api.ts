@@ -25,7 +25,7 @@ const errorKeys: Record<string, true> = Object.fromEntries(
   [
     "phoneGone", "phoneLocked", "timeout", "busy", "notFound", "io", "index", "noPhone", "noArchive",
     "archiveMissing", "driveRoot", "insideSource", "notEnoughSpace", "noSession", "copyRunning",
-    "network", "damagedDownload",
+    "network", "damagedDownload", "noBin", "notDeleted",
     "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "folderEmpty", "folderTooLong",
     "folderCharacter", "folderDot", "folderReserved", "folderYear", "noPlaces", "other",
   ].map((c) => [`error.${c}`, true]),
@@ -83,6 +83,8 @@ export interface SessionInfo {
   label: string;
   /** The archive is being checked against its folder: an `archiveChecked` event follows. */
   checking: boolean;
+  /** Its files can be deleted, one at a time: there is a bin to put them in. */
+  canDelete: boolean;
 }
 
 /** Mirrors `Town` in crates/photocoop-session/src/places.rs. */
@@ -125,10 +127,21 @@ export interface Item {
   dateSource: "exif" | "filename" | "video" | "modified" | null;
   size: number;
   archived: string | null;
+  /** It was there, and the user deleted it: it is not offered as new. */
+  discarded: boolean;
   /** In the archive: whether it is known where it was taken. */
   place: boolean;
   /** In the archive: the same photo is in another folder too, and shown as that file among all photos. */
   duplicate: boolean;
+}
+
+/** Still to be copied: neither in the archive nor deleted from it by the user. */
+export const isNew = (item: Item) => !item.archived && !item.discarded;
+
+/** What choosing many files at once takes: those deleted from the archive only when there are no others. */
+export function pickable<T>(files: T[], discarded: (file: T) => boolean): T[] {
+  const kept = files.filter((f) => !discarded(f));
+  return kept.length ? kept : files;
 }
 
 /** A folder of the user in the archive: any folder that is not a year or a month. */
@@ -158,6 +171,10 @@ export interface Details {
   longitude: number | null;
   town: Town | null;
   durationMs: number | null;
+  /** In the archive: how many more files have the same content. */
+  copies: number;
+  /** In the archive: it was deleted from the phone to free space. */
+  freed: boolean;
 }
 
 /** Into the archive: by date, or into `folder`, a folder of the user. */
@@ -218,6 +235,8 @@ export interface FreeInfo {
   recent: FreeCount;
   whatsapp: FreeCount;
   notArchived: FreeCount;
+  /** Deleted from the archive by the user. */
+  discarded: FreeCount;
   archive: string;
 }
 
@@ -378,6 +397,8 @@ export const api = {
   folders: () => invoke<FolderInfo[]>("folders"),
   moveToFolder: (session: number, ids: number[], folder: string | null) =>
     invoke<Moved>("move_to_folder", { session, ids, folder }),
+  deletePhoto: (session: number, id: number) => invoke<void>("delete_photo", { session, id }),
+  takeBack: () => invoke<void>("take_back"),
   openArchiveFolder: (folder: string) => invoke<void>("open_archive_folder", { folder }),
   planFree: (request: FreeRequest) => invoke<FreeInfo>("plan_free", { request }),
   startFree: (request: FreeRequest) => invoke<void>("start_free", { request }),

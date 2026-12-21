@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, LayoutGrid, MapPin, Plus } from "lucide-react";
-import { errorText, type Item, type SessionInfo } from "../api";
+import { errorText, isNew, pickable, type Item, type SessionInfo } from "../api";
 import type { Find } from "../find";
 import { bytes, dayRange, eta, items as itemsLabel, placeName } from "../format";
 import { byPlace, groupsOf, type Arranged, type Block, type Group } from "../groups";
@@ -75,6 +75,8 @@ export interface Gallery {
   head?: ReactNode;
   /** The folder of the file shown in the viewer. */
   folders?: ViewerFolders;
+  /** Deletes the file shown in the viewer, where that is possible; fails with the reason. */
+  onDelete?: (item: Item) => Promise<void>;
   /** The search by description, when it can be used. */
   find?: Find | null;
 }
@@ -99,6 +101,14 @@ type Row =
   | { kind: "head"; top: number; group: number }
   | { kind: "place"; top: number; group: number; block: number }
   | { kind: "tiles"; top: number; group: number; from: number; to: number };
+
+/** Of a group, how many files are chosen, among those that choosing the group takes. */
+interface Chosen {
+  n: number;
+  of: number;
+}
+
+const isDiscarded = (item: Item) => item.discarded;
 
 const matches = (item: Item, filter: Filter) => {
   switch (filter) {
@@ -142,7 +152,7 @@ export function GridScreen(props: Props) {
     () =>
       items.filter(
         (i) =>
-          matches(i, view.filter) && !(onlyNew && i.archived) && (place === "any" || i.place === (place === "with")),
+          matches(i, view.filter) && !(onlyNew && !isNew(i)) && (place === "any" || i.place === (place === "with")),
       ),
     [items, view.filter, onlyNew, place],
   );
@@ -194,7 +204,8 @@ export function GridScreen(props: Props) {
       setSelected((sel) => {
         const next = new Set(sel);
         if (from >= 0) {
-          for (let k = Math.min(from, idx); k <= Math.max(from, idx); k++) next.add(list[k].id);
+          for (const i of pickable(list.slice(Math.min(from, idx), Math.max(from, idx) + 1), isDiscarded)) next.add(i.id);
+          next.add(id);
         } else if (!next.delete(id)) {
           next.add(id);
         }
@@ -224,7 +235,7 @@ export function GridScreen(props: Props) {
   );
   const setGroup = (from: number, to: number, on: boolean) =>
     selectAll(
-      list.slice(from, to).map((i) => i.id),
+      (on ? pickable(list.slice(from, to), isDiscarded) : list.slice(from, to)).map((i) => i.id),
       on,
     );
 
@@ -428,6 +439,7 @@ export function GridScreen(props: Props) {
             if (gallery.onMap) gallery.onMap(item);
             else toMap([item.id]);
           }}
+          onDelete={gallery.onDelete}
           folders={
             gallery.folders && {
               ...gallery.folders,
@@ -595,8 +607,10 @@ function Tiles(props: TilesProps) {
   }, [layout, content]);
 
   const chosenIn = useMemo(() => {
-    const count = ({ from, to }: { from: number; to: number }) =>
-      list.slice(from, to).reduce((n, i) => n + (selected.has(i.id) ? 1 : 0), 0);
+    const count = ({ from, to }: { from: number; to: number }): Chosen => {
+      const files = pickable(list.slice(from, to), isDiscarded);
+      return { n: files.reduce((n, i) => n + (selected.has(i.id) ? 1 : 0), 0), of: files.length };
+    };
     return { groups: groups.map(count), blocks: blocks.map(count) };
   }, [groups, blocks, list, selected]);
 
@@ -701,7 +715,7 @@ function GroupHeader(props: {
   style: CSSProperties;
   group: Group;
   list: Item[];
-  chosen: number;
+  chosen: Chosen;
   onGroup: (from: number, to: number, on: boolean) => void;
   gallery: boolean;
   picking: boolean;
@@ -710,8 +724,7 @@ function GroupHeader(props: {
   const members = list.slice(group.from, group.to);
   const videos = members.filter((i) => i.kind === "video").length;
   const photos = members.length - videos;
-  const fresh = members.filter((i) => !i.archived).length;
-  const total = group.to - group.from;
+  const fresh = members.filter(isNew).length;
   const meta = [photos ? tn("grid.photos", photos) : "", videos ? tn("grid.videos", videos) : ""]
     .filter(Boolean)
     .join(" · ");
@@ -724,6 +737,8 @@ function GroupHeader(props: {
         {!props.gallery &&
           (fresh ? (
             <span className="new">{t("grid.toCopy", { n: num(fresh) })}</span>
+          ) : members.some(isDiscarded) ? (
+            t("grid.noneToCopy")
           ) : (
             <span className="ok">
               <Check size={14} className="ic" /> {t("grid.inArchive")}
@@ -733,8 +748,8 @@ function GroupHeader(props: {
       {props.picking && (
         <label className="gsel">
           <TriCheck
-            checked={chosen === total}
-            partial={chosen > 0 && chosen < total}
+            checked={chosen.n === chosen.of}
+            partial={chosen.n > 0 && chosen.n < chosen.of}
             onChange={(on) => props.onGroup(group.from, group.to, on)}
           />
           {t("grid.select")}
@@ -748,7 +763,7 @@ function GroupHeader(props: {
 function PlaceHeader(props: {
   top: number;
   block: Block;
-  chosen: number;
+  chosen: Chosen;
   onGroup: (from: number, to: number, on: boolean) => void;
   onPlace: (block: Block) => void;
   reading: boolean;
@@ -780,8 +795,8 @@ function PlaceHeader(props: {
       {props.picking && (
         <label className="gsel">
           <TriCheck
-            checked={chosen === total}
-            partial={chosen > 0 && chosen < total}
+            checked={chosen.n === chosen.of}
+            partial={chosen.n > 0 && chosen.n < chosen.of}
             onChange={(on) => props.onGroup(block.from, block.to, on)}
           />
           {t("grid.select")}
@@ -802,7 +817,7 @@ function Years(props: { session: SessionInfo; list: Item[]; gallery: boolean; on
           const photos = members.filter((i) => i.kind === "photo");
           const pool = photos.length >= 3 ? photos : members;
           const picks = [0, 1, 2].map((k) => pool[Math.floor((k * pool.length) / 3)]).filter(Boolean);
-          const fresh = members.filter((i) => !i.archived).length;
+          const fresh = members.filter(isNew).length;
           return (
             <button key={g.key} className="year" onClick={() => g.year && onYear(g.year)}>
               <span className="mosaic">
@@ -817,7 +832,11 @@ function Years(props: { session: SessionInfo; list: Item[]; gallery: boolean; on
                 {itemsLabel(members.length)}
                 {!props.gallery && " · "}
                 {!props.gallery &&
-                  (fresh ? <span className="new">{t("grid.toCopy", { n: num(fresh) })}</span> : t("grid.allInArchive"))}
+                  (fresh ? (
+                    <span className="new">{t("grid.toCopy", { n: num(fresh) })}</span>
+                  ) : (
+                    t(members.some(isDiscarded) ? "grid.noneToCopy" : "grid.allInArchive")
+                  ))}
               </span>
             </button>
           );
@@ -842,6 +861,7 @@ function BottomBar(props: {
   if (props.selected.size) {
     const chosen = props.items.filter((i) => props.selected.has(i.id));
     const archived = chosen.filter((i) => i.archived).length;
+    const discarded = chosen.filter(isDiscarded).length;
     return (
       <div className="bottombar">
         <div className="bb-text">
@@ -849,6 +869,7 @@ function BottomBar(props: {
             <b>{tn("grid.selected", chosen.length)}</b> · {bytes(sum(chosen))}
           </span>
           {archived > 0 && <span className="bb-hint">{tn("grid.selectedArchived", archived)}</span>}
+          {discarded > 0 && <span className="bb-hint">{tn("grid.selectedDiscarded", discarded)}</span>}
         </div>
         <span className="spacer" />
         <button className="ghost" onClick={props.onClear}>
@@ -861,13 +882,15 @@ function BottomBar(props: {
       </div>
     );
   }
-  const fresh = props.list.filter((i) => !i.archived);
+  const fresh = props.list.filter(isNew);
   if (!fresh.length) {
+    // With only the new ones asked for, there are none in the list to tell it from.
+    const seen = props.list.length ? props.list : props.items;
     return (
       <div className="bottombar">
         <div className="bb-text">
           <span>
-            <Check size={18} className="ic" /> {t("grid.allDone")}
+            <Check size={18} className="ic" /> {t(seen.some(isDiscarded) ? "grid.allDoneSome" : "grid.allDone")}
           </span>
         </div>
       </div>
