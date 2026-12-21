@@ -1,5 +1,6 @@
 //! The few things the standard library does not offer: the local time zone, the free space of
-//! a disk, hidden files, whether two paths name the same file.
+//! a disk, hidden files, whether two paths name the same file, whether the computer runs on its
+//! battery.
 //!
 //! Windows uses its own API; Linux and macOS use the C library (`localtime_r`, `statvfs`).
 //! Files are hidden only on Windows: elsewhere a name starting with a dot hides them.
@@ -74,6 +75,11 @@ pub fn hide(path: &Path) {
     imp::hide(path)
 }
 
+/// Whether the computer runs on its battery now. Known on Windows only: elsewhere, never.
+pub fn on_battery() -> bool {
+    imp::on_battery()
+}
+
 /// Whether `a` and `b` are two names of the same file (hard links), not two copies.
 pub fn same_file(a: &Path, b: &Path) -> io::Result<bool> {
     Ok(imp::file_id(a)? == imp::file_id(b)?)
@@ -92,6 +98,7 @@ mod imp {
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_HIDDEN, FILE_FLAGS_AND_ATTRIBUTES, GetDiskFreeSpaceExW,
         GetFileAttributesW, GetFileInformationByHandle, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
     };
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
     use windows::core::PCWSTR;
 
@@ -152,6 +159,12 @@ mod imp {
         Ok((info.dwVolumeSerialNumber, number))
     }
 
+    pub fn on_battery() -> bool {
+        let mut status = SYSTEM_POWER_STATUS::default();
+        // SAFETY: `status` outlives the call. 0 is "not plugged in"; 255, not known.
+        unsafe { GetSystemPowerStatus(&mut status) }.is_ok() && status.ACLineStatus == 0
+    }
+
     pub fn hide(path: &Path) {
         let name = wide(path);
         // SAFETY: `name` is a NUL-terminated wide string that outlives both calls.
@@ -210,6 +223,10 @@ mod imp {
     }
 
     pub fn hide(_path: &Path) {}
+
+    pub fn on_battery() -> bool {
+        false
+    }
 
     pub fn file_id(path: &Path) -> io::Result<(u64, u64)> {
         #[cfg(unix)]
