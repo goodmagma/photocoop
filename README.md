@@ -20,12 +20,14 @@
 
 <p align="center">
   <img src="docs/screenshots/places.png" width="49%" alt="The gallery of the archive by date and place">
+  <img src="docs/screenshots/search.png" width="49%" alt="The photos found for the words: umbrellas on the beach">
   <img src="docs/screenshots/map.png" width="49%" alt="The map of the photos">
 </p>
 
 PhotoCoop is an open-source desktop app that backs up the photos and videos of an Android
 phone into a tidy archive on your computer, and lets you browse and organise them there:
-a gallery by date and by place, a map, a detail view, and folders you name yourself.
+a gallery by date and by place, a map, a search by what the photos show, a detail view, and
+folders you name yourself.
 
 The name comes from the chicken coop, the safe place where the hens come home. It also reads
 as *co-op*, which suits an open-source project. The logo is one of those hens, with a camera
@@ -33,11 +35,12 @@ round her neck.
 
 The screenshots show a made-up archive: painted landscapes with places in Tuscany.
 
-> **Status: 0.2.1.** On Windows PhotoCoop copies photos from an Android phone or a folder into
+> **Status: 0.3.0.** On Windows PhotoCoop copies photos from an Android phone or a folder into
 > the archive, shows them as a gallery by date or by place, with a viewer, a map and folders you
-> name, and frees space on the phone by deleting photos already safe in the archive. The photos
-> and videos of the phone can be seen by date, by place and on the map before the copy. On Linux
-> and macOS it imports from folders only, for now. It speaks Italian, English, German, Spanish,
+> name, finds them by a description of what they show, and frees space on the phone by deleting
+> photos already safe in the archive. The photos and videos of the phone can be seen by date, by
+> place and on the map before the copy. On Linux and macOS it imports from folders only, for now,
+> and has no search by description. It speaks Italian, English, German, Spanish,
 > French and Portuguese, has a light and a dark theme, and updates itself from GitHub Releases.
 > Phones on Linux and macOS come next.
 
