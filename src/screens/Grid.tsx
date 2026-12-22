@@ -16,13 +16,14 @@ import { ArchiveStep } from "./Reading";
 import { Thumb, Tile } from "./Tile";
 import { Viewer } from "./Viewer";
 
-export type Filter = "all" | "camera" | "video" | "screenshot" | "whatsapp";
+export type Filter = "camera" | "video" | "screenshot" | "whatsapp";
 /** In the archive: files with a known place, without one, or both. */
 export type PlaceFilter = "any" | "with" | "without";
 
 export interface GridView {
   view: "years" | "months" | "days" | "places" | "map";
-  filter: Filter;
+  /** The kinds of files to show, together; none of them means all the files. */
+  filters: Filter[];
   place: PlaceFilter;
   onlyNew: boolean;
   /** Smallest tile side, in pixels. */
@@ -112,20 +113,9 @@ interface Chosen {
 
 const isDiscarded = (item: Item) => item.discarded;
 
-const matches = (item: Item, filter: Filter) => {
-  switch (filter) {
-    case "camera":
-      return item.origin === "camera";
-    case "video":
-      return item.kind === "video";
-    case "screenshot":
-      return item.origin === "screenshot";
-    case "whatsapp":
-      return item.origin === "whatsapp";
-    default:
-      return true;
-  }
-};
+/** A file that any of the filters asks for: they add up. A video of the camera is asked for by two. */
+const matches = (item: Item, filters: Filter[]) =>
+  !filters.length || filters.some((f) => (f === "video" ? item.kind === "video" : item.origin === f));
 
 /** An archive folder that already had files when it was chosen: they show up once read. */
 function FirstCheck({ gallery }: { gallery: Gallery }) {
@@ -154,9 +144,9 @@ export function GridScreen(props: Props) {
     () =>
       items.filter(
         (i) =>
-          matches(i, view.filter) && !(onlyNew && !isNew(i)) && (place === "any" || i.place === (place === "with")),
+          matches(i, view.filters) && !(onlyNew && !isNew(i)) && (place === "any" || i.place === (place === "with")),
       ),
-    [items, view.filter, onlyNew, place],
+    [items, view.filters, onlyNew, place],
   );
   const places = usePlaces(session, items, map || view.view === "places");
   const { known, unread } = places;
@@ -242,7 +232,6 @@ export function GridScreen(props: Props) {
     );
 
   const filters: [Filter, Key][] = [
-    ["all", "filter.all"],
     ["camera", "filter.camera"],
     ["video", "filter.video"],
     ["screenshot", "filter.screenshot"],
@@ -265,6 +254,8 @@ export function GridScreen(props: Props) {
     }
     setView((v) => ({ ...v, focus: null, ...change }));
   };
+  const toggle = (f: Filter) =>
+    pick({ filters: view.filters.includes(f) ? view.filters.filter((o) => o !== f) : [...view.filters, f] });
   const toMap = (ids: number[]) => pick({ view: "map", focus: ids });
   const onFocused = useCallback(() => setView((v) => (v.focus ? { ...v, focus: null } : v)), [setView]);
 
@@ -285,11 +276,21 @@ export function GridScreen(props: Props) {
               ))}
             </div>
             <div className="chips">
-              {filters.map(([f, key]) => (
-                <button key={f} className={`chip ${view.filter === f ? "on" : ""}`} onClick={() => pick({ filter: f })}>
-                  {t(key)}
-                </button>
-              ))}
+              <button
+                className={`chip ${view.filters.length ? "" : "on"}`}
+                aria-pressed={!view.filters.length}
+                onClick={() => pick({ filters: [] })}
+              >
+                {t("filter.all")}
+              </button>
+              {filters.map(([f, key]) => {
+                const on = view.filters.includes(f);
+                return (
+                  <button key={f} className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => toggle(f)}>
+                    {t(key)}
+                  </button>
+                );
+              })}
               {!(gallery && map) && <span className="chip-sep" />}
               {gallery && map ? null : gallery ? (
                 (["with", "without"] as const).map((p) => (
@@ -573,6 +574,9 @@ function Tiles(props: TilesProps) {
     return { list, width: box.width, tile, rows, height: y + (gallery && !picking ? GALLERY_BOTTOM : BOTTOM) };
   }, [list, groups, blocks, box.width, view.zoom, gallery, picking]);
 
+  /** What is listed, and how: the filters are in it by name, since their list is a new one each time. */
+  const content = [view.view, view.filters, view.place, view.onlyNew, props.looked].join();
+
   // A new filter or grouping starts from the top; a year picked in the years view goes to it;
   // coming back from a copy goes back to where the grid was.
   const restored = useRef(false);
@@ -590,11 +594,10 @@ function Tiles(props: TilesProps) {
     el.scrollTop = y;
     setTop(y);
     // Only when the content changes, not on every scroll or resize.
-  }, [view.view, view.filter, view.place, view.onlyNew, props.looked, box.width > 0]);
+  }, [content, box.width > 0]);
 
   // Zooming, and places that arrive meanwhile, keep the first visible photo where it is: it is
   // looked for in the layout on screen. A new filter or grouping does not: see above.
-  const content = [view.view, view.filter, view.place, view.onlyNew, props.looked].join();
   const onScreen = useRef({ layout, content });
   useLayoutEffect(() => {
     const el = scroller.current;

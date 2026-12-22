@@ -215,6 +215,10 @@ a folder before the copy: "Luoghi" and "Mappa".
 
 - The gallery filters by place too ("Con luogo", "Senza luogo"), together with the other
   filters (camera, videos, screenshots, WhatsApp) and with years, months and days.
+- The filters by kind add up: "Fotocamera" and "Screenshot" show the files of both, and "Tutto"
+  turns them off. "Fotocamera" has the videos of the camera too; "Video" has every video, those
+  of WhatsApp included. What was selected stays so when the filters change, so files of one kind
+  can be added to those of another, or taken out of a year.
 - M4 also had albums, folders `<archive>/Album/<name>/` of hard links to the month folders.
   They were replaced by the folders of the user before the first release: see "Folders".
 - Freeing space opens from the phone on the source screen ("Libera spazio sul telefono…") or

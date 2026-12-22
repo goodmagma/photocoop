@@ -80,7 +80,7 @@ const NO_LISTING: Listing = {
 
 const DEFAULT_VIEW: GridView = {
   view: "months",
-  filter: "all",
+  filters: [],
   place: "any",
   onlyNew: false,
   zoom: 140,
