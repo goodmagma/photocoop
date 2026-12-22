@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, Folder, FolderInput, FolderOpen, FolderPlus 
 import { type FolderInfo, type Item, type UiError, errorText } from "../api";
 import { bytes, items as itemsLabel, monthRange, wallClock } from "../format";
 import { HenNest } from "../hen";
-import { t, tn } from "../i18n";
+import { t, tn, type Key } from "../i18n";
 import { Dialog, rich } from "../ui";
 import { Thumb } from "./Tile";
 
@@ -116,8 +116,8 @@ export function FolderHead(props: { folder: FolderInfo; members: Item[]; onBack:
   );
 }
 
-/** The bar at the bottom of the gallery while files are chosen. */
-export function GalleryBar(props: { chosen: Item[]; onCancel: () => void; onMove: () => void; map: boolean }) {
+/** The bar at the bottom of the gallery while files are chosen; `hint` says how to choose them. */
+export function GalleryBar(props: { chosen: Item[]; onCancel: () => void; onMove: () => void; hint: Key }) {
   const n = props.chosen.length;
   return (
     <div className="bottombar">
@@ -126,7 +126,7 @@ export function GalleryBar(props: { chosen: Item[]; onCancel: () => void; onMove
           <b>{n ? tn("grid.selected", n) : t("gallery.choose")}</b>
           {n > 0 && ` · ${bytes(sum(props.chosen))}`}
         </span>
-        <span className="bb-hint">{t(props.map ? "map.chooseHint" : "gallery.chooseHint")}</span>
+        <span className="bb-hint">{t(props.hint)}</span>
       </div>
       <span className="spacer" />
       <button className="ghost" onClick={props.onCancel}>

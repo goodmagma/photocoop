@@ -23,8 +23,10 @@ debugging. Clickable mockup: [`docs/mockup/index.html`](mockup/index.html).
 2. Read the list of files. The first listing of a phone takes about a minute (see the M0 report).
 3. Show the files grouped by period (years, months, days), as in a phone gallery app. Files
    already in the archive are marked.
-4. Select some files, or take all the new ones, and copy them. Every file can be selected,
-   archived ones included; with nothing selected the copy buttons are off. Before copying, a
+4. Select some files, or take all the new ones, and copy them. "Seleziona" takes a year, a
+   month, a day or a place at once, of what the filters show; a click on the rest of the card
+   of a year opens it. Every file can be selected, archived ones included; with nothing
+   selected the copy buttons are off. Before copying, a
    dialog shows where the files go and whether there is enough free space. Two buttons:
    - "Copia nell'archivio": files already there are skipped, so the archive holds each photo
      once. A checkbox, on by default, sorts the files into one folder per year and month of

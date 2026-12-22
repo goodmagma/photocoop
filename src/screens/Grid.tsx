@@ -113,6 +113,11 @@ interface Chosen {
 
 const isDiscarded = (item: Item) => item.discarded;
 
+const chosenOf = (list: Item[], selected: Set<number>, { from, to }: { from: number; to: number }): Chosen => {
+  const files = pickable(list.slice(from, to), isDiscarded);
+  return { n: files.reduce((n, i) => n + (selected.has(i.id) ? 1 : 0), 0), of: files.length };
+};
+
 /** A file that any of the filters asks for: they add up. A video of the camera is asked for by two. */
 const matches = (item: Item, filters: Filter[]) =>
   !filters.length || filters.some((f) => (f === "video" ? item.kind === "video" : item.origin === f));
@@ -378,7 +383,10 @@ export function GridScreen(props: Props) {
         <Years
           session={session}
           list={list}
+          selected={selected}
           gallery={!!gallery}
+          picking={picking}
+          onGroup={setGroup}
           onYear={(year) => pick({ view: "months", scrollTo: year })}
         />
       ) : map ? (
@@ -428,7 +436,7 @@ export function GridScreen(props: Props) {
           session={session}
           list={list}
           items={items}
-          map={map && mapOn === true}
+          hint={map && mapOn ? "map.chooseHint" : view.view === "years" ? "grid.hintYears" : "grid.hint"}
           selected={selected}
           onClear={() => setSelected(() => new Set())}
           onSelect={(ids) => setSelected(() => new Set(ids))}
@@ -618,10 +626,7 @@ function Tiles(props: TilesProps) {
   }, [layout, content]);
 
   const chosenIn = useMemo(() => {
-    const count = ({ from, to }: { from: number; to: number }): Chosen => {
-      const files = pickable(list.slice(from, to), isDiscarded);
-      return { n: files.reduce((n, i) => n + (selected.has(i.id) ? 1 : 0), 0), of: files.length };
-    };
+    const count = (part: Group | Block) => chosenOf(list, selected, part);
     return { groups: groups.map(count), blocks: blocks.map(count) };
   }, [groups, blocks, list, selected]);
 
@@ -721,6 +726,16 @@ function Tiles(props: TilesProps) {
   );
 }
 
+/** Chooses all the files of a year, a month, a day or a place. */
+function SelectGroup({ chosen, onChange }: { chosen: Chosen; onChange: (on: boolean) => void }) {
+  return (
+    <label className="gsel">
+      <TriCheck checked={chosen.n === chosen.of} partial={chosen.n > 0 && chosen.n < chosen.of} onChange={onChange} />
+      {t("grid.select")}
+    </label>
+  );
+}
+
 function GroupHeader(props: {
   className: string;
   style: CSSProperties;
@@ -756,16 +771,7 @@ function GroupHeader(props: {
             </span>
           ))}
       </span>
-      {props.picking && (
-        <label className="gsel">
-          <TriCheck
-            checked={chosen.n === chosen.of}
-            partial={chosen.n > 0 && chosen.n < chosen.of}
-            onChange={(on) => props.onGroup(group.from, group.to, on)}
-          />
-          {t("grid.select")}
-        </label>
-      )}
+      {props.picking && <SelectGroup chosen={chosen} onChange={(on) => props.onGroup(group.from, group.to, on)} />}
     </div>
   );
 }
@@ -803,34 +809,35 @@ function PlaceHeader(props: {
         <span className="place-none">{t("places.unread")}</span>
       )}
       <span className="meta">{num(total)}</span>
-      {props.picking && (
-        <label className="gsel">
-          <TriCheck
-            checked={chosen.n === chosen.of}
-            partial={chosen.n > 0 && chosen.n < chosen.of}
-            onChange={(on) => props.onGroup(block.from, block.to, on)}
-          />
-          {t("grid.select")}
-        </label>
-      )}
+      {props.picking && <SelectGroup chosen={chosen} onChange={(on) => props.onGroup(block.from, block.to, on)} />}
     </div>
   );
 }
 
-function Years(props: { session: SessionInfo; list: Item[]; gallery: boolean; onYear: (year: string) => void }) {
-  const { session, list, onYear } = props;
+/** A card for each year: a click opens it, in the months. */
+function Years(props: {
+  session: SessionInfo;
+  list: Item[];
+  selected: Set<number>;
+  gallery: boolean;
+  picking: boolean;
+  onGroup: (from: number, to: number, on: boolean) => void;
+  onYear: (year: string) => void;
+}) {
+  const { session, list, selected, onGroup, onYear } = props;
   const years = useMemo(() => groupsOf(list, "years"), [list]);
+  const chosen = useMemo(() => years.map((g) => chosenOf(list, selected, g)), [years, list, selected]);
   return (
     <div className="scroll">
       <div className="years">
-        {years.map((g) => {
+        {years.map((g, y) => {
           const members = list.slice(g.from, g.to);
           const photos = members.filter((i) => i.kind === "photo");
           const pool = photos.length >= 3 ? photos : members;
           const picks = [0, 1, 2].map((k) => pool[Math.floor((k * pool.length) / 3)]).filter(Boolean);
           const fresh = members.filter(isNew).length;
           return (
-            <button key={g.key} className="year" onClick={() => g.year && onYear(g.year)}>
+            <div key={g.key} className="year">
               <span className="mosaic">
                 {picks.map((item, k) => (
                   <span key={k}>
@@ -838,7 +845,16 @@ function Years(props: { session: SessionInfo; list: Item[]; gallery: boolean; on
                   </span>
                 ))}
               </span>
-              <span className="ytitle">{g.title}</span>
+              <div className="yhead">
+                {g.year ? (
+                  <button className="ytitle" onClick={() => onYear(g.year)}>
+                    {g.title}
+                  </button>
+                ) : (
+                  <span className="ytitle">{g.title}</span>
+                )}
+                {props.picking && <SelectGroup chosen={chosen[y]} onChange={(on) => onGroup(g.from, g.to, on)} />}
+              </div>
               <span className="meta">
                 {itemsLabel(members.length)}
                 {!props.gallery && " · "}
@@ -849,7 +865,7 @@ function Years(props: { session: SessionInfo; list: Item[]; gallery: boolean; on
                     t(members.some(isDiscarded) ? "grid.noneToCopy" : "grid.allInArchive")
                   ))}
               </span>
-            </button>
+            </div>
           );
         })}
       </div>
@@ -861,8 +877,8 @@ function BottomBar(props: {
   session: SessionInfo;
   list: Item[];
   items: Item[];
-  /** The map is shown. */
-  map: boolean;
+  /** How to choose the files in what is shown. */
+  hint: Key;
   selected: Set<number>;
   onClear: () => void;
   onSelect: (ids: number[]) => void;
@@ -915,7 +931,7 @@ function BottomBar(props: {
         <span>
           <b>{t("grid.newCount", { n: num(fresh.length) })}</b> · {bytes(size)} · {eta(size / SPEED[props.session.kind])}
         </span>
-        <span className="bb-hint">{t(props.map ? "map.chooseHint" : "grid.hint")}</span>
+        <span className="bb-hint">{t(props.hint)}</span>
       </div>
       <span className="spacer" />
       <button className="ghost" onClick={() => props.onSelect(fresh.map((i) => i.id))}>

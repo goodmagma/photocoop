@@ -286,6 +286,14 @@ button.place-name:hover { background: var(--accent-line); }
   display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; font-weight: 400;
 }
 .year:hover { background: var(--panel); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
+/* The whole card opens the year, except where it is chosen. */
+div.year { position: relative; }
+.yhead { display: flex; align-items: center; }
+button.ytitle, button.ytitle:hover { background: none; color: inherit; }
+button.ytitle::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
+button.ytitle:focus-visible { outline: none; }
+button.ytitle:focus-visible::after { outline: 2px solid var(--accent); }
+.yhead .gsel { position: relative; padding: 8px 6px 8px 14px; }
 .mosaic { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px; aspect-ratio: 3 / 2; border-radius: 8px; overflow: hidden; }
 .mosaic > :first-child { grid-row: span 2; }
 .mosaic > * { background: var(--placeholder); min-height: 0; }

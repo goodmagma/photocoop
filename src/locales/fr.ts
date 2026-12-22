@@ -141,6 +141,7 @@ export const fr: Record<Key, string> = {
   "grid.copySelected": "Copier dans l'archive",
   "grid.newCount": "{n} à copier",
   "grid.hint": "Choisissez les photos à copier : cliquez dessus, ou utilisez Sélectionner à côté d'un mois",
+  "grid.hintYears": "Utilisez Sélectionner pour prendre une année entière, ou cliquez sur l'année pour choisir parmi ses photos",
   "grid.selectNew.one": "Sélectionner la nouvelle",
   "grid.selectNew.other": "Sélectionner les {n} nouvelles",
   "grid.allDone": "Tout ce que vous voyez est déjà dans l'archive.",

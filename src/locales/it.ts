@@ -144,6 +144,7 @@ export const it = {
   "grid.copySelected": "Copia nell'archivio",
   "grid.newCount": "{n} da copiare",
   "grid.hint": "Scegli le foto da copiare: cliccale, o usa Seleziona accanto a un mese",
+  "grid.hintYears": "Usa Seleziona per prendere un anno intero, o clicca l'anno per scegliere le sue foto",
   "grid.selectNew.one": "Seleziona quella nuova",
   "grid.selectNew.other": "Seleziona le {n} nuove",
   "grid.allDone": "Tutto quello che vedi è già nell'archivio.",

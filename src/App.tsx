@@ -31,7 +31,7 @@ import {
   type UiError,
   type UpdateInfo,
 } from "./api";
-import { t, tn } from "./i18n";
+import { t, tn, type Key } from "./i18n";
 import { Logo, useToast } from "./ui";
 import { SourceScreen } from "./screens/Source";
 import { ReadingScreen, type Listing } from "./screens/Reading";
@@ -623,12 +623,15 @@ export function App() {
       }
     : undefined;
 
+  const shown = screen === "archive" && !find?.result ? galleryView.view : null;
+  const hint: Key =
+    shown === "map" ? "map.chooseHint" : shown === "years" ? "grid.hintYears" : "gallery.chooseHint";
   const bar = (
     <GalleryBar
       chosen={chosen}
       onCancel={endSelecting}
       onMove={() => setMoving({ ids: [...chosenIds], fromViewer: false })}
-      map={screen === "archive" && galleryView.view === "map"}
+      hint={hint}
     />
   );
 
