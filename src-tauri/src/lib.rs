@@ -150,6 +150,12 @@ async fn archive_status(engine: State<'_, Engine>) -> Result<ArchiveStatus> {
     Ok(engine.archive_status())
 }
 
+/// Asked now and then while the disk of the archive is not connected.
+#[tauri::command]
+async fn find_archive(engine: State<'_, Engine>) -> Result<ArchiveStatus> {
+    engine.find_archive()
+}
+
 #[tauri::command]
 async fn set_archive(engine: State<'_, Engine>, path: PathBuf) -> Result<ArchiveStatus> {
     engine.set_archive(&path)
@@ -561,6 +567,7 @@ pub fn run() {
             get_language,
             get_settings,
             archive_status,
+            find_archive,
             set_archive,
             pick_folder,
             phone_status,

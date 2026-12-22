@@ -1,6 +1,6 @@
 //! The few things the standard library does not offer: the local time zone, the free space of
-//! a disk, hidden files, whether two paths name the same file, whether the computer runs on its
-//! battery.
+//! a disk, the other disks, hidden files, whether two paths name the same file, whether the
+//! computer runs on its battery.
 //!
 //! Windows uses its own API; Linux and macOS use the C library (`localtime_r`, `statvfs`).
 //! Files are hidden only on Windows: elsewhere a name starting with a dot hides them.
@@ -75,6 +75,18 @@ pub fn hide(path: &Path) {
     imp::hide(path)
 }
 
+/// `path` under each of the other drive letters in use, network drives and CDs left out. None
+/// where there are no drive letters, or when `path` does not start with one.
+pub fn on_other_drives(path: &Path) -> Vec<PathBuf> {
+    imp::on_other_drives(path)
+}
+
+/// Does `work`, which looks at drives that may hold no disk, without Windows asking the user to
+/// insert one.
+pub fn without_disk_prompts<T>(work: impl FnOnce() -> T) -> T {
+    imp::without_disk_prompts(work)
+}
+
 /// Whether the computer runs on its battery now. Known on Windows only: elsewhere, never.
 pub fn on_battery() -> bool {
     imp::on_battery()
@@ -89,14 +101,17 @@ pub fn same_file(a: &Path, b: &Path) -> io::Result<bool> {
 mod imp {
     use std::io;
     use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
-
     use std::os::windows::io::AsRawHandle;
+    use std::path::{Component, Path, PathBuf, Prefix};
 
     use windows::Win32::Foundation::{HANDLE, SYSTEMTIME};
     use windows::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_HIDDEN, FILE_FLAGS_AND_ATTRIBUTES, GetDiskFreeSpaceExW,
-        GetFileAttributesW, GetFileInformationByHandle, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+        GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandle, GetLogicalDrives,
+        INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+    };
+    use windows::Win32::System::Diagnostics::Debug::{
+        SEM_FAILCRITICALERRORS, SetThreadErrorMode, THREAD_ERROR_MODE,
     };
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
@@ -148,6 +163,39 @@ mod imp {
         Ok(Some(free))
     }
 
+    pub fn on_other_drives(path: &Path) -> Vec<PathBuf> {
+        // Kinds of drive, as GetDriveTypeW tells them. Most external disks are "fixed".
+        const REMOVABLE: u32 = 2;
+        const FIXED: u32 = 3;
+        let mut parts = path.components();
+        let Some(Component::Prefix(prefix)) = parts.next() else { return Vec::new() };
+        let Prefix::Disk(own) = prefix.kind() else { return Vec::new() };
+        // SAFETY: no arguments; a bit for each letter, from A.
+        let letters = unsafe { GetLogicalDrives() };
+        (b'A'..=b'Z')
+            .filter(|letter| letters & (1 << (letter - b'A')) != 0 && !letter.eq_ignore_ascii_case(&own))
+            .map(|letter| PathBuf::from(format!("{}:\\", char::from(letter))))
+            .filter(|drive| {
+                let name = wide(drive);
+                // SAFETY: `name` is a NUL-terminated wide string that outlives the call.
+                matches!(unsafe { GetDriveTypeW(PCWSTR(name.as_ptr())) }, REMOVABLE | FIXED)
+            })
+            .map(|drive| drive.join(parts.as_path().strip_prefix("\\").unwrap_or(parts.as_path())))
+            .collect()
+    }
+
+    pub fn without_disk_prompts<T>(work: impl FnOnce() -> T) -> T {
+        let mut before = THREAD_ERROR_MODE::default();
+        // SAFETY: `before` outlives the call.
+        let changed = unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&mut before)) }.is_ok();
+        let done = work();
+        if changed {
+            // SAFETY: the mode this thread had.
+            let _ = unsafe { SetThreadErrorMode(before, None) };
+        }
+        done
+    }
+
     /// The volume and the number of a file on it: the same for all its hard links.
     pub fn file_id(path: &Path) -> io::Result<(u32, u64)> {
         let file = std::fs::File::open(path)?;
@@ -181,7 +229,7 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     #[cfg(unix)]
     pub fn local_offset_at(utc: i64) -> i32 {
@@ -222,6 +270,14 @@ mod imp {
         Ok(None)
     }
 
+    pub fn on_other_drives(_path: &Path) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    pub fn without_disk_prompts<T>(work: impl FnOnce() -> T) -> T {
+        work()
+    }
+
     pub fn hide(_path: &Path) {}
 
     pub fn on_battery() -> bool {
@@ -246,6 +302,19 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_is_tried_under_the_other_drive_letters() {
+        let system = std::env::var("SystemDrive").unwrap();
+        let other = if system.eq_ignore_ascii_case("Z:") { "Y:" } else { "Z:" };
+        let found = on_other_drives(Path::new(&format!("{other}\\Foto\\Casa")));
+        assert!(found.contains(&PathBuf::from(format!("{system}\\Foto\\Casa"))), "{found:?}");
+
+        let own = on_other_drives(Path::new(&format!("{}\\Foto", system.to_lowercase())));
+        assert!(!own.contains(&PathBuf::from(format!("{system}\\Foto"))), "{own:?}");
+        assert!(on_other_drives(Path::new("\\\\nas\\foto")).is_empty());
+    }
 
     #[test]
     fn offset_is_within_a_day() {

@@ -1142,6 +1142,36 @@ fn archive_folder_rules() {
 }
 
 #[test]
+fn the_archive_is_found_again_when_its_disk_is_back() {
+    let s = setup();
+    assert_eq!(s.engine.find_archive().unwrap().state, "unset");
+    let (root, away) = (s.dir.path().join("Foto"), s.dir.path().join("Away"));
+    s.engine.set_archive(&root).unwrap();
+    let source = phone();
+    open_mock(&s, source.clone());
+    copy(&s, vec![0, 2], DestRequest::Archive { split_by_date: true, folder: None });
+
+    // Without the disk nothing tells what was copied. A folder of the same name on another disk
+    // is not the archive, and nothing is written there.
+    fs::rename(&root, &away).unwrap();
+    assert_eq!(s.engine.find_archive().unwrap().state, "missing");
+    open_mock(&s, source);
+    assert!(s.engine.items().unwrap().iter().all(|i| i.archived.is_none()));
+    fs::create_dir(&root).unwrap();
+    assert_eq!(s.engine.find_archive().unwrap().state, "missing");
+    assert_eq!(s.engine.open_archive().unwrap_err().code, "archiveMissing");
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+
+    // The disk is back: the photos of the phone already copied are marked by themselves.
+    fs::remove_dir(&root).unwrap();
+    fs::rename(&away, &root).unwrap();
+    let status = s.engine.find_archive().unwrap();
+    assert_eq!((status.state, status.files), ("ready", Some(2)));
+    s.events.wait(|e| matches!(e, Event::ItemsChanged { .. }));
+    assert_eq!(s.engine.items().unwrap().iter().filter(|i| i.archived.is_some()).count(), 2);
+}
+
+#[test]
 fn events_are_camel_case_json() {
     let event = Event::ListingProgress {
         session: 1,

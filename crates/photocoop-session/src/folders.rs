@@ -60,14 +60,20 @@ impl From<NameError> for UiError {
 }
 
 impl Engine {
-    /// The archive folder of the settings, which must be there.
+    /// The archive folder of the settings, which must be there: a folder with the same path on
+    /// another disk, which took the letter of the disk of the archive, is not it.
     pub(crate) fn archive(&self) -> Result<Archive, UiError> {
         let root =
             self.settings().archive.ok_or_else(|| UiError::new("noArchive", "no archive folder chosen"))?;
+        let missing = || UiError::new("archiveMissing", root.display().to_string());
         if !root.is_dir() {
-            return Err(UiError::new("archiveMissing", root.display().to_string()));
+            return Err(missing());
         }
-        Ok(Archive::open_or_create(&root)?)
+        let known = Index::open(&self.index_path())?.archives_at(&root)?;
+        if known.is_empty() {
+            return Ok(Archive::open_or_create(&root)?);
+        }
+        Archive::open(&root)?.filter(|a| known.iter().any(|id| id == a.id())).ok_or_else(missing)
     }
 
     /// The folders of the user in the archive that hold photos: the last used first, then by

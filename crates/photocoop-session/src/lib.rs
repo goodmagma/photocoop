@@ -318,19 +318,35 @@ impl Engine {
 
     pub fn archive_status(&self) -> ArchiveStatus {
         let path = self.settings().archive;
-        let state = match &path {
-            None => "unset",
-            Some(p) if p.is_dir() => "ready",
-            Some(_) => "missing",
+        let archive = self.archive();
+        let state = match &archive {
+            Err(err) if err.code == "noArchive" => "unset",
+            Err(err) if err.code == "archiveMissing" => "missing",
+            // One that cannot be opened is there: opening it tells why.
+            _ => "ready",
         };
-        let ready = path.as_deref().filter(|_| state == "ready");
-        let free = ready.and_then(|p| platform::available_space(p).ok().flatten());
-        let files = ready.and_then(|p| {
-            let archive = Archive::open(p).ok()??;
+        let free = path
+            .as_deref()
+            .filter(|_| state == "ready")
+            .and_then(|p| platform::available_space(p).ok().flatten());
+        let files = archive.ok().and_then(|archive| {
             let index = Index::open(&self.index_path()).ok()?;
             index.count(index.archive_id(&archive).ok()?).ok()
         });
         ArchiveStatus { path: path.map(|p| p.display().to_string()), state, free, files }
+    }
+
+    /// Looks for the archive folder when its disk was away. Once the disk is back, even under
+    /// another drive letter, the archive is the chosen one again, as in [`Engine::set_archive`].
+    pub fn find_archive(&self) -> Result<ArchiveStatus, UiError> {
+        let Some(root) = self.settings().archive else { return Ok(self.archive_status()) };
+        let ids = Index::open(&self.index_path())?.archives_at(&root)?;
+        let Some(found) = Archive::find_again(&root, &ids) else { return Ok(self.archive_status()) };
+        // The user may have chosen another folder in the meantime: a network disk takes a while.
+        if self.settings().archive.as_ref() != Some(&root) {
+            return Ok(self.archive_status());
+        }
+        self.set_archive(&found)
     }
 
     /// Makes `path` the archive folder: creates it and its marker file if needed. The files of
@@ -340,6 +356,8 @@ impl Engine {
             return Err(UiError::new("driveRoot", path.display().to_string()));
         }
         let archive = Archive::open_or_create(path)?;
+        // From now on only this archive is the one of the settings, see [`Engine::archive`].
+        Index::open(&self.index_path())?.archive_id(&archive)?;
         self.update_settings(|s| s.archive = Some(path.to_path_buf()))?;
         if let Some(old) = lock(&self.inner.gallery).take_if(|g| g.archive() != Some(&archive)) {
             old.close();
@@ -508,16 +526,12 @@ impl Engine {
     /// folder is checked in the background for changes made by hand. The gallery already open
     /// is kept.
     pub fn open_archive(&self) -> Result<SessionInfo, UiError> {
-        let root = self.settings().archive.ok_or_else(|| UiError::new("noArchive", "no archive folder"))?;
-        if !root.is_dir() {
-            return Err(UiError::new("archiveMissing", root.display().to_string()));
-        }
-        let archive = Archive::open_or_create(&root)?;
+        let archive = self.archive()?;
         let mut gallery = lock(&self.inner.gallery);
         if let Some(open) = gallery.as_ref().filter(|g| g.archive() == Some(&archive)) {
             return Ok(open.info());
         }
-        let folder = LocalSource::open(&root)?;
+        let folder = LocalSource::open(archive.root())?;
         let session =
             Arc::new(Session::new(self.next_generation(), Handle::Archive(Arc::new(folder), archive)));
         session.load_gallery(&Index::open(&self.index_path())?)?;
@@ -549,12 +563,10 @@ impl Engine {
         self.close_session();
         let generation = self.next_generation();
         let session = Arc::new(Session::new(generation, handle));
-        let archive = self.settings().archive.filter(|p| p.is_dir()).and_then(|root| {
-            Some(ArchiveRef {
-                archive: Archive::open_or_create(&root).ok()?,
-                index_path: self.index_path(),
-                write_lock: self.inner.write_lock.clone(),
-            })
+        let archive = self.archive().ok().map(|archive| ArchiveRef {
+            archive,
+            index_path: self.index_path(),
+            write_lock: self.inner.write_lock.clone(),
         });
         let inner = self.inner.clone();
         let phone = session.is_phone();

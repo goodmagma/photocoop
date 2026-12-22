@@ -120,12 +120,7 @@ impl Engine {
         if !session.is_listed() {
             return Err(UiError::new("busy", "the files are still being listed"));
         }
-        let root = self.settings().archive.ok_or_else(|| UiError::new("noArchive", "no archive folder"))?;
-        if !root.is_dir() {
-            return Err(UiError::new("archiveMissing", root.display().to_string()));
-        }
-        let archive = Archive::open_or_create(&root)?;
-        Ok((session, archive, Index::open(&self.index_path())?))
+        Ok((session, self.archive()?, Index::open(&self.index_path())?))
     }
 
     fn free_plan(

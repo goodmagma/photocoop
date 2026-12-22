@@ -274,6 +274,13 @@ impl Index {
         )?)
     }
 
+    /// The ids, from their markers, of the archives last seen at `root`.
+    pub fn archives_at(&self, root: &Path) -> Result<Vec<String>, IndexError> {
+        let mut stmt = self.conn.prepare("SELECT uid FROM archive WHERE root = ?1")?;
+        let rows = stmt.query_map(params![root.to_string_lossy()], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// A file of the archive with this content, if there is one.
     pub fn find_by_hash(&self, archive_id: i64, hash: &blake3::Hash) -> Result<Option<Photo>, IndexError> {
         let sql = format!(
@@ -828,6 +835,8 @@ mod tests {
         let id = Index::open(&path).unwrap().archive_id(&archive).unwrap();
         let again = Index::open(&path).unwrap();
         assert_eq!(again.archive_id(&archive).unwrap(), id);
+        assert_eq!(again.archives_at(archive.root()).unwrap(), [archive.id()]);
+        assert!(again.archives_at(dir.path()).unwrap().is_empty());
         let version: i64 = again.conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
         assert_eq!(version, MIGRATIONS.len() as i64);
 

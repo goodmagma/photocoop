@@ -6,6 +6,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+use std::iter;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -60,6 +61,17 @@ impl Archive {
         }
         platform::hide(&marker);
         Archive::open(root)?.ok_or_else(|| io::Error::other("the archive marker vanished"))
+    }
+
+    /// Looks again for an archive whose disk was away, known by its id, one of `ids`: at `root`,
+    /// or at the same path under another drive letter, since Windows may give an external disk a
+    /// new one. Another folder found there is left alone.
+    pub fn find_again(root: &Path, ids: &[String]) -> Option<PathBuf> {
+        platform::without_disk_prompts(|| {
+            iter::once(root.to_path_buf())
+                .chain(platform::on_other_drives(root))
+                .find(|path| matches!(Archive::open(path), Ok(Some(found)) if ids.contains(&found.id)))
+        })
     }
 
     pub fn root(&self) -> &Path {
@@ -160,6 +172,23 @@ mod tests {
         let moved = dir.path().join("Moved");
         fs::rename(&root, &moved).unwrap();
         assert_eq!(Archive::open(&moved).unwrap().unwrap().id(), created.id());
+    }
+
+    #[test]
+    fn an_archive_is_found_again_by_its_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Foto");
+        let ids = [Archive::open_or_create(&root).unwrap().id().to_string()];
+        assert_eq!(Archive::find_again(&root, &ids), Some(root.clone()));
+
+        // The disk is away, then another one is there, with a folder of the same name.
+        fs::rename(&root, dir.path().join("Away")).unwrap();
+        assert_eq!(Archive::find_again(&root, &ids), None);
+        fs::create_dir(&root).unwrap();
+        assert_eq!(Archive::find_again(&root, &ids), None);
+        assert!(!root.join(MARKER).exists());
+        Archive::open_or_create(&root).unwrap();
+        assert_eq!(Archive::find_again(&root, &ids), None);
     }
 
     #[test]
