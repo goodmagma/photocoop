@@ -7,6 +7,7 @@ import { byPlace, groupsOf, type Arranged, type Block, type Group } from "../gro
 import { HenNest, HenReading } from "../hen";
 import { num, t, tn, type Key } from "../i18n";
 import { usePlaces, type Places } from "../places";
+import { findSpot, type Spot } from "../spot";
 import { rich, TriCheck } from "../ui";
 import { FindBar, NothingFound } from "./FindBar";
 import type { ViewerFolders } from "./Folders";
@@ -244,8 +245,11 @@ export function GridScreen(props: Props) {
   if (items.some((i) => i.origin === "whatsapp")) filters.push(["whatsapp", "filter.whatsapp"]);
   /** What the map was opened from: coming back to it, the grid is where it was. */
   const beforeMap = useRef<GridView["view"] | null>(null);
+  /** Where the user is, for when the filters or the grouping change; null at the top. */
+  const spot = useRef<Spot | null>(null);
   const pick = (change: Partial<GridView>) => {
     lastClicked.current = null;
+    if (change.view === "years") spot.current = null;
     if (found && change.view) {
       find?.close();
       // Back to what was there before the search, where it was.
@@ -426,6 +430,7 @@ export function GridScreen(props: Props) {
           reading={places.reading}
           onScrolled={() => setView((v) => (v.scrollTo ? { ...v, scrollTo: null } : v))}
           scrolled={found && find ? find.scrolled : scrolled}
+          spot={found ? null : spot}
           gallery={!!gallery}
           picking={picking}
         />
@@ -528,15 +533,45 @@ interface TilesProps {
   reading: boolean;
   onScrolled: () => void;
   scrolled: { current: number };
+  /** Where the user is in the list; null when a new list starts from the top, as the photos found. */
+  spot: { current: Spot | null } | null;
   /** The look of the archive: no marks of what is already in it. */
   gallery: boolean;
   /** Files can be chosen: circles to tick, a button to see one larger. */
   picking: boolean;
 }
 
+interface Layout {
+  list: Item[];
+  width: number;
+  tile: number;
+  rows: Row[];
+  height: number;
+}
+
+type TileRow = Extract<Row, { kind: "tiles" }>;
+
+/** The first row of photos not hidden by the title at the top, when scrolled `at`. */
+const firstRow = ({ rows, tile }: Layout, at: number) =>
+  rows.find((r): r is TileRow => r.kind === "tiles" && r.top + tile >= at + HEADER);
+
+const headOf = ({ rows }: Layout, group: number) => rows.find((r) => r.kind === "head" && r.group === group);
+
+const rowOf = ({ rows }: Layout, item: number) =>
+  rows.find((r): r is TileRow => r.kind === "tiles" && r.from <= item && item < r.to);
+
+/** Where the user is when scrolled `at`. */
+function spotAt(layout: Layout, at: number): Spot | null {
+  const row = at > 0 ? firstRow(layout, at) : undefined;
+  if (!row) return null;
+  const head = (headOf(layout, row.group)?.top ?? 0) >= at;
+  return { item: layout.list[row.from], head, offset: row.top - at };
+}
+
 /** The months, days or places: only the rows on screen are drawn. */
 function Tiles(props: TilesProps) {
-  const { session, arranged, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled, gallery, picking } = props;
+  const { session, arranged, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled, spot, gallery, picking } =
+    props;
   const { list, groups, blocks } = arranged;
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -552,7 +587,7 @@ function Tiles(props: TilesProps) {
     return () => observer.disconnect();
   }, []);
 
-  const layout = useMemo(() => {
+  const layout = useMemo((): Layout => {
     const inner = Math.max(0, box.width - 2 * PAD);
     const cols = Math.max(1, Math.floor((inner + GAP) / (view.zoom + GAP)));
     const tile = Math.max(40, (inner - GAP * (cols - 1)) / cols);
@@ -585,27 +620,48 @@ function Tiles(props: TilesProps) {
   /** What is listed, and how: the filters are in it by name, since their list is a new one each time. */
   const content = [view.view, view.filters, view.place, view.onlyNew, props.looked].join();
 
-  // A new filter or grouping starts from the top; a year picked in the years view goes to it;
-  // coming back from a copy goes back to where the grid was.
+  // Where the grid was last put, and not by the user: `spot` changes only when the user scrolls,
+  // so that filters turned on and off come back to the same photos.
+  const placed = useRef<number | null>(null);
+  const floor = useRef<HTMLDivElement>(null);
+  const moveTo = (el: HTMLElement, y: number) => {
+    // The last photos can be at the top too, with room under them: otherwise the title at the top
+    // would be of another month, or of another year.
+    if (floor.current) floor.current.style.minHeight = `${Math.max(0, y) + el.clientHeight}px`;
+    el.scrollTop = Math.max(0, y);
+    placed.current = el.scrollTop;
+    // The browser tells of a scroll only when the position changes.
+    scrolled.current = el.scrollTop;
+    setTop(el.scrollTop);
+  };
+
+  // A new filter or grouping stays in the same month: at the top of the list, photos of another
+  // year could be chosen by mistake. A year picked in the years view goes to it; coming back from
+  // a copy goes back to where the grid was.
   const restored = useRef(false);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !box.width) return;
-    let y = restored.current ? 0 : scrolled.current;
+    const back = restored.current ? 0 : scrolled.current;
     restored.current = true;
     if (view.scrollTo) {
       const g = groups.findIndex((g) => g.year === view.scrollTo);
-      const row = layout.rows.find((r) => r.kind === "head" && r.group === g);
-      y = row?.top ?? 0;
+      if (spot && g >= 0) spot.current = { item: list[groups[g].from], head: true, offset: HEADER };
+      moveTo(el, headOf(layout, g)?.top ?? 0);
       onScrolled();
+    } else if (back || !spot?.current) {
+      moveTo(el, back);
+      if (spot) spot.current ??= spotAt(layout, back);
+    } else {
+      const { group, item } = findSpot(spot.current, list, groups);
+      const row = item === null ? undefined : rowOf(layout, item);
+      moveTo(el, row ? row.top - spot.current.offset : (headOf(layout, group)?.top ?? 0));
     }
-    el.scrollTop = y;
-    setTop(y);
     // Only when the content changes, not on every scroll or resize.
   }, [content, box.width > 0]);
 
   // Zooming, and places that arrive meanwhile, keep the first visible photo where it is: it is
-  // looked for in the layout on screen. A new filter or grouping does not: see above.
+  // looked for in the layout on screen. For a new filter or grouping see above.
   const onScreen = useRef({ layout, content });
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -614,15 +670,11 @@ function Tiles(props: TilesProps) {
     if (!el || !old.layout.width || old.layout === layout || old.content !== content) return;
     const at = el.scrollTop;
     if (!at) return;
-    const first = old.layout.rows.find((r) => r.kind === "tiles" && r.top + old.layout.tile >= at + HEADER);
-    if (first?.kind !== "tiles") return;
+    const first = firstRow(old.layout, at);
+    if (!first) return;
     const id = old.layout.list[first.from].id;
-    const idx = layout.list.findIndex((i) => i.id === id);
-    const row = layout.rows.find((r) => r.kind === "tiles" && r.from <= idx && idx < r.to);
-    if (row && row.top !== first.top) {
-      el.scrollTop = Math.max(0, at + row.top - first.top);
-      setTop(el.scrollTop);
-    }
+    const row = rowOf(layout, layout.list.findIndex((i) => i.id === id));
+    if (row && row.top !== first.top) moveTo(el, at + row.top - first.top);
   }, [layout, content]);
 
   const chosenIn = useMemo(() => {
@@ -678,14 +730,20 @@ function Tiles(props: TilesProps) {
       className={`scroll ${selected.size || (gallery && picking) ? "selecting" : ""}`}
       ref={scroller}
       onScroll={(e) => {
-        scrolled.current = e.currentTarget.scrollTop;
-        setTop(scrolled.current);
+        const at = e.currentTarget.scrollTop;
+        scrolled.current = at;
+        setTop(at);
+        if (placed.current !== null && Math.abs(at - placed.current) <= 1) return;
+        placed.current = null;
+        if (spot) spot.current = spotAt(layout, at);
+        // The room under the last photos goes once it is out of sight.
+        if (floor.current && at + e.currentTarget.clientHeight <= layout.height) floor.current.style.minHeight = "";
       }}
     >
       {pinned &&
         top > 0 &&
         head(pinned.group, { marginBottom: -HEADER, transform: `translateY(${pinned.shift}px)`, zIndex: 4 }, "pinned")}
-      <div style={{ height: layout.height }} />
+      <div ref={floor} style={{ height: layout.height }} />
       {shown.map((row) =>
         row.kind === "head" ? (
           head(row.group, { top: row.top })

@@ -35,6 +35,8 @@ export interface Arranged {
 
 const dateOf = (item: Item) => (item.taken === null ? null : wallClock(item.taken));
 const dayKey = (d: Date | null) => d?.toISOString().slice(0, 10) ?? "";
+/** The day a file was taken, "2026-12-30"; empty without a date. */
+export const dayOf = (item: Item) => dayKey(dateOf(item));
 
 /** The groups of files sorted by date, newest first. */
 export function groupsOf(list: Item[], by: "years" | "months" | "days"): Group[] {
@@ -76,7 +78,7 @@ export function byPlace(sorted: Item[], places: Map<number, Place>, unread: Set<
         (unread.has(item.id) ? waiting : none).push(item);
         continue;
       }
-      const day = dayKey(dateOf(item));
+      const day = dayOf(item);
       const towns = days.get(day) ?? new Map<string, { place: Place; items: Item[] }>();
       days.set(day, towns);
       const key = townKey(place);
