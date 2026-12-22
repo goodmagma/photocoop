@@ -1,8 +1,9 @@
 //! When a photo was taken, from the best clue available.
 //!
-//! In order: the EXIF date, the date in the file name, the creation time of a video, the
-//! file's modification time. The result is the local wall-clock time, which decides the
-//! year and month folder in the archive and the group in the gallery.
+//! In order: the EXIF date of the shot, the date in the file name, the creation time of a video,
+//! the EXIF date of the last change, the file's modification time. The result is the local
+//! wall-clock time, which decides the year and month folder in the archive and the group in the
+//! gallery.
 
 use crate::datetime::DateTime;
 use crate::metadata::Metadata;
@@ -75,6 +76,9 @@ pub fn taken(file_name: &str, meta: Option<&Metadata>, modified: Option<i64>, cl
     }
     if let Some(created) = meta.and_then(|m| m.video_created) {
         return Some(from_utc(created, DateSource::Video));
+    }
+    if let Some((local, offset)) = meta.and_then(|m| m.exif_changed) {
+        return Some(Taken { local, offset, has_time: true, source: DateSource::Exif });
     }
     modified
 }
@@ -150,6 +154,18 @@ mod tests {
         let later = dt(2026, 12, 2, 9, 0, 0).seconds();
         let t = taken("IMG-20261125-WA0001.jpg", None, Some(later), Clock::WallClock).unwrap();
         assert_eq!((t.local, t.has_time), (dt(2026, 11, 25, 0, 0, 0), false));
+    }
+
+    #[test]
+    fn the_name_beats_the_date_of_an_edit() {
+        let edited = dt(2023, 8, 1, 10, 0, 0);
+        let meta = Metadata { exif_changed: Some((edited, None)), ..Metadata::default() };
+        let later = Some(dt(2024, 2, 3, 9, 0, 0).seconds());
+        let t = taken("IMG_20200713_101010.jpg", Some(&meta), later, Clock::WallClock).unwrap();
+        assert_eq!((t.local, t.source), (dt(2020, 7, 13, 10, 10, 10), DateSource::FileName));
+        // With no date in the name it is still better than that of the file.
+        let t = taken("photo.jpg", Some(&meta), later, Clock::WallClock).unwrap();
+        assert_eq!((t.local, t.source), (edited, DateSource::Exif));
     }
 
     #[test]

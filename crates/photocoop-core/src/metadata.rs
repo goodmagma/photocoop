@@ -15,6 +15,9 @@ pub struct Metadata {
     /// When the photo was taken, from EXIF: the camera's wall clock and, when the camera
     /// wrote it, the offset from UTC in seconds.
     pub exif_taken: Option<(DateTime, Option<i32>)>,
+    /// When the photo was last changed, from EXIF, if that is the only date it has. It may be
+    /// the day of the shot or, years later, that of an edit.
+    pub exif_changed: Option<(DateTime, Option<i32>)>,
     /// When the video was recorded, from its container: Unix seconds (UTC).
     pub video_created: Option<i64>,
     /// Latitude and longitude in decimal degrees.
@@ -55,13 +58,11 @@ fn parse<R: Read>(source: MediaSource<R>) -> Result<Metadata, String> {
 }
 
 fn from_exif(exif: &Exif) -> Metadata {
-    let taken = [ExifTag::DateTimeOriginal, ExifTag::CreateDate, ExifTag::ModifyDate]
-        .into_iter()
-        .filter_map(|tag| exif.get(tag)?.as_datetime())
-        .map(wall_clock)
-        .find(|(t, _)| t.is_plausible());
+    let date = |tag| exif.get(tag)?.as_datetime().map(wall_clock).filter(|(t, _)| t.is_plausible());
+    let taken = date(ExifTag::DateTimeOriginal).or_else(|| date(ExifTag::CreateDate));
     Metadata {
         exif_taken: taken,
+        exif_changed: if taken.is_none() { date(ExifTag::ModifyDate) } else { None },
         video_created: None,
         location: exif.gps_info().and_then(location),
         make: text(exif.get(ExifTag::Make)),
@@ -80,6 +81,7 @@ fn from_track(track: &TrackInfo) -> Metadata {
     });
     Metadata {
         exif_taken: None,
+        exif_changed: None,
         video_created: created.filter(|secs| DateTime::from_seconds(*secs).is_plausible()),
         location: track.gps_info().and_then(location),
         make: text(track.get(TrackInfoTag::Make)),
@@ -169,6 +171,26 @@ pub(crate) mod samples {
         out
     }
 
+    /// A JPEG whose only date is that of an edit, such as "2023:08:01 10:00:00".
+    pub fn jpeg_edited(changed: &str) -> Vec<u8> {
+        let mut jpeg = jpeg(ifd(&[ascii(0x0132, changed)], 8));
+        // `nom-exif` does not read files smaller than 128 bytes.
+        jpeg.resize(200, 0);
+        jpeg
+    }
+
+    /// A JPEG holding only an EXIF segment, made of these IFDs.
+    fn jpeg(ifds: Vec<u8>) -> Vec<u8> {
+        let mut tiff = b"II\x2A\x00\x08\x00\x00\x00".to_vec();
+        tiff.extend(ifds);
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        jpeg.extend(((2 + 6 + tiff.len()) as u16).to_be_bytes());
+        jpeg.extend(b"Exif\0\0");
+        jpeg.extend(tiff);
+        jpeg.extend([0xFF, 0xD9]);
+        jpeg
+    }
+
     /// A JPEG holding only an EXIF segment: taken on 2026-11-27 at 20:10:03, UTC+1, in Rome.
     pub fn jpeg_with_exif() -> Vec<u8> {
         let mut exif_ifd = vec![
@@ -203,17 +225,7 @@ pub(crate) mod samples {
             long(0x8769, exif_at as u32),
             long(0x8825, gps_at as u32),
         ];
-        let mut tiff = b"II\x2A\x00\x08\x00\x00\x00".to_vec();
-        tiff.extend(ifd(&ifd0, 8));
-        tiff.extend(ifd(&exif_ifd, exif_at));
-        tiff.extend(ifd(&gps_ifd, gps_at));
-
-        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
-        jpeg.extend(((2 + 6 + tiff.len()) as u16).to_be_bytes());
-        jpeg.extend(b"Exif\0\0");
-        jpeg.extend(tiff);
-        jpeg.extend([0xFF, 0xD9]);
-        jpeg
+        jpeg([ifd(&ifd0, 8), ifd(&exif_ifd, exif_at), ifd(&gps_ifd, gps_at)].concat())
     }
 
     fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
@@ -265,7 +277,14 @@ mod tests {
         assert_eq!(meta.orientation, Some(6));
         let (lat, lon) = meta.location.unwrap();
         assert!((lat - 41.89).abs() < 1e-6 && (lon - 12.49).abs() < 1e-6, "{lat} {lon}");
-        assert_eq!(meta.video_created, None);
+        assert_eq!((meta.exif_changed, meta.video_created), (None, None));
+    }
+
+    #[test]
+    fn the_date_of_an_edit_is_not_that_of_the_shot() {
+        let meta = read_bytes(samples::jpeg_edited("2023:08:01 10:00:00")).unwrap();
+        assert_eq!(meta.exif_taken, None);
+        assert_eq!(meta.exif_changed, Some((DateTime::new(2023, 8, 1, 10, 0, 0).unwrap(), None)));
     }
 
     #[test]

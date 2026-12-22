@@ -426,7 +426,9 @@ off, most of them on many phones) are scanned despite their `.nomedia`; `Sent` f
 - Other name patterns: `IMG_20260806_143012.jpg`, `20260806_143012.jpg` (Samsung),
   `PXL_20260806_143012345.jpg` (Pixel, in UTC), `Screenshot_20260806-143012.png`,
   `Screenshot_2026-08-06-14-30-12-345_app.jpg`, Unix milliseconds (`FB_IMG_1786026612000.jpg`).
-- Fallback order: EXIF, file name, video container metadata, file modification time.
+- Fallback order: EXIF date of the shot, file name, video container metadata, EXIF date of the
+  last change, file modification time. The date of the last change may be that of an edit, years
+  after the shot: up to 0.3.2 it came before the file name.
 - Dates are kept as the local wall-clock time of the photo, with its UTC offset when known: the
   year and month folder is where the photo was taken, not where the computer is.
 - Always store the date source (`exif`, `filename`, `video`, `modified`) and the origin
