@@ -2,8 +2,10 @@
 //!
 //! In order: the EXIF date of the shot, the date in the file name, the creation time of a video,
 //! the EXIF date of the last change, the file's modification time. The result is the local
-//! wall-clock time, which decides the year and month folder in the archive and the group in the
-//! gallery.
+//! wall-clock time, which decides the year and month folder in the archive, the group in the
+//! gallery, and the date of the copy in the file manager.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::datetime::DateTime;
 use crate::metadata::Metadata;
@@ -63,10 +65,12 @@ pub fn taken(file_name: &str, meta: Option<&Metadata>, modified: Option<i64>, cl
             Taken { local: found.date, offset: None, has_time: found.has_time, source: DateSource::FileName }
         };
         // WhatsApp names give the day only: the modification time, if it falls on that day,
-        // gives the time too.
+        // gives the time too. Not midnight: copies have it when the time is not known (see
+        // `time_of_copy`).
         if !found.has_time
             && let Some(m) = modified
             && m.local.same_day(&found.date)
+            && m.local != found.date
         {
             result.local = m.local;
             result.offset = m.offset;
@@ -81,6 +85,19 @@ pub fn taken(file_name: &str, meta: Option<&Metadata>, modified: Option<i64>, cl
         return Some(Taken { local, offset, has_time: true, source: DateSource::Exif });
     }
     modified
+}
+
+/// The modification time to give to a copy, so that the file manager shows the date of the photo:
+/// the one the phone has may be that of a move to a new phone, years later. It is the wall clock
+/// where the photo was taken, as the computer shows it, so the day is always that of the archive.
+/// `None` when nothing is better than the modification time of the original.
+pub fn time_of_copy(taken: Option<&Taken>) -> Option<SystemTime> {
+    let taken = taken.filter(|t| t.source != DateSource::Modified)?;
+    let wall = taken.local.seconds();
+    // The offset is that of an instant, not of a wall clock: a first guess finds the instant.
+    let near = wall - i64::from(local_offset_at(wall));
+    let utc = wall - i64::from(local_offset_at(near));
+    Some(UNIX_EPOCH + Duration::from_secs(u64::try_from(utc).ok()?))
 }
 
 fn from_modified(modified: i64, clock: Clock) -> Option<Taken> {
@@ -166,6 +183,41 @@ mod tests {
         // With no date in the name it is still better than that of the file.
         let t = taken("photo.jpg", Some(&meta), later, Clock::WallClock).unwrap();
         assert_eq!((t.local, t.source), (edited, DateSource::Exif));
+    }
+
+    #[test]
+    fn a_copy_has_the_date_of_the_photo() {
+        // Winter, summer, the hours around the changes of the clock in Europe and in America, and
+        // a photo taken where it was still the year before.
+        for (local, offset) in [
+            (dt(2020, 1, 15, 12, 0, 0), None),
+            (dt(2020, 7, 13, 10, 10, 10), None),
+            (dt(2021, 3, 28, 0, 0, 0), None),
+            (dt(2021, 3, 28, 5, 0, 0), None),
+            (dt(2021, 10, 31, 0, 0, 0), None),
+            (dt(2021, 11, 7, 0, 0, 0), None),
+            (dt(2020, 12, 31, 20, 0, 0), Some(-18_000)),
+        ] {
+            let photo = Taken { local, offset, has_time: true, source: DateSource::Exif };
+            let time = time_of_copy(Some(&photo)).unwrap().duration_since(UNIX_EPOCH).unwrap();
+            let shown = from_modified(time.as_secs() as i64, Clock::Utc).unwrap();
+            assert_eq!(shown.local, local);
+        }
+        let file = Taken {
+            local: dt(2020, 1, 1, 0, 0, 0),
+            offset: None,
+            has_time: true,
+            source: DateSource::Modified,
+        };
+        assert_eq!((time_of_copy(Some(&file)), time_of_copy(None)), (None, None));
+    }
+
+    #[test]
+    fn a_copy_with_only_the_day_does_not_get_a_time() {
+        let name = "IMG-20261125-WA0001.jpg";
+        let photo = taken(name, None, None, Clock::WallClock).unwrap();
+        let time = time_of_copy(Some(&photo)).unwrap().duration_since(UNIX_EPOCH).unwrap();
+        assert_eq!(taken(name, None, Some(time.as_secs() as i64), Clock::Utc), Some(photo));
     }
 
     #[test]

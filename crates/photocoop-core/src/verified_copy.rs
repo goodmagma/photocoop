@@ -111,6 +111,11 @@ impl Staged {
         self.bytes
     }
 
+    /// Changes the modification time of the file. Best effort: only the file manager shows it.
+    pub fn set_modified(&self, time: SystemTime) {
+        let _ = File::options().write(true).open(&self.tmp.path).and_then(|file| file.set_modified(time));
+    }
+
     /// Moves the file to `dest`, creating its folder. If `dest` holds the same content,
     /// nothing is written ([`Outcome::AlreadyPresent`]); if it holds different content, the
     /// file gets a numbered name (`IMG_1 (1).jpg`).

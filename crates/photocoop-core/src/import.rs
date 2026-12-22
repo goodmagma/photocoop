@@ -17,7 +17,7 @@
 //! phone goes away it waits for it, then resumes from the file it was copying. An interrupted
 //! import resumes when run again with the same files: those copied are skipped.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,6 +34,7 @@ use crate::paths::sanitize_component;
 use crate::platform;
 use crate::scan::{MediaKind, Origin, media_kind};
 use crate::source::{ErrorKind, Source, SourceEntry, SourceError};
+use crate::thumbnail::HEAD_LEN;
 use crate::verified_copy::{CopyError, Outcome, Staged, stage};
 
 /// How long one reconnection attempt may take before the cancel flag is checked again.
@@ -523,6 +524,9 @@ fn copy_to_archive(
     let name = entry.name();
     let meta = metadata::read(staged.path()).ok();
     let taken = dating::taken(name, meta.as_ref(), entry.modified, source.clock());
+    if let Some(time) = dating::time_of_copy(taken.as_ref()) {
+        staged.set_modified(time);
+    }
     let day = taken.map(|t| t.local).unwrap_or_else(today);
     let dir = match folder {
         Some(dir) => archive.path_of(dir),
@@ -558,19 +562,49 @@ fn copy_to_folder(
     progress: &mut dyn FnMut(u64),
 ) -> Result<FileResult, Failure> {
     let dest = dir.join(safe_name(entry.name()));
-    // An earlier run copied it: same size and same date, which PhotoCoop set itself.
-    if let Some(modified) = modified_time(source, entry)
-        && let Ok(meta) = fs::metadata(&dest)
-        && meta.len() == entry.size
-        && meta.modified().is_ok_and(|m| close(m, modified))
-    {
+    if copied_before(source, entry, &dest)? {
         return Ok(FileResult::AlreadyThere(dest));
     }
-    let copied = stage_from(source, entry, tmp, cancel, progress)?.commit(&dest)?;
+    let staged = stage_from(source, entry, tmp, cancel, progress)?;
+    if let Some(time) = date_of_copy(source, entry, staged.path()) {
+        staged.set_modified(time);
+    }
+    let copied = staged.commit(&dest)?;
     Ok(match copied.outcome {
         Outcome::Copied => FileResult::Copied(copied.path),
         Outcome::AlreadyPresent => FileResult::AlreadyThere(copied.path),
     })
+}
+
+/// Whether an earlier run copied `entry` to `dest`: same size, and the date PhotoCoop gave it.
+/// Up to 0.3.2 that was the one of the source. Now it is the date of the photo, which says
+/// nothing about the file of the source: the start of both must be the same too.
+fn copied_before(source: &dyn Source, entry: &SourceEntry, dest: &Path) -> Result<bool, Failure> {
+    let Ok(meta) = fs::metadata(dest) else { return Ok(false) };
+    let Ok(found) = meta.modified() else { return Ok(false) };
+    if meta.len() != entry.size {
+        return Ok(false);
+    }
+    if modified_time(source, entry).is_some_and(|time| close(found, time)) {
+        return Ok(true);
+    }
+    if !date_of_copy(source, entry, dest).is_some_and(|time| close(found, time)) {
+        return Ok(false);
+    }
+    let start = match source.read_at(entry, 0, HEAD_LEN) {
+        Err(err) if err.kind == ErrorKind::Unsupported => return Ok(false),
+        start => start?,
+    };
+    let mut copy = Vec::with_capacity(HEAD_LEN);
+    let read = File::open(dest).and_then(|file| file.take(HEAD_LEN as u64).read_to_end(&mut copy));
+    Ok(read.is_ok() && copy == start)
+}
+
+/// The date of the photo of `entry` for its copy at `path`, if there is one better than the date
+/// of the file.
+fn date_of_copy(source: &dyn Source, entry: &SourceEntry, path: &Path) -> Option<SystemTime> {
+    let meta = metadata::read(path).ok();
+    dating::time_of_copy(dating::taken(entry.name(), meta.as_ref(), entry.modified, source.clock()).as_ref())
 }
 
 fn stage_from(
@@ -792,11 +826,55 @@ mod tests {
         assert_eq!(wa.origin, Origin::WhatsApp);
         no_leftovers(s.archive.root());
 
-        // The copies carry the phone's dates.
-        let video = s.archive.path_of("2025/01/VID_20250102_101010.mp4");
-        let entry = entries(&source).into_iter().find(|e| e.name() == "VID_20250102_101010.mp4").unwrap();
-        let expected = modified_time(&source, &entry).unwrap();
-        assert!(close(fs::metadata(video).unwrap().modified().unwrap(), expected));
+        // The copies have the dates of the photos, or that of the phone when there is no other.
+        for (path, date) in [
+            ("2024/03/IMG-20240305-WA0001.jpg", "2024-03-05 00:00:00"),
+            ("2024/06/big.jpg", "2024-06-30 12:00:00"),
+            ("2025/01/VID_20250102_101010.mp4", "2025-01-02 10:10:10"),
+            ("2026/11/IMG_20200101_000000.jpg", "2026-11-27 20:10:03"),
+        ] {
+            assert_eq!(shown(&s.archive.path_of(path)), date, "{path}");
+        }
+    }
+
+    /// The date the file manager shows for a file.
+    fn shown(path: &Path) -> String {
+        let time = fs::metadata(path).unwrap().modified().unwrap();
+        let utc = time.duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        DateTime::from_seconds(utc + i64::from(platform::local_offset_at(utc))).to_string()
+    }
+
+    #[test]
+    fn an_edited_photo_goes_by_the_date_in_its_name() {
+        let s = setup();
+        let source = MockSource::new("mock:phone", "Mock phone")
+            .with_file(
+                &format!("{CAMERA}/IMG_20200713_101010.jpg"),
+                samples::jpeg_edited("2023:08:01 10:00:00"),
+                Some(wall(2023, 8, 1)),
+            )
+            .with_file(
+                &format!("{CAMERA}/photo.jpg"),
+                samples::jpeg_edited("2022:02:02 10:00:00"),
+                Some(wall(2023, 8, 1)),
+            );
+        import(&source, &s.dest(true), &ImportOptions::default());
+        assert_eq!(s.files(), ["2020/07/IMG_20200713_101010.jpg", "2022/02/photo.jpg"]);
+        assert_eq!(shown(&s.archive.path_of("2020/07/IMG_20200713_101010.jpg")), "2020-07-13 10:10:10");
+    }
+
+    #[test]
+    fn a_copy_between_folders_gets_the_date_of_the_photo_too() {
+        let s = setup();
+        let source = phone();
+        import(&source, &s.folder("Mare"), &ImportOptions::default());
+        // As a copy made up to 0.3.2: with the date of the phone.
+        let old = s.archive.path_of("Mare/IMG-20240305-WA0001.jpg");
+        let phone_time = UNIX_EPOCH + Duration::from_secs(wall(2026, 1, 1) as u64);
+        File::options().write(true).open(&old).unwrap().set_modified(phone_time).unwrap();
+        import(&source, &s.folder("Natale"), &ImportOptions::default());
+        assert_eq!(shown(&s.archive.path_of("Natale/IMG-20240305-WA0001.jpg")), "2024-03-05 00:00:00");
+        assert_eq!(fs::metadata(old).unwrap().modified().unwrap(), phone_time);
     }
 
     const IN_NATALE: [&str; 4] = [
@@ -1121,13 +1199,63 @@ mod tests {
         );
         no_leftovers(&s.other);
 
-        // Run again: recognised by size and date, nothing is read.
+        assert_eq!(shown(&s.other.join("IMG-20240305-WA0001.jpg")), "2024-03-05 00:00:00");
+        assert_eq!(shown(&s.other.join("IMG_20200101_000000.jpg")), "2026-11-27 20:10:03");
+
+        // Run again: recognised by size, date and start, no file is read whole.
         let opened = source.opened().len();
         let summary = import(&source, &folder, &ImportOptions::default());
         assert_eq!((summary.copied, summary.already), (0, 4));
         assert_eq!(source.opened().len(), opened);
+        // Not even the start of the one that has the date of the phone.
+        assert_eq!(source.pieces().len(), 3);
         // The archive did not change.
         assert_eq!(s.files().len(), 4);
+    }
+
+    #[test]
+    fn copies_with_the_date_of_the_phone_are_still_recognised() {
+        let s = setup();
+        let source = phone();
+        let folder = Destination::Folder(&s.other);
+        import(&source, &folder, &ImportOptions::default());
+        for entry in entries(&source) {
+            let time = modified_time(&source, &entry).unwrap();
+            let copy = File::options().write(true).open(s.other.join(entry.name())).unwrap();
+            copy.set_modified(time).unwrap();
+        }
+        let opened = source.opened().len();
+        assert_eq!(import(&source, &folder, &ImportOptions::default()).already, 4);
+        assert_eq!((source.opened().len(), source.pieces().len()), (opened, 0));
+    }
+
+    #[test]
+    fn another_photo_with_the_same_name_size_and_date_is_copied() {
+        let s = setup();
+        let camera = |byte| {
+            MockSource::new("mock:camera", "Mock camera").with_file(
+                "DCIM/Camera/IMG_20200713_101010.dng",
+                vec![byte; 100_000],
+                Some(wall(2023, 8, 1)),
+            )
+        };
+        let folder = Destination::Folder(&s.other);
+        import(&camera(1), &folder, &ImportOptions::default());
+        let summary = import(&camera(2), &folder, &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already), (1, 0));
+        assert_eq!(fs::read(s.other.join("IMG_20200713_101010 (1).dng")).unwrap(), vec![2u8; 100_000]);
+    }
+
+    #[test]
+    fn a_cable_pulled_while_looking_for_earlier_copies_is_waited_for() {
+        let s = setup();
+        let source = phone();
+        let folder = Destination::Folder(&s.other);
+        import(&source, &folder, &ImportOptions::default());
+        source.add_fault(Fault::Unplug { path: format!("{CAMERA}/VID_20250102_101010.mp4"), after: 0 });
+        let summary = import(&source, &folder, &ImportOptions::default());
+        assert_eq!((summary.copied, summary.already, summary.reconnections), (0, 4, 1));
+        assert_eq!((summary.failed.len(), summary.stopped), (0, None));
     }
 
     #[test]

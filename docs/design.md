@@ -429,6 +429,15 @@ off, most of them on many phones) are scanned despite their `.nomedia`; `Sent` f
 - Fallback order: EXIF date of the shot, file name, video container metadata, EXIF date of the
   last change, file modification time. The date of the last change may be that of an edit, years
   after the shot: up to 0.3.2 it came before the file name.
+- A copy has the date of the photo as its modification time, so the file manager shows the year of
+  the folder it is in. Up to 0.3.2 it kept the time of the phone's file, which may be years later:
+  that of a move to a new phone, for example. Only the time of the copy on the disk is set: not a
+  byte of the photo changes, nor anything on the phone. Without a better date the time of the
+  original stays, and so do the times of the files already in the archive.
+  - It is the wall clock where the photo was taken, so the day is the one PhotoCoop shows. When only
+    the day is known the time is midnight, which is not read back as a time.
+  - A copy into another folder was recognised, when made again, by its size and by the time of the
+    phone. Now by its size, by the date of the photo and by the first 70 KB, read from both.
 - Dates are kept as the local wall-clock time of the photo, with its UTC offset when known: the
   year and month folder is where the photo was taken, not where the computer is.
 - Always store the date source (`exif`, `filename`, `video`, `modified`) and the origin
@@ -519,7 +528,7 @@ would be a folder by date.
 1. Discover: list the files of the source.
 2. Diff against the index: quick check on path, size and mtime, then hash.
 3. Copy into a temporary file inside the archive, hashing while reading.
-4. Verify: hash the copied file again and compare.
+4. Verify: hash the copied file again and compare. Give it the date of the photo.
 5. Commit: atomic rename into place, then write the index.
 6. De-duplicate by content: the same photo in `Sent`, in the camera and in several chats is
    archived once.

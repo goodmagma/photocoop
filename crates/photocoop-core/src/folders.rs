@@ -15,6 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::archive::{self, Archive};
+use crate::dating;
 use crate::index::{Index, IndexError, Photo};
 use crate::paths::RESERVED_NAMES;
 use crate::platform;
@@ -207,7 +208,8 @@ pub fn copy_photo(archive: &Archive, index: &Index, photo: &Photo, dir: &str) ->
     let source = archive.path_of(&photo.rel_path);
     let name = photo.rel_path.rsplit('/').next().unwrap_or(&photo.rel_path);
     let mut reader = File::open(&source)?;
-    let modified = fs::metadata(&source).and_then(|m| m.modified()).ok();
+    let modified = dating::time_of_copy(photo.taken.as_ref())
+        .or_else(|| fs::metadata(&source).and_then(|m| m.modified()).ok());
     let tmp = archive.tmp_dir();
     let staged = verified_copy::stage(&mut reader, &tmp, name, Some(photo.size), modified, &mut |_| {})
         .map_err(io_error)?;
