@@ -760,8 +760,11 @@ impl Index {
     }
 }
 
-const PHOTO_COLUMNS: &str =
-    "id, rel_path, hash, size, kind, origin, taken_local, taken_offset, taken_has_time, taken_source";
+/// A file that was already in the archive folder has no origin but what its name tells: one with
+/// the camera in its metadata is a photo of a camera, whatever its name.
+const PHOTO_COLUMNS: &str = "id, rel_path, hash, size, kind,
+    CASE WHEN origin = 'other' AND (make IS NOT NULL OR model IS NOT NULL) THEN 'camera' ELSE origin END,
+    taken_local, taken_offset, taken_has_time, taken_source";
 
 fn hash_column(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<blake3::Hash> {
     let hash: Vec<u8> = r.get(i)?;
@@ -772,6 +775,12 @@ fn hash_column(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<blake3::Hash
 }
 
 fn photo_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Photo> {
+    let rel_path: String = r.get(1)?;
+    let origin = match Origin::parse(&r.get::<_, String>(5)?) {
+        // Guessed again: what the names tell may be more than when it was recorded.
+        None | Some(Origin::Other) => Origin::guess(rel_path.rsplit('/').next().unwrap_or(&rel_path)),
+        Some(origin) => origin,
+    };
     let taken = match (r.get::<_, Option<i64>>(6)?, r.get::<_, Option<String>>(9)?) {
         (Some(local), Some(source)) => DateSource::parse(&source).map(|source| Taken {
             local: DateTime::from_seconds(local),
@@ -783,11 +792,11 @@ fn photo_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Photo> {
     };
     Ok(Photo {
         id: r.get(0)?,
-        rel_path: r.get(1)?,
+        rel_path,
         hash: hash_column(r, 2)?,
         size: r.get::<_, i64>(3)? as u64,
         kind: MediaKind::parse(&r.get::<_, String>(4)?).unwrap_or(MediaKind::Photo),
-        origin: Origin::parse(&r.get::<_, String>(5)?).unwrap_or(Origin::Other),
+        origin,
         taken,
     })
 }
@@ -1028,6 +1037,36 @@ mod tests {
 
         let report = index.rescan(&archive, &mut |_, _| {}).unwrap();
         assert_eq!((report.added, report.removed, report.unchanged), (0, 0, 2));
+    }
+
+    #[test]
+    fn photos_of_a_camera_are_told_from_the_others() {
+        let (dir, archive, index, id) = setup();
+        for (name, content) in [
+            ("Laura al mare.jpg", samples::jpeg_with_exif()),
+            ("DSC_0123.JPG", b"named by a camera".to_vec()),
+            ("ricetta.jpg", b"downloaded".to_vec()),
+            ("Screenshot_20261127-201003.jpg", samples::jpeg_with_exif()),
+            ("IMG-20261125-WA0001.jpg", samples::jpeg_with_exif()),
+        ] {
+            fs::write(dir.path().join(name), content).unwrap();
+        }
+        index.rescan(&archive, &mut |_, _| {}).unwrap();
+        // As PhotoCoop up to 0.3.1 recorded them.
+        index.conn.execute("UPDATE photo SET origin = 'other' WHERE origin = 'camera'", []).unwrap();
+        let mut found: Vec<_> =
+            index.photos(id).unwrap().into_iter().map(|p| (p.rel_path, p.origin.as_str())).collect();
+        found.sort();
+        let expected = [
+            ("DSC_0123.JPG", "camera"),
+            ("IMG-20261125-WA0001.jpg", "whatsapp"),
+            ("Laura al mare.jpg", "camera"),
+            ("Screenshot_20261127-201003.jpg", "screenshot"),
+            ("ricetta.jpg", "other"),
+        ];
+        assert_eq!(found, expected.map(|(path, origin)| (path.to_string(), origin)));
+        let all = index.gallery(id).unwrap();
+        assert_eq!(all.iter().filter(|p| p.photo.origin == Origin::Camera).count(), 2);
     }
 
     #[test]

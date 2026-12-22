@@ -421,6 +421,12 @@ off, most of them on many phones) are scanned despite their `.nomedia`; `Sent` f
   year and month folder is where the photo was taken, not where the computer is.
 - Always store the date source (`exif`, `filename`, `video`, `modified`) and the origin
   (`camera`, `whatsapp`, `screenshot`, `other`).
+- On a phone the origin is the folder of the file. In a folder of the computer and for the files
+  that were already in the archive folder, or were moved there by hand, it is told by the name:
+  WhatsApp's, a screenshot's, or one that phones and cameras give (`IMG_…`, `VID_…`, `PXL_…`,
+  `DSC…`; PNG, GIF and WebP files left out). In the archive a file with the make or the model of
+  the camera in its metadata is of the camera too, whatever its name. Both are worked out when
+  the index is read, so files recorded as `other` by 0.3.1 and older need no new reading.
 
 ## Folders
 

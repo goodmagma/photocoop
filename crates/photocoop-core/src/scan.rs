@@ -57,10 +57,61 @@ impl Origin {
             Origin::WhatsApp
         } else if lower.starts_with("screenshot") {
             Origin::Screenshot
+        } else if is_camera_name(&lower) {
+            Origin::Camera
         } else {
             Origin::Other
         }
     }
+}
+
+/// How phones and cameras name what they take: the start of the name, in lowercase, and at
+/// least how many digits come next.
+const CAMERA_NAMES: &[(&str, usize)] = &[
+    ("img", 4),
+    ("img_", 4),
+    ("img_e", 4),
+    ("mvimg_", 8),
+    ("pxl_", 8),
+    ("pano_", 8),
+    ("vid", 8),
+    ("vid_", 4),
+    ("p_", 8),
+    ("wp_", 8),
+    ("dsc", 4),
+    ("dsc_", 4),
+    ("dscn", 4),
+    ("dscf", 4),
+    ("_dsc", 4),
+    ("_mg_", 4),
+    ("p", 7),
+    ("mvi_", 4),
+    ("mov_", 4),
+    ("mah", 5),
+    ("gopr", 4),
+    ("gx", 6),
+    ("gh", 6),
+    ("dji_", 4),
+];
+
+/// Whether a file name in lowercase is one that a camera gives: `img_20261127_201003.jpg`,
+/// `20261127_201003.jpg`, `dsc01234.jpg`. Cameras do not make PNG or GIF files: an iPhone calls
+/// its screenshots `IMG_1234.PNG`.
+fn is_camera_name(lower: &str) -> bool {
+    if [".png", ".gif", ".webp"].iter().any(|ext| lower.ends_with(ext)) {
+        return false;
+    }
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let dated = lower.split_once('_').is_some_and(|(day, time)| {
+        day.len() == 8
+            && digits(day) == 8
+            && (day.starts_with("19") || day.starts_with("20"))
+            && digits(time) >= 6
+    });
+    dated
+        || CAMERA_NAMES
+            .iter()
+            .any(|(start, n)| lower.strip_prefix(start).is_some_and(|rest| digits(rest) >= *n))
 }
 
 /// A folder to scan on an Android phone.
@@ -242,7 +293,38 @@ mod tests {
         assert_eq!(Origin::guess("IMG-20261125-WA0001.jpg"), Origin::WhatsApp);
         assert_eq!(Origin::guess("WhatsApp Image 2026-11-27 at 20.10.03.jpeg"), Origin::WhatsApp);
         assert_eq!(Origin::guess("Screenshot_20261127-201003.png"), Origin::Screenshot);
-        assert_eq!(Origin::guess("IMG_20261127_201003.jpg"), Origin::Other);
+        for camera in [
+            "IMG_20261127_201003.jpg",
+            "IMG20261127201003.jpg",
+            "IMG_1234.HEIC",
+            "IMG_E1234.JPG",
+            "PXL_20261127_201003123.jpg",
+            "MVIMG_20261127_201003.jpg",
+            "VID_20261127_201003.mp4",
+            "20261127_201003.jpg",
+            "20261127_201003(0).mp4",
+            "DSC_0123.JPG",
+            "DSC01234.JPG",
+            "DSCN0123.JPG",
+            "_MG_0123.CR2",
+            "P1010001.JPG",
+        ] {
+            assert_eq!(Origin::guess(camera), Origin::Camera, "{camera}");
+        }
+        for other in [
+            "IMG_1234.PNG",
+            "IMG_1.jpg",
+            "FB_IMG_1732737003123.jpg",
+            "img_logo.jpg",
+            "photo_2026-11-27_20-10-03.jpg",
+            "12345678_123456.jpg",
+            "20261127.jpg",
+            "pagina.jpg",
+            "Natale.jpg",
+        ] {
+            assert_eq!(Origin::guess(other), Origin::Other, "{other}");
+        }
+        assert_eq!(Origin::of_path("Backup/Camera/IMG_20261127_201003.jpg"), Origin::Camera);
         assert_eq!(Origin::of_path("DCIM/Camera/IMG_1.jpg"), Origin::Camera);
         assert_eq!(Origin::of_path("DCIM/Camera2/IMG_1.jpg"), Origin::Other);
         assert_eq!(
