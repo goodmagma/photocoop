@@ -460,7 +460,7 @@ export const fr: Record<Key, string> = {
   "settings.cacheCleared": "Cache vidé : {size} libérés",
 
   "search.title": "Recherche par description",
-  "search.hint": "Pour trouver des photos en écrivant ce qu'on y voit, par exemple « enfants à la plage ». Elle utilise un modèle qui tourne sur cet ordinateur : les photos n'en sortent pas. La première fois que vous l'activez, il faut aussi télécharger le modèle, environ 540 Mo.",
+  "search.hint": "Pour trouver des photos en écrivant ce qu'on y voit, par exemple « chiens à la plage ». Elle utilise un modèle qui tourne sur cet ordinateur : les photos n'en sortent pas. La première fois que vous l'activez, il faut aussi télécharger le modèle, environ 540 Mo.",
   "search.agree": "Il faut d'abord télécharger le modèle : {size} depuis le site huggingface.co, une seule fois. Vos photos ne sont pas envoyées.",
   "search.download": "Télécharger",
   "search.downloading": "Téléchargement du modèle : {done} sur {size}",
@@ -485,7 +485,7 @@ export const fr: Record<Key, string> = {
 
   "find.title": "« {text} »",
   "find.nearest": "Les plus proches de « {text} »",
-  "find.placeholder": "Chercher dans les photos, par exemple « enfants à la plage »",
+  "find.placeholder": "Chercher dans les photos, par exemple « chiens à la plage »",
   "find.clear": "Revenir à toutes les photos",
   "find.none": "Aucune photo ne ressort pour « {text} »",
   "find.noneLead": "Il n'y en a peut-être pas, ou il y en a beaucoup de semblables : regardez celles qui s'en rapprochent le plus, ou essayez avec d'autres mots.",

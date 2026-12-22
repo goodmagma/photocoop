@@ -304,7 +304,7 @@ a folder before the copy: "Luoghi" and "Mappa".
 
 ## Search by description
 
-- Finds the photos of the archive from words ("children on the beach"). A model, EmbeddingGemma 2
+- Finds the photos of the archive from words ("dogs on the beach"). A model, EmbeddingGemma 2
   at 8 bit (Apache 2.0), turns a photo into 768 numbers, and a description into 768 numbers too:
   the photos whose numbers point the same way are those that show it. It runs on the computer
   with ONNX Runtime (`photocoop-search`), on the graphics card through DirectML, or on half of

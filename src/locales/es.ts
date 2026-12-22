@@ -449,7 +449,7 @@ export const es: Record<Key, string> = {
   "settings.cacheCleared": "Caché vaciada: {size} liberados",
 
   "search.title": "Búsqueda por descripción",
-  "search.hint": "Para encontrar fotos escribiendo lo que se ve, por ejemplo «niños en la playa». Usa un modelo que funciona en este ordenador: las fotos no salen de aquí. La primera vez que la actives también hay que descargar el modelo, unos 540 MB.",
+  "search.hint": "Para encontrar fotos escribiendo lo que se ve, por ejemplo «perros en la playa». Usa un modelo que funciona en este ordenador: las fotos no salen de aquí. La primera vez que la actives también hay que descargar el modelo, unos 540 MB.",
   "search.agree": "Primero hay que descargar el modelo: {size} del sitio huggingface.co, una sola vez. Tus fotos no se envían.",
   "search.download": "Descargar",
   "search.downloading": "Descargando el modelo: {done} de {size}",
@@ -474,7 +474,7 @@ export const es: Record<Key, string> = {
 
   "find.title": "«{text}»",
   "find.nearest": "Las más parecidas a «{text}»",
-  "find.placeholder": "Busca en las fotos, por ejemplo «niños en la playa»",
+  "find.placeholder": "Busca en las fotos, por ejemplo «perros en la playa»",
   "find.clear": "Volver a todas las fotos",
   "find.none": "Ninguna foto destaca para «{text}»",
   "find.noneLead": "Quizá no haya ninguna, o haya muchas parecidas: mira las que más se acercan, o prueba con otras palabras.",

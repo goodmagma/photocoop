@@ -90,7 +90,7 @@ The screenshots show a made-up archive: painted landscapes with places in Tuscan
    and a mini map, folders, filters (origin such as camera, WhatsApp or screenshots, with or
    without location). Places and map also for the phone, before the copy.
 4. Free up space on the phone, only for files already copied and verified.
-5. On Windows, search of the photos of the archive by what they show ("children on the beach"),
+5. On Windows, search of the photos of the archive by what they show ("dogs on the beach"),
    with a model that runs on your computer.
 6. Italian, English, German, Spanish, French and Portuguese; light, dark or the system's theme.
 

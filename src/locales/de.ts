@@ -460,7 +460,7 @@ export const de: Record<Key, string> = {
   "settings.cacheCleared": "Cache geleert: {size} freigegeben",
 
   "search.title": "Suche nach Beschreibung",
-  "search.hint": "Damit findest du Fotos, indem du schreibst, was darauf zu sehen ist, zum Beispiel „Kinder am Strand“. Sie nutzt ein Modell, das auf diesem Computer läuft: Die Fotos verlassen ihn nicht. Beim ersten Einschalten muss auch das Modell heruntergeladen werden, etwa 540 MB.",
+  "search.hint": "Damit findest du Fotos, indem du schreibst, was darauf zu sehen ist, zum Beispiel „Hunde am Strand“. Sie nutzt ein Modell, das auf diesem Computer läuft: Die Fotos verlassen ihn nicht. Beim ersten Einschalten muss auch das Modell heruntergeladen werden, etwa 540 MB.",
   "search.agree": "Zuerst muss das Modell heruntergeladen werden: {size} von der Website huggingface.co, nur einmal. Deine Fotos werden nicht gesendet.",
   "search.download": "Herunterladen",
   "search.downloading": "Modell wird heruntergeladen: {done} von {size}",
@@ -485,7 +485,7 @@ export const de: Record<Key, string> = {
 
   "find.title": "„{text}“",
   "find.nearest": "Am ähnlichsten zu „{text}“",
-  "find.placeholder": "Fotos durchsuchen, zum Beispiel „Kinder am Strand“",
+  "find.placeholder": "Fotos durchsuchen, zum Beispiel „Hunde am Strand“",
   "find.clear": "Zurück zu allen Fotos",
   "find.none": "Kein Foto sticht bei „{text}“ heraus",
   "find.noneLead": "Vielleicht gibt es keins, oder es gibt viele ähnliche: Sieh dir die ähnlichsten an, oder versuche es mit anderen Worten.",
