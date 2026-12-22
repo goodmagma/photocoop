@@ -576,6 +576,8 @@ refuses. The last two tables are added without one: an older version ignores the
   "Nuova cartella" first in the folder dialogs.
 - 0.3.0: the search by description (see "Search by description"), and photos deleted from the
   archive to the Recycle Bin (see "Deleting from the archive"). Both on Windows only.
+- 0.3.1: the archive found again when its external disk is back (see "Index"), a whole year
+  chosen from its card, and filters by kind that add up.
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
