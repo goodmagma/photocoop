@@ -108,6 +108,7 @@ export const es: Record<Key, string> = {
   "filter.onlyNew": "Sin copiar",
   "filter.withPlace": "Con lugar",
   "filter.withoutPlace": "Sin lugar",
+  "filter.allYears": "Mostrar todos los años",
   "grid.zoom": "Tamaño de las miniaturas",
   "grid.empty": "No hay nada que mostrar con estos filtros.",
   "grid.nothing": "No he encontrado fotos ni vídeos.",

@@ -114,6 +114,7 @@ export const fr: Record<Key, string> = {
   "filter.onlyNew": "À copier",
   "filter.withPlace": "Avec lieu",
   "filter.withoutPlace": "Sans lieu",
+  "filter.allYears": "Afficher toutes les années",
   "grid.zoom": "Taille des aperçus",
   "grid.empty": "Rien à afficher avec ces filtres.",
   "grid.nothing": "Je n'ai trouvé ni photos ni vidéos.",

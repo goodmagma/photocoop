@@ -1,9 +1,9 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Check, HardDrive, LayoutGrid, MapPin, Plus } from "lucide-react";
+import { Check, HardDrive, LayoutGrid, MapPin, Plus, X } from "lucide-react";
 import { errorText, isNew, pickable, type Item, type SessionInfo } from "../api";
 import type { Find } from "../find";
 import { bytes, dayRange, eta, items as itemsLabel, placeName } from "../format";
-import { byPlace, groupsOf, type Arranged, type Block, type Group } from "../groups";
+import { byPlace, groupsOf, yearOf, type Arranged, type Block, type Group } from "../groups";
 import { HenNest, HenReading } from "../hen";
 import { num, t, tn, type Key } from "../i18n";
 import { usePlaces, type Places } from "../places";
@@ -23,14 +23,14 @@ export type PlaceFilter = "any" | "with" | "without";
 
 export interface GridView {
   view: "years" | "months" | "days" | "places" | "map";
+  /** The only year to show, chosen in the years view, where there is none; null for all of them. */
+  year: string | null;
   /** The kinds of files to show, together; none of them means all the files. */
   filters: Filter[];
   place: PlaceFilter;
   onlyNew: boolean;
   /** Smallest tile side, in pixels. */
   zoom: number;
-  /** A year to show at the top once the months are laid out. */
-  scrollTo: string | null;
   /** Files to show on the map once it is open. */
   focus: number[] | null;
 }
@@ -146,14 +146,18 @@ export function GridScreen(props: Props) {
   const found = find?.result ?? null;
   const map = view.view === "map" && !found;
   const place = gallery && !map ? view.place : "any";
-  const sorted = useMemo(
+  /** What the filters ask for, already copied or not. */
+  const asked = useMemo(
     () =>
       items.filter(
         (i) =>
-          matches(i, view.filters) && !(onlyNew && !isNew(i)) && (place === "any" || i.place === (place === "with")),
+          matches(i, view.filters) &&
+          (!view.year || yearOf(i) === view.year) &&
+          (place === "any" || i.place === (place === "with")),
       ),
-    [items, view.filters, onlyNew, place],
+    [items, view.filters, view.year, place],
   );
+  const sorted = useMemo(() => (onlyNew ? asked.filter(isNew) : asked), [asked, onlyNew]);
   const places = usePlaces(session, items, map || view.view === "places");
   const { known, unread } = places;
   const nearest = find?.nearest;
@@ -249,7 +253,10 @@ export function GridScreen(props: Props) {
   const spot = useRef<Spot | null>(null);
   const pick = (change: Partial<GridView>) => {
     lastClicked.current = null;
-    if (change.view === "years") spot.current = null;
+    if (change.view === "years") {
+      change = { ...change, year: null };
+      spot.current = null;
+    }
     if (found && change.view) {
       find?.close();
       // Back to what was there before the search, where it was.
@@ -285,6 +292,15 @@ export function GridScreen(props: Props) {
               ))}
             </div>
             <div className="chips">
+              {view.year && (
+                <>
+                  <button className="chip on" title={t("filter.allYears")} onClick={() => pick({ year: null })}>
+                    {view.year}
+                    <X size={14} className="ic end" />
+                  </button>
+                  <span className="chip-sep" />
+                </>
+              )}
               <button
                 className={`chip ${view.filters.length ? "" : "on"}`}
                 aria-pressed={!view.filters.length}
@@ -391,7 +407,7 @@ export function GridScreen(props: Props) {
           gallery={!!gallery}
           picking={picking}
           onGroup={setGroup}
-          onYear={(year) => pick({ view: "months", scrollTo: year })}
+          onYear={(year) => pick({ view: "months", year })}
         />
       ) : map ? (
         <MapPane
@@ -428,7 +444,6 @@ export function GridScreen(props: Props) {
           onGroup={setGroup}
           onPlace={(block) => toMap(list.slice(block.from, block.to).map((i) => i.id))}
           reading={places.reading}
-          onScrolled={() => setView((v) => (v.scrollTo ? { ...v, scrollTo: null } : v))}
           scrolled={found && find ? find.scrolled : scrolled}
           spot={found ? null : spot}
           gallery={!!gallery}
@@ -440,6 +455,7 @@ export function GridScreen(props: Props) {
         <BottomBar
           session={session}
           list={list}
+          asked={asked}
           items={items}
           hint={map && mapOn ? "map.chooseHint" : view.view === "years" ? "grid.hintYears" : "grid.hint"}
           selected={selected}
@@ -531,7 +547,6 @@ interface TilesProps {
   onPlace: (block: Block) => void;
   /** The places are still being read. */
   reading: boolean;
-  onScrolled: () => void;
   scrolled: { current: number };
   /** Where the user is in the list; null when a new list starts from the top, as the photos found. */
   spot: { current: Spot | null } | null;
@@ -560,9 +575,9 @@ const headOf = ({ rows }: Layout, group: number) => rows.find((r) => r.kind === 
 const rowOf = ({ rows }: Layout, item: number) =>
   rows.find((r): r is TileRow => r.kind === "tiles" && r.from <= item && item < r.to);
 
-/** Where the user is when scrolled `at`. */
-function spotAt(layout: Layout, at: number): Spot | null {
-  const row = at > 0 ? firstRow(layout, at) : undefined;
+/** Where the user is when scrolled `at`. The top of all the years is no place, that of one is. */
+function spotAt(layout: Layout, at: number, year: string | null): Spot | null {
+  const row = at > 0 || year ? firstRow(layout, at) : undefined;
   if (!row) return null;
   const head = (headOf(layout, row.group)?.top ?? 0) >= at;
   return { item: layout.list[row.from], head, offset: row.top - at };
@@ -570,8 +585,7 @@ function spotAt(layout: Layout, at: number): Spot | null {
 
 /** The months, days or places: only the rows on screen are drawn. */
 function Tiles(props: TilesProps) {
-  const { session, arranged, view, selected, onTile, onZoom, onGroup, onScrolled, scrolled, spot, gallery, picking } =
-    props;
+  const { session, arranged, view, selected, onTile, onZoom, onGroup, scrolled, spot, gallery, picking } = props;
   const { list, groups, blocks } = arranged;
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -618,7 +632,7 @@ function Tiles(props: TilesProps) {
   }, [list, groups, blocks, box.width, view.zoom, gallery, picking]);
 
   /** What is listed, and how: the filters are in it by name, since their list is a new one each time. */
-  const content = [view.view, view.filters, view.place, view.onlyNew, props.looked].join();
+  const content = [view.view, view.year, view.filters, view.place, view.onlyNew, props.looked].join();
 
   // Where the grid was last put, and not by the user: `spot` changes only when the user scrolls,
   // so that filters turned on and off come back to the same photos.
@@ -636,22 +650,16 @@ function Tiles(props: TilesProps) {
   };
 
   // A new filter or grouping stays in the same month: at the top of the list, photos of another
-  // year could be chosen by mistake. A year picked in the years view goes to it; coming back from
-  // a copy goes back to where the grid was.
+  // year could be chosen by mistake. Coming back from a copy goes back to where the grid was.
   const restored = useRef(false);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !box.width) return;
     const back = restored.current ? 0 : scrolled.current;
     restored.current = true;
-    if (view.scrollTo) {
-      const g = groups.findIndex((g) => g.year === view.scrollTo);
-      if (spot && g >= 0) spot.current = { item: list[groups[g].from], head: true, offset: HEADER };
-      moveTo(el, headOf(layout, g)?.top ?? 0);
-      onScrolled();
-    } else if (back || !spot?.current) {
+    if (back || !spot?.current) {
       moveTo(el, back);
-      if (spot) spot.current ??= spotAt(layout, back);
+      if (spot) spot.current ??= spotAt(layout, back, view.year);
     } else {
       const { group, item } = findSpot(spot.current, list, groups);
       const row = item === null ? undefined : rowOf(layout, item);
@@ -735,7 +743,7 @@ function Tiles(props: TilesProps) {
         setTop(at);
         if (placed.current !== null && Math.abs(at - placed.current) <= 1) return;
         placed.current = null;
-        if (spot) spot.current = spotAt(layout, at);
+        if (spot) spot.current = spotAt(layout, at, view.year);
         // The room under the last photos goes once it is out of sight.
         if (floor.current && at + e.currentTarget.clientHeight <= layout.height) floor.current.style.minHeight = "";
       }}
@@ -934,6 +942,8 @@ function Years(props: {
 function BottomBar(props: {
   session: SessionInfo;
   list: Item[];
+  /** What the filters ask for: with only the new ones asked for, `list` does not have the others. */
+  asked: Item[];
   items: Item[];
   /** How to choose the files in what is shown. */
   hint: Key;
@@ -969,13 +979,13 @@ function BottomBar(props: {
   }
   const fresh = props.list.filter(isNew);
   if (!fresh.length) {
-    // With only the new ones asked for, there are none in the list to tell it from.
-    const seen = props.list.length ? props.list : props.items;
+    // Nothing is asked for that could be in the archive: "all done" would be wrong.
+    if (!props.asked.length) return null;
     return (
       <div className="bottombar">
         <div className="bb-text">
           <span>
-            <Check size={18} className="ic" /> {t(seen.some(isDiscarded) ? "grid.allDoneSome" : "grid.allDone")}
+            <Check size={18} className="ic" /> {t(props.asked.some(isDiscarded) ? "grid.allDoneSome" : "grid.allDone")}
           </span>
         </div>
       </div>

@@ -221,11 +221,16 @@ a folder before the copy: "Luoghi" and "Mappa".
   turns them off. "Fotocamera" has the videos of the camera too; "Video" has every video, those
   of WhatsApp included. What was selected stays so when the filters change, so files of one kind
   can be added to those of another, or taken out of a year.
+- A year opened from its card is a filter as well: the bar has its label, "2026 ×", and months,
+  days, places, map and search show only that year until the label is clicked or "Anni" is opened
+  again. Before, the click only scrolled to the year, which looked like a filter that could not
+  be removed. When the year has nothing that the other filters ask for, the grid is empty.
 - A new filter or grouping stays where the user is (`src/spot.ts`): on the same photo, or else in
   the same month, or the nearest one in the same year. Starting again from the top, photos of
-  another year could be copied by mistake. When the year has none of that kind the grid goes to
-  the year before it, and comes back when the filter is turned off. The last months can be at the
-  top as well, with empty room under them, so that the title at the top is always theirs.
+  another year could be copied by mistake. When no year is chosen and the one on screen has none
+  of that kind, the grid goes to the year before it, and comes back when the filter is turned
+  off. The last months can be at the top as well, with empty room under them, so that the title
+  at the top is always theirs.
 - M4 also had albums, folders `<archive>/Album/<name>/` of hard links to the month folders.
   They were replaced by the folders of the user before the first release: see "Folders".
 - Freeing space opens from the phone on the source screen ("Libera spazio sul telefono…") or

@@ -37,6 +37,7 @@ const dateOf = (item: Item) => (item.taken === null ? null : wallClock(item.take
 const dayKey = (d: Date | null) => d?.toISOString().slice(0, 10) ?? "";
 /** The day a file was taken, "2026-12-30"; empty without a date. */
 export const dayOf = (item: Item) => dayKey(dateOf(item));
+export const yearOf = (item: Item) => dayOf(item).slice(0, 4);
 
 /** The groups of files sorted by date, newest first. */
 export function groupsOf(list: Item[], by: "years" | "months" | "days"): Group[] {

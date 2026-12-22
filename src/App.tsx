@@ -80,11 +80,11 @@ const NO_LISTING: Listing = {
 
 const DEFAULT_VIEW: GridView = {
   view: "months",
+  year: null,
   filters: [],
   place: "any",
   onlyNew: false,
   zoom: 140,
-  scrollTo: null,
   focus: null,
 };
 const ignore = () => {};

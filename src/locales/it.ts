@@ -117,6 +117,7 @@ export const it = {
   "filter.onlyNew": "Solo da copiare",
   "filter.withPlace": "Con luogo",
   "filter.withoutPlace": "Senza luogo",
+  "filter.allYears": "Mostra tutti gli anni",
   "grid.zoom": "Dimensione delle anteprime",
   "grid.empty": "Niente da mostrare con questi filtri.",
   "grid.nothing": "Non ho trovato foto né video.",
