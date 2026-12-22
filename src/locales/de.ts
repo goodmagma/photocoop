@@ -20,6 +20,7 @@ export const de: Record<Key, string> = {
   "archive.chipUnset": "Archiv noch nicht gewählt",
   "archive.chipMissing": "Archiv nicht erreichbar",
   "archive.chipTitle": "Archivordner ändern",
+  "archive.back": "Archiv gefunden: {path}",
   "archive.pickTitle": "Archivordner auswählen",
 
   // source
@@ -46,7 +47,12 @@ export const de: Record<Key, string> = {
   "source.folderPickTitle": "Ordner mit den Fotos auswählen",
   "source.archiveIn": "Die Fotos kommen nach {path}",
   "source.archiveUnset": "Du hast noch nicht gewählt, wo das Archiv liegen soll",
-  "source.archiveMissing": "Der Datenträger des Archivs ist nicht verbunden: {path}",
+  "source.awayTitle": "Schließ den Datenträger des Archivs an",
+  "source.awayText":
+    "Deine Fotos liegen in {path}, den Ordner finde ich gerade nicht. Sobald du den Datenträger anschließt, zeige ich sie.",
+  "source.awayPick": "Das Archiv liegt in einem anderen Ordner…",
+  "grid.archiveAway":
+    "Das Archiv ist nicht verbunden: Ich kann nicht wissen, welche Fotos schon kopiert sind. Sobald du den Datenträger anschließt, markiere ich sie.",
   "source.noCloud": "Keine Cloud: Die Fotos verlassen diesen Computer nicht.",
 
   // reading

@@ -350,6 +350,8 @@ export const onEngine = (handler: (e: EngineEvent) => void): Promise<UnlistenFn>
 export const api = {
   settings: () => invoke<Settings>("get_settings"),
   archiveStatus: () => invoke<ArchiveStatus>("archive_status"),
+  /** Looks for the archive whose disk was away: "ready" once it is back, maybe at another path. */
+  findArchive: () => invoke<ArchiveStatus>("find_archive"),
   setArchive: (path: string) => invoke<ArchiveStatus>("set_archive", { path }),
   pickFolder: (title: string, start?: string | null) =>
     invoke<string | null>("pick_folder", { title, start: start ?? null }),

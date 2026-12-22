@@ -519,6 +519,19 @@ the archive root (`.photocoop-archive`, with the archive id) lets the app recogn
 when its drive letter or path changes. The index is a cache: it can be rebuilt by reading the
 archive again.
 
+An archive on an external disk may not be there. Then:
+
+- The first screen asks to connect the disk, and the photos of a phone are shown with a notice:
+  which ones are already copied is not known. Nothing can be copied into the archive, and no
+  space freed on the phone. The index and the numbers of the search are kept.
+- Every 3 seconds the window asks for it again (`Engine::find_archive`), except while something
+  is copied or deleted: at its path and, on Windows, at the same path under the letters of the
+  other local disks, since an external disk may get a new one. Once it is back the archive opens
+  by itself, or the photos of the phone on screen are marked.
+- Only a folder whose marker has the id known for that path is the archive. Another disk with a
+  folder of the same name is left alone: nothing is written or indexed there. A full copy of the
+  archive has the same marker, so it is taken for the archive when the first one is away.
+
 - `archive`: one row per archive, by the id in its marker, with its last known path.
 - `photo`: every file of an archive: path relative to the archive root, BLAKE3 hash, size, kind,
   origin, capture time (local, offset, source), dimensions, orientation, duration, GPS, camera.

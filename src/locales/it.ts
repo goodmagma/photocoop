@@ -23,6 +23,7 @@ export const it = {
   "archive.chipUnset": "Archivio non ancora scelto",
   "archive.chipMissing": "Archivio non raggiungibile",
   "archive.chipTitle": "Cambia la cartella dell'archivio",
+  "archive.back": "Archivio ritrovato: {path}",
   "archive.pickTitle": "Scegli la cartella dell'archivio",
 
   // source
@@ -49,7 +50,12 @@ export const it = {
   "source.folderPickTitle": "Scegli la cartella con le foto",
   "source.archiveIn": "Le foto vanno in {path}",
   "source.archiveUnset": "Non hai ancora scelto dove tenere l'archivio",
-  "source.archiveMissing": "Il disco dell'archivio non è collegato: {path}",
+  "source.awayTitle": "Collega il disco dell'archivio",
+  "source.awayText":
+    "Le tue foto sono in {path}, che ora non trovo. Appena colleghi il disco, le mostro.",
+  "source.awayPick": "L'archivio è in un'altra cartella…",
+  "grid.archiveAway":
+    "L'archivio non è collegato: non posso sapere quali foto sono già copiate. Appena colleghi il disco, le segno.",
   "source.noCloud": "Niente cloud: le foto non escono da questo computer.",
 
   // reading

@@ -18,6 +18,7 @@ export const es: Record<Key, string> = {
   "archive.chipUnset": "Aún no has elegido el archivo",
   "archive.chipMissing": "No se encuentra el archivo",
   "archive.chipTitle": "Cambiar la carpeta del archivo",
+  "archive.back": "Archivo encontrado: {path}",
   "archive.pickTitle": "Elige la carpeta del archivo",
 
   "source.title": "¿De dónde cogemos las fotos?",
@@ -43,7 +44,12 @@ export const es: Record<Key, string> = {
   "source.folderPickTitle": "Elige la carpeta con las fotos",
   "source.archiveIn": "Las fotos van a {path}",
   "source.archiveUnset": "Aún no has elegido dónde guardar el archivo",
-  "source.archiveMissing": "El disco del archivo no está conectado: {path}",
+  "source.awayTitle": "Conecta el disco del archivo",
+  "source.awayText":
+    "Tus fotos están en {path}, que ahora no encuentro. En cuanto conectes el disco, las mostraré.",
+  "source.awayPick": "El archivo está en otra carpeta…",
+  "grid.archiveAway":
+    "El archivo no está conectado: no puedo saber qué fotos ya están copiadas. En cuanto conectes el disco, las marcaré.",
   "source.noCloud": "Sin nube: las fotos no salen de este ordenador.",
 
   "reading.phone": "Mirando las fotos del teléfono…",

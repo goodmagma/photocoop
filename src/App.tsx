@@ -88,6 +88,8 @@ const DEFAULT_VIEW: GridView = {
   focus: null,
 };
 const ignore = () => {};
+/** How often the disk of the archive is looked for while it is not connected. */
+const ARCHIVE_POLL_MS = 3000;
 
 export function App() {
   const [screen, setScreen] = useState<Screen>("start");
@@ -221,7 +223,9 @@ export function App() {
     });
     // An event may have come first: it is newer.
     api.searchStatus().then((s) => setSearch((known) => known ?? s), ignore);
-    api.archiveStatus().then(
+    // An external disk may have got another letter since the last time.
+    const found = api.archiveStatus().then((s) => (s.state === "missing" ? api.findArchive().catch(() => s) : s));
+    found.then(
       async (status) => {
         setArchive(status);
         const shown = status.state === "ready" && (await openGallery());
@@ -409,14 +413,51 @@ export function App() {
     api.setMap(on).then(setSettings, (e) => showToast(errorText(e)));
   };
 
+  /** Goes on with the archive folder now chosen, or found again; whether its photos are shown now. */
+  const goOnWith = async (status: ArchiveStatus): Promise<boolean> => {
+    setArchive(status);
+    if (status.state !== "ready" || !(await openGallery()) || screen !== "source" || session) return false;
+    setScreen("archive");
+    return true;
+  };
+
+  // What the screens say about the archive follows its disk, which may have been unplugged.
+  useEffect(() => {
+    if (screen === "source" || screen === "grid") refreshArchive();
+  }, [screen, refreshArchive]);
+
+  // The disk of the archive is looked for until it is back, unless something is going on.
+  const archiveAway = archive?.state === "missing" && !["start", "reading", "copy", "free"].includes(screen);
+  const archiveBack = useRef<(status: ArchiveStatus) => void>(ignore);
+  archiveBack.current = async (status) => {
+    if (!(await goOnWith(status))) showToast(t("archive.back", { path: status.path ?? "" }));
+  };
+  useEffect(() => {
+    if (!archiveAway) return;
+    let timer: number | undefined;
+    let gone = false;
+    const look = () =>
+      api
+        .findArchive()
+        .then((status) => {
+          if (!gone && status.state === "ready") archiveBack.current(status);
+        }, ignore)
+        .finally(() => {
+          if (!gone) timer = window.setTimeout(look, ARCHIVE_POLL_MS);
+        });
+    look();
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+  }, [archiveAway]);
+
   /** Lets the user choose the archive folder; false when nothing changed. */
   const pickArchive = async (): Promise<boolean> => {
     const path = await api.pickFolder(t("archive.pickTitle"), archive?.path);
     if (!path) return false;
     try {
-      const status = await api.setArchive(path);
-      setArchive(status);
-      if (status.state === "ready" && (await openGallery()) && screen === "source" && !session) setScreen("archive");
+      await goOnWith(await api.setArchive(path));
       return true;
     } catch (e) {
       showToast(errorText(e));
@@ -801,6 +842,7 @@ export function App() {
             setView={setView}
             onCopy={askCopy}
             scrolled={gridScrolled}
+            archiveAway={archiveAway}
             {...mapProps}
           />
         )}

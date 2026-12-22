@@ -18,6 +18,7 @@ export const en: Record<Key, string> = {
   "archive.chipUnset": "Archive not chosen yet",
   "archive.chipMissing": "Archive not reachable",
   "archive.chipTitle": "Change the archive folder",
+  "archive.back": "Archive found: {path}",
   "archive.pickTitle": "Choose the archive folder",
 
   "source.title": "Where do the photos come from?",
@@ -43,7 +44,12 @@ export const en: Record<Key, string> = {
   "source.folderPickTitle": "Choose the folder with the photos",
   "source.archiveIn": "Photos go to {path}",
   "source.archiveUnset": "You have not chosen where to keep the archive yet",
-  "source.archiveMissing": "The archive disk is not connected: {path}",
+  "source.awayTitle": "Connect the archive disk",
+  "source.awayText":
+    "Your photos are in {path}, which cannot be found now. They show up as soon as you connect the disk.",
+  "source.awayPick": "The archive is in another folder…",
+  "grid.archiveAway":
+    "The archive is not connected, so there is no telling which photos are already copied. They are marked as soon as you connect the disk.",
   "source.noCloud": "No cloud: the photos never leave this computer.",
 
   "reading.phone": "Looking at the photos on the phone…",

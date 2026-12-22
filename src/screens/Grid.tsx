@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Check, LayoutGrid, MapPin, Plus } from "lucide-react";
+import { Check, HardDrive, LayoutGrid, MapPin, Plus } from "lucide-react";
 import { errorText, isNew, pickable, type Item, type SessionInfo } from "../api";
 import type { Find } from "../find";
 import { bytes, dayRange, eta, items as itemsLabel, placeName } from "../format";
@@ -47,6 +47,8 @@ interface Props {
   /** Whether the map may be downloaded; null until the user is asked. */
   mapOn: boolean | null;
   onMapSetting: (on: boolean) => void;
+  /** The disk of the archive is not connected: what was already copied is not known. */
+  archiveAway?: boolean;
   /** For the archive gallery, where a click opens the viewer unless files are being chosen. */
   gallery?: Gallery;
 }
@@ -141,7 +143,7 @@ function FirstCheck({ gallery }: { gallery: Gallery }) {
 }
 
 export function GridScreen(props: Props) {
-  const { session, items, selected, setSelected, view, setView, onCopy, scrolled, mapOn, gallery } = props;
+  const { session, items, selected, setSelected, view, setView, onCopy, scrolled, mapOn, gallery, archiveAway } = props;
   const onlyNew = view.onlyNew && !gallery;
   // What was looked for takes the place of the view, whichever it is.
   const find = gallery?.find;
@@ -346,6 +348,12 @@ export function GridScreen(props: Props) {
         )}
       </div>
       {find && items.length > 0 && <FindBar find={find} />}
+      {archiveAway && (
+        <div className="placebar">
+          <HardDrive size={16} className="ic" />
+          <span>{t("grid.archiveAway")}</span>
+        </div>
+      )}
       {((view.view === "places" && !found) || (map && mapOn)) && <PlaceBar places={places} />}
       {items.length === 0 && gallery?.checking ? (
         <FirstCheck gallery={gallery} />

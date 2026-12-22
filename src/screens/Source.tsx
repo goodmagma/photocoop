@@ -37,6 +37,20 @@ export function SourceScreen(props: Props) {
 
   return (
     <div className="center">
+      {props.archive?.state === "missing" && (
+        <section className="card away" role="status">
+          <div className="icon">
+            <HardDrive size={26} />
+          </div>
+          <div>
+            <h2>{t("source.awayTitle")}</h2>
+            <p className="muted">{rich("source.awayText", "path", <b>{props.archive.path}</b>)}</p>
+          </div>
+          <button className="secondary small" onClick={props.onArchive}>
+            {t("source.awayPick")}
+          </button>
+        </section>
+      )}
       <h1>{t("source.title")}</h1>
       <p className="lead">{t("source.lead")}</p>
       <div className="cards">
@@ -174,7 +188,8 @@ function PhoneStatus({ phone }: { phone: PhoneState | null }) {
 }
 
 function ArchiveNote({ archive, onArchive }: { archive: ArchiveStatus | null; onArchive: () => void }) {
-  if (!archive) return <span />;
+  // Said at the top of the screen when its disk is not connected.
+  if (!archive || archive.state === "missing") return <span />;
   const link = (label: string) => (
     <a
       href="#"
@@ -193,10 +208,6 @@ function ArchiveNote({ archive, onArchive }: { archive: ArchiveStatus | null; on
         <span>
           {rich("source.archiveIn", "path", <b>{archive.path}</b>)}
           {archive.free !== null && ` · ${t("free", { size: bytes(archive.free) })}`} · {link(t("common.change"))}
-        </span>
-      ) : archive.state === "missing" ? (
-        <span>
-          {t("source.archiveMissing", { path: archive.path ?? "" })} · {link(t("common.change"))}
         </span>
       ) : (
         <span>

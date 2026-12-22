@@ -20,6 +20,7 @@ export const fr: Record<Key, string> = {
   "archive.chipUnset": "Archive pas encore choisie",
   "archive.chipMissing": "Archive inaccessible",
   "archive.chipTitle": "Changer le dossier de l'archive",
+  "archive.back": "Archive retrouvée : {path}",
   "archive.pickTitle": "Choisir le dossier de l'archive",
 
   // source
@@ -46,7 +47,12 @@ export const fr: Record<Key, string> = {
   "source.folderPickTitle": "Choisir le dossier contenant les photos",
   "source.archiveIn": "Les photos vont dans {path}",
   "source.archiveUnset": "Vous n'avez pas encore choisi où garder l'archive",
-  "source.archiveMissing": "Le disque de l'archive n'est pas branché : {path}",
+  "source.awayTitle": "Branchez le disque de l'archive",
+  "source.awayText":
+    "Vos photos sont dans {path}, que je ne trouve pas pour l'instant. Dès que vous branchez le disque, je les affiche.",
+  "source.awayPick": "L'archive est dans un autre dossier…",
+  "grid.archiveAway":
+    "L'archive n'est pas branchée : je ne peux pas savoir quelles photos sont déjà copiées. Dès que vous branchez le disque, je les marque.",
   "source.noCloud": "Pas de cloud : les photos ne quittent pas cet ordinateur.",
 
   // reading
