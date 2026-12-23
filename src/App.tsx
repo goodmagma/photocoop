@@ -18,6 +18,7 @@ import {
   onUpdateAvailable,
   type ArchiveStatus,
   type CopySummary,
+  type DeleteInfo,
   type DestRequest,
   type EngineEvent,
   type FolderInfo,
@@ -41,6 +42,7 @@ import { CopyDialog, CopyToFolderDialog } from "./screens/CopyDialog";
 import { CopyScreen, type CopyRun } from "./screens/Copying";
 import { SummaryScreen } from "./screens/Summary";
 import { FreeScreen, NEW_RUN, type FreeRun } from "./screens/Free";
+import { PhoneDeleteDialog, deletedText, type Removal } from "./screens/PhoneDelete";
 import { AboutDialog } from "./screens/About";
 import { SettingsDialog } from "./screens/Settings";
 import {
@@ -129,6 +131,8 @@ export function App() {
   const [freeRequest, setFreeRequest] = useState<FreeRequest>({ keepDays: 30, whatsapp: false });
   const [freeRun, setFreeRun] = useState<FreeRun | null>(null);
   const freeBack = useRef<Screen>("source");
+  /** The files chosen to be deleted from the phone, while the dialog asks and then deletes. */
+  const [removal, setRemoval] = useState<Removal | null>(null);
   /** Whether the phone open now was read with its WhatsApp files. */
   const [listedWhatsapp, setListedWhatsapp] = useState(false);
   /** Where the listing of the source leads once done. */
@@ -142,7 +146,7 @@ export function App() {
   const [search, setSearch] = useState<SearchStatus | null>(null);
   const find = useFind(gallery?.session ?? null, search, showToast);
   /** A copy or a deletion is running: installing an update would restart in the middle. */
-  const busy = screen === "copy" || deleting;
+  const busy = screen === "copy" || deleting || !!removal?.run;
 
   // Listing events can arrive before `open_phone` answers: they wait here for their session.
   const sessionRef = useRef<number | null>(null);
@@ -168,6 +172,12 @@ export function App() {
     },
     [showToast],
   );
+
+  /** Notes how a deletion goes: freeing space, or of the files chosen. */
+  const updateRun = (update: (r: FreeRun) => FreeRun) => {
+    setFreeRun((r) => r && update(r));
+    setRemoval((r) => (r?.run ? { ...r, run: update(r.run) } : r));
+  };
 
   /** Reads the files of the gallery again; resolves once they are shown. */
   const reloadGallery = useCallback(async () => {
@@ -295,8 +305,12 @@ export function App() {
         setListing((l) => ({ ...l, error: e.error }));
         break;
       case "itemsChanged":
-        // Told only where the marks are on screen.
-        reloadItems(() => screen === "grid" && showToast(t("grid.marksChanged")));
+        // Told only where the marks are on screen; not when the user just deleted from here.
+        reloadItems((list) => {
+          const there = new Set(list.map((i) => i.id));
+          setSelected((sel) => new Set([...sel].filter((id) => there.has(id))));
+          if (screen === "grid" && !removal) showToast(t("grid.marksChanged"));
+        });
         break;
       case "copyFile":
         setCopy((c) => c && { ...c, index: e.index, files: e.total, currentId: e.id, currentName: e.name });
@@ -336,22 +350,29 @@ export function App() {
         setCopy((c) => c && { ...c, error: e.error });
         break;
       case "freeFile":
-        setFreeRun((r) => r && { ...r, files: e.total, index: e.index, currentId: e.id, currentName: e.name });
+        updateRun((r) => ({ ...r, files: e.total, index: e.index, currentId: e.id, currentName: e.name }));
         break;
       case "freeProgress":
-        setFreeRun((r) => r && { ...r, files: e.total, done: e.done, freed: e.freed });
+        updateRun((r) => ({ ...r, files: e.total, done: e.done, freed: e.freed }));
         break;
       case "freeWaiting":
-        setFreeRun((r) => r && { ...r, waiting: e.error });
+        updateRun((r) => ({ ...r, waiting: e.error }));
         break;
       case "freeResumed":
-        setFreeRun((r) => r && { ...r, waiting: null });
+        updateRun((r) => ({ ...r, waiting: null }));
         break;
       case "freeDone":
-        setFreeRun((r) => r && { ...r, waiting: null, report: e.summary });
+        updateRun((r) => ({ ...r, waiting: null, report: e.summary }));
+        if (removal) {
+          const { deleted, gone, kept, left, stopped } = e.summary;
+          // Something went wrong: the dialog tells what stays on the phone, and why.
+          if (kept.length || (stopped && stopped.code !== "cancelled")) break;
+          setRemoval(null);
+          showToast(left ? `${t("free.stopped")}: ${tn("free.left", left)}` : deletedText(removal.files, deleted + gone));
+        }
         break;
       case "freeFailed":
-        setFreeRun((r) => r && { ...r, error: e.error });
+        updateRun((r) => ({ ...r, error: e.error }));
         break;
     }
   };
@@ -504,6 +525,28 @@ export function App() {
     } catch (e) {
       setFreeRun(null);
       showToast(errorText(e));
+    }
+  };
+
+  /** Asks before the files chosen go from the phone. */
+  const askDelete = useCallback(
+    (ids: number[]) => {
+      const wanted = new Set(ids);
+      const files = items.filter((i) => wanted.has(i.id));
+      if (files.length) setRemoval({ files, run: null, error: null });
+    },
+    [items],
+  );
+
+  const startDelete = async (info: DeleteInfo) => {
+    if (!session || !removal) return;
+    // Before asking: its first events may come before the answer.
+    setRemoval({ ...removal, run: NEW_RUN(info.files), error: null });
+    try {
+      await api.startDelete(session.session, removal.files.map((i) => i.id), info.lost);
+    } catch (e) {
+      // Asked again: a copy may have gone from the archive meanwhile, and what is lost with it.
+      setRemoval({ ...removal, run: null, error: e as UiError });
     }
   };
 
@@ -844,6 +887,7 @@ export function App() {
             view={view}
             setView={setView}
             onCopy={askCopy}
+            onDelete={session.kind === "phone" ? askDelete : undefined}
             scrolled={gridScrolled}
             archiveAway={archiveAway}
             {...mapProps}
@@ -906,6 +950,18 @@ export function App() {
           covers={{ session: gallery.session, items: galleryItems }}
           onClose={() => setMoving(null)}
           onMove={moveTo}
+        />
+      )}
+      {removal && session && (
+        <PhoneDeleteDialog
+          session={session}
+          removal={removal}
+          onStart={startDelete}
+          onStop={() => {
+            updateRun((r) => ({ ...r, stopping: true }));
+            api.cancelFree();
+          }}
+          onClose={() => setRemoval(null)}
         />
       )}
       {copyRequest && settings && !copyRequest.toFolder && (

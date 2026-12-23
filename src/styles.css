@@ -421,7 +421,7 @@ button.ytitle:focus-visible::after { outline: 2px solid var(--accent); }
 .player .bar { flex: 1; height: 6px; background: rgb(255 255 255 / 25%); cursor: pointer; }
 .player .bar > div { background: #fff; transition: none; }
 .ov-info.vw { width: 320px; border-radius: 0; max-height: none; overflow: auto; padding: 22px 20px; }
-.ov-info.vw .actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ov-info .actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ov-info code { word-break: break-all; }
 .minimap { position: relative; isolation: isolate; height: 150px; margin: 0 0 14px; border-radius: 10px; overflow: hidden; cursor: pointer; border: 1px solid var(--border); background: var(--map-water); }
 .map-host { position: absolute; inset: 0; background: var(--map-water); }
@@ -502,6 +502,8 @@ button.map-off { position: absolute; left: 12px; bottom: 10px; z-index: 1000; }
 .brand img { width: 26px; height: 26px; }
 .error-box { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: var(--err-soft); color: var(--err-text); border: 1px solid var(--err-line); max-width: 560px; }
 .error-box .small { color: var(--err-detail); word-break: break-all; }
+.pd-bar { margin: 4px 0 10px; }
+.dialog .alert + .actions-row, .dialog .failed-list + .actions-row { margin-top: 16px; }
 .failed-list { margin: 0; padding-left: 20px; max-height: 160px; overflow: auto; font-size: 13px; color: var(--muted); width: 100%; max-width: 520px; }
 .space.no { color: var(--danger-ink); }
 .marks-note { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6; }

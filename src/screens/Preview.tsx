@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Check, Film, ImageOff, X } from "lucide-react";
+import { Check, Film, ImageOff, Trash2, X } from "lucide-react";
 import { api, previewUrl, thumbUrl, type Details, type Item, type SessionInfo } from "../api";
 import { bytes, duration, longDate, wallClock } from "../format";
 import { t, type Key } from "../i18n";
-import { PlaceText } from "../ui";
+import { dialogOpen, PlaceText } from "../ui";
 
 interface Props {
   session: SessionInfo;
@@ -12,11 +12,13 @@ interface Props {
   setIndex: (i: number) => void;
   selected: boolean;
   onToggle: () => void;
+  /** Asks to delete the file from the phone; not for a folder. */
+  onDelete?: (item: Item) => void;
   onClose: () => void;
 }
 
 /** A photo, or the first frame of a video, in large, with what is known about it. */
-export function Preview({ session, list, index, setIndex, selected, onToggle, onClose }: Props) {
+export function Preview({ session, list, index, setIndex, selected, onToggle, onDelete, onClose }: Props) {
   const item = list[index];
   const [details, setDetails] = useState<Details | null>(null);
 
@@ -34,15 +36,17 @@ export function Preview({ session, list, index, setIndex, selected, onToggle, on
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (dialogOpen()) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft" && index > 0) setIndex(index - 1);
       else if (e.key === "ArrowRight" && index < list.length - 1) setIndex(index + 1);
+      else if (e.key === "Delete" && onDelete && !e.repeat) onDelete(item);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, list.length, onClose, setIndex]);
+  }, [item, index, list.length, onClose, onDelete, setIndex]);
 
   const whatsapp = item.origin === "whatsapp";
   const when: Key =
@@ -152,7 +156,15 @@ export function Preview({ session, list, index, setIndex, selected, onToggle, on
         ) : (
           dateSource === "modified" && <p className="muted small">{t("preview.dateFromFile")}</p>
         )}
-        <button onClick={onToggle}>{selected ? t("preview.unselect") : t("preview.select")}</button>
+        <div className="actions">
+          <button onClick={onToggle}>{selected ? t("preview.unselect") : t("preview.select")}</button>
+          {onDelete && (
+            <button className="secondary" title={t("phoneDelete.key")} onClick={() => onDelete(item)}>
+              <Trash2 size={16} />
+              {t("phoneDelete.action")}
+            </button>
+          )}
+        </div>
       </aside>
     </div>
   );

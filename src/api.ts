@@ -25,7 +25,7 @@ const errorKeys: Record<string, true> = Object.fromEntries(
   [
     "phoneGone", "phoneLocked", "timeout", "busy", "notFound", "io", "index", "noPhone", "noArchive",
     "archiveMissing", "driveRoot", "insideSource", "notEnoughSpace", "noSession", "copyRunning",
-    "network", "damagedDownload", "noBin", "notDeleted",
+    "network", "damagedDownload", "noBin", "notDeleted", "copyGone",
     "unsupported", "tooBig", "cancelled", "destinationFull", "destination", "folderEmpty", "folderTooLong",
     "folderCharacter", "folderDot", "folderReserved", "folderYear", "noPlaces", "other",
   ].map((c) => [`error.${c}`, true]),
@@ -240,6 +240,14 @@ export interface FreeInfo {
   archive: string;
 }
 
+/** What deleting the files chosen from the phone would do. */
+export interface DeleteInfo {
+  files: number;
+  bytes: number;
+  /** Those with no copy in the archive: lost for good. */
+  lost: number[];
+}
+
 export interface KeptFile {
   name: string;
   folder: string;
@@ -404,6 +412,10 @@ export const api = {
   openArchiveFolder: (folder: string) => invoke<void>("open_archive_folder", { folder }),
   planFree: (request: FreeRequest) => invoke<FreeInfo>("plan_free", { request }),
   startFree: (request: FreeRequest) => invoke<void>("start_free", { request }),
+  planDelete: (session: number, ids: number[]) => invoke<DeleteInfo>("plan_delete", { session, ids }),
+  /** `lost` are the files the user was told are lost; the events are those of freeing space. */
+  startDelete: (session: number, ids: number[], lost: number[]) =>
+    invoke<void>("start_delete", { session, ids, lost }),
   cancelFree: () => invoke<void>("cancel_free"),
   openFreeLog: () => invoke<void>("open_free_log"),
 };

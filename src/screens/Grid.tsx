@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Check, HardDrive, LayoutGrid, MapPin, Plus, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Check, HardDrive, LayoutGrid, MapPin, Plus, Trash2, X } from "lucide-react";
 import { errorText, isNew, pickable, type Item, type SessionInfo } from "../api";
 import type { Find } from "../find";
 import { bytes, dayRange, eta, items as itemsLabel, placeName } from "../format";
@@ -8,7 +8,7 @@ import { HenNest, HenReading } from "../hen";
 import { num, t, tn, type Key } from "../i18n";
 import { usePlaces, type Places } from "../places";
 import { findSpot, type Spot } from "../spot";
-import { rich, TriCheck } from "../ui";
+import { dialogOpen, rich, TriCheck } from "../ui";
 import { FindBar, NothingFound } from "./FindBar";
 import type { ViewerFolders } from "./Folders";
 import { MapPane } from "./MapView";
@@ -44,6 +44,8 @@ interface Props {
   setView: (update: (v: GridView) => GridView) => void;
   /** Copies the files chosen: into the archive by date, or into a folder of the user. */
   onCopy: (ids: number[], toFolder: boolean) => void;
+  /** Asks to delete files from the phone; not for a folder. */
+  onDelete?: (ids: number[]) => void;
   /** Where the grid was scrolled to, kept while the copy screens are shown. */
   scrolled: { current: number };
   /** Whether the map may be downloaded; null until the user is asked. */
@@ -139,7 +141,8 @@ function FirstCheck({ gallery }: { gallery: Gallery }) {
 }
 
 export function GridScreen(props: Props) {
-  const { session, items, selected, setSelected, view, setView, onCopy, scrolled, mapOn, gallery, archiveAway } = props;
+  const { session, items, selected, setSelected, view, setView, onCopy, onDelete } = props;
+  const { scrolled, mapOn, gallery, archiveAway } = props;
   const onlyNew = view.onlyNew && !gallery;
   // What was looked for takes the place of the view, whichever it is.
   const find = gallery?.find;
@@ -190,6 +193,19 @@ export function GridScreen(props: Props) {
   previewAt.current = previewIndex;
   const setPreviewIndex = (i: number) => setPreview((p) => p && { ...p, id: previewList[i].id });
   const closePreview = () => setPreview(null);
+
+  // The key for the files chosen; for the file shown large, see Preview.
+  const canDelete = onDelete !== undefined && previewIndex < 0 && selected.size > 0;
+  useEffect(() => {
+    if (!canDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Delete" || e.repeat || dialogOpen()) return;
+      e.preventDefault();
+      onDelete?.([...selected]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canDelete, onDelete, selected]);
 
   const listRef = useRef(list);
   listRef.current = list;
@@ -462,6 +478,7 @@ export function GridScreen(props: Props) {
           onClear={() => setSelected(() => new Set())}
           onSelect={(ids) => setSelected(() => new Set(ids))}
           onCopy={onCopy}
+          onDelete={onDelete}
         />
       )}
       {previewIndex >= 0 && gallery && (
@@ -497,6 +514,7 @@ export function GridScreen(props: Props) {
           setIndex={setPreviewIndex}
           selected={selected.has(previewList[previewIndex].id)}
           onToggle={() => choose(previewList, previewIndex, false)}
+          onDelete={onDelete && ((item) => onDelete([item.id]))}
           onClose={closePreview}
         />
       )}
@@ -951,6 +969,7 @@ function BottomBar(props: {
   onClear: () => void;
   onSelect: (ids: number[]) => void;
   onCopy: (ids: number[], toFolder: boolean) => void;
+  onDelete?: (ids: number[]) => void;
 }) {
   const sum = (l: Item[]) => l.reduce((s, i) => s + i.size, 0);
   if (props.selected.size) {
@@ -970,6 +989,16 @@ function BottomBar(props: {
         <button className="ghost" onClick={props.onClear}>
           {t("grid.clearSelection")}
         </button>
+        {props.onDelete && (
+          <button
+            className="ghost"
+            title={t("phoneDelete.key")}
+            onClick={() => props.onDelete?.(chosen.map((i) => i.id))}
+          >
+            <Trash2 size={16} />
+            {t("phoneDelete.action")}
+          </button>
+        )}
         <button className="secondary" onClick={() => props.onCopy(chosen.map((i) => i.id), true)}>
           {t("grid.copyToFolder")}
         </button>
