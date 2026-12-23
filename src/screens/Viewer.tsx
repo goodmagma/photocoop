@@ -36,6 +36,7 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, 
   const [info, setInfo] = useState(infoOpen);
   // The file to delete: once it is gone, another one is shown and the question goes away.
   const [deleting, setDeleting] = useState<number | null>(null);
+  const canDelete = onDelete !== undefined;
   const toggleInfo = () =>
     setInfo((open) => {
       infoOpen = !open;
@@ -61,12 +62,13 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, 
       else if (e.key === "ArrowLeft" && index > 0) setIndex(index - 1);
       else if (e.key === "ArrowRight" && index < list.length - 1) setIndex(index + 1);
       else if (e.key === "i" || e.key === "I") toggleInfo();
+      else if (e.key === "Delete" && canDelete && !e.repeat) setDeleting(item.id);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, list.length, onClose, setIndex]);
+  }, [item.id, canDelete, index, list.length, onClose, setIndex]);
 
   const video = item.kind === "video";
   const whatsapp = item.origin === "whatsapp";
@@ -223,7 +225,7 @@ export function Viewer({ session, list, index, setIndex, onClose, mapOn, onMap, 
               {t("viewer.reveal")}
             </button>
             {onDelete && (
-              <button className="secondary" onClick={() => setDeleting(item.id)}>
+              <button className="secondary" title={t("phoneDelete.key")} onClick={() => setDeleting(item.id)}>
                 <Trash2 size={16} />
                 {t("viewer.delete")}
               </button>
@@ -254,6 +256,12 @@ function DeleteDialog(props: {
   const { item, details } = props;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiError | null>(null);
+  const go = useRef<HTMLButtonElement>(null);
+  const ready = details !== null;
+  // From the keyboard, Enter confirms.
+  useEffect(() => {
+    if (ready) go.current?.focus();
+  }, [ready]);
   const remove = () => {
     setError(null);
     setBusy(true);
@@ -278,7 +286,7 @@ function DeleteDialog(props: {
         <button className="secondary" onClick={props.onClose}>
           {t("common.cancel")}
         </button>
-        <button className="danger" disabled={!details || busy} onClick={remove}>
+        <button ref={go} className="danger" disabled={!details || busy} onClick={remove}>
           <Trash2 size={16} />
           {t("delete.delete")}
         </button>
