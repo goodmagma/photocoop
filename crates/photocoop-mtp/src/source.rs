@@ -189,7 +189,15 @@ impl MtpSource {
         let mode = self.options.props;
         let parent = parent_id.to_string();
         tell_progress(progress, path, 0, 0)?;
-        let ids = worker.call(timeouts.list, "listing a folder", move |d| d.child_ids(&parent))?;
+        let ids = worker.call(timeouts.list, "listing a folder", move |d| {
+            let ids = d.child_ids(&parent)?;
+            // The driver goes on listing the files that PhotoCoop deleted. When the phone does not
+            // give its own list, that of the driver is better than none.
+            match d.on_the_phone(&parent, ids.clone()) {
+                Err(err) if !matches!(err.kind, ErrorKind::Disconnected | ErrorKind::Timeout) => Ok(ids),
+                other => other,
+            }
+        })?;
         tell_progress(progress, path, 0, ids.len())?;
         let batch = if self.details.bulk_properties && mode == crate::PropsMode::Bulk {
             BULK_BATCH
@@ -396,8 +404,7 @@ impl Deleter for MtpDeleter {
         })?;
         let (name, size, modified) = (entry.name().to_string(), entry.size, entry.modified);
         self.worker.call(self.timeout, "deleting a file", move |d| {
-            let now = d.object(&object_id)?;
-            if now.is_dir || now.name != name || now.size != size || now.modified != modified {
+            if !d.unchanged(&object_id, &name, size, modified)? {
                 return Ok(Deleted::Changed);
             }
             d.delete(&object_id)?;

@@ -244,15 +244,23 @@ a folder before the copy: "Luoghi" and "Mappa".
   it deletes only after "Ho capito".
 - Just before each deletion the copy in the archive is hashed again (BLAKE3) and compared with
   the hash recorded when it was copied; another identical copy in the archive is enough. The
-  phone's file is read again by its object id and must have the same name, size and date. If
-  either check fails the file stays on the phone, with the reason in the log.
+  phone's file is read again by its object id and must have the same name, size and date; the
+  name and the size are asked to the phone itself, as the driver may answer with what it read
+  before. If either check fails the file stays on the phone, with the reason in the log.
 - The phone is opened read-only (`GENERIC_READ`). Only to free space a second WPD connection is
-  opened for writing, on a thread of its own, and closed at the end. What
-  `IPortableDeviceContent::Delete` answers tells whether the file went: `S_FALSE` means that it
-  did not, with the reason in the list of results. The object is not read again to check: it was,
-  up to version 0.3.3, and the phone tested stopped answering after deletions, which does not
-  happen when Windows Explorer deletes there. Nothing else is read from the phone while it
-  deletes: what the window asks for waits, and then finds that the file is gone.
+  opened for writing, on a thread of its own, and closed at the end. Nothing else is read from
+  the phone while it deletes: what the window asks for waits, and then finds that the file is
+  gone.
+- Files are deleted with the MTP operation `DeleteObject`, sent to the phone as WPD passes on
+  vendor commands, and not with `IPortableDeviceContent::Delete`. After a deletion with the
+  latter Windows reads every object of the phone not listed yet, looking for its unique id:
+  minutes, during which nothing else gets an answer, so that the phone seems stuck until the
+  cable is plugged in again. A record of the commands sent over USB showed it. It does not
+  happen when Windows Explorer deletes, nor with the direct command, of which the driver does
+  not learn.
+- For the same reason the driver goes on listing the files deleted, as Windows Explorer does,
+  until the phone is unplugged. So each folder listed is compared with the phone's own list
+  (`GetObjectHandles`), and what is no longer there is left out.
 - Files are deleted one at a time; each goes to the log and to the table `freed_file` as it
   goes. If the phone stops answering, the run pauses, waits for the same phone and goes on.
   "Ferma" leaves nothing half done, and a new plan proposes only what is left. The log is a
@@ -654,5 +662,5 @@ refuses. The last two tables are added without one: an older version ignores the
    and macOS (M5) will need their own way: `libheif` and an ffmpeg sidecar, or the desktop's
    thumbnailers.
 7. Thumbnail cache: a size limit, or clean-up of thumbnails of files no longer in any archive?
-8. Freeing space: on the phone tested, MTP stops answering after deleting, until the cable is
-   plugged in again or for a while (see the M4 report). Other phones? A way around it?
+8. Freeing space: decided, files are deleted with the direct MTP command, after which the phone
+   tested goes on answering (see "Filters and freeing space"). Other phones?

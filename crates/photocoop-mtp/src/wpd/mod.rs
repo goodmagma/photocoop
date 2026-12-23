@@ -4,6 +4,7 @@
 //! and released on the thread that owns the [`Device`].
 
 mod bulk;
+mod direct;
 mod pieces;
 
 use std::collections::HashMap;
@@ -13,14 +14,14 @@ use std::time::Duration;
 
 use photocoop_core::{ErrorKind, SourceError};
 use windows::Win32::Devices::PortableDevices::*;
-use windows::Win32::Foundation::{PROPERTYKEY, S_FALSE, S_OK};
+use windows::Win32::Foundation::{PROPERTYKEY, S_FALSE};
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemAlloc,
     CoTaskMemFree, CoUninitialize, IStream, STGM_READ,
 };
-use windows::Win32::System::Variant::{VT_DATE, VT_ERROR, VT_LPWSTR};
-use windows::core::{GUID, HRESULT, Interface, PCWSTR, PWSTR, w};
+use windows::Win32::System::Variant::{VT_DATE, VT_LPWSTR};
+use windows::core::{GUID, Interface, PCWSTR, PWSTR, w};
 
 use crate::hresult::classify;
 use crate::{DeviceDetails, DeviceInfo, ListedObject, PropsMode, StorageInfo, ole_date_to_unix};
@@ -89,28 +90,6 @@ fn string_propvariant(s: &str) -> Result<PROPVARIANT, SourceError> {
         inner.Anonymous.pwszVal = PWSTR(buf);
     }
     Ok(value)
-}
-
-/// The first of the results of a deletion, one for each object asked for.
-fn first_result(results: &IPortableDevicePropVariantCollection) -> Option<HRESULT> {
-    let mut value = PROPVARIANT::default();
-    // Written by the call, although the wrapper takes it as a constant.
-    unsafe { results.GetAt(0, &raw mut value) }.ok()?;
-    let result = unsafe {
-        let inner = &value.Anonymous.Anonymous;
-        if inner.vt == VT_ERROR { Some(HRESULT(inner.Anonymous.scode)) } else { None }
-    };
-    let _ = unsafe { PropVariantClear(&mut value) };
-    result
-}
-
-/// Whether a file was deleted, from the answer to the deletion and the result of that file.
-fn deleted(answer: HRESULT, result: Option<HRESULT>) -> Result<(), SourceError> {
-    match result.filter(|r| r.is_err()).unwrap_or(answer) {
-        S_OK => Ok(()),
-        failed if failed.is_err() => Err(com_err(failed.into(), "deleting a file")),
-        _ => Err(SourceError::new(ErrorKind::Other, "the phone did not delete the file")),
-    }
 }
 
 fn create<T: Interface>(clsid: &GUID, what: &str) -> Result<T, SourceError> {
@@ -430,38 +409,30 @@ impl Device {
         Ok(collected)
     }
 
-    /// Name, kind, size and date of one object, read from the phone now.
-    pub(crate) fn object(&self, object_id: &str) -> Result<ListedObject, SourceError> {
+    /// Whether a file still has the name, size and date it was listed with. The driver may answer
+    /// with what it read before, so the phone is asked too: name and size, not the date.
+    pub(crate) fn unchanged(
+        &self,
+        object_id: &str,
+        name: &str,
+        size: u64,
+        modified: Option<i64>,
+    ) -> Result<bool, SourceError> {
+        let known = self.object(object_id)?;
+        if known.is_dir || known.name != name || known.size != size || known.modified != modified {
+            return Ok(false);
+        }
+        let now = self.info_now(object_id)?;
+        Ok(!now.is_dir && now.name == name && now.size.is_none_or(|now| u64::from(now) == size))
+    }
+
+    /// Name, kind, size and date of one object.
+    fn object(&self, object_id: &str) -> Result<ListedObject, SourceError> {
         let values = self
             .get_values(object_id, &self.object_keys)
             .map_err(|e| com_err(e, "reading file properties"))?;
         object_info(&values, Some(object_id))
             .ok_or_else(|| SourceError::new(ErrorKind::Other, "the phone returned no properties"))
-    }
-
-    /// Deletes one file, not a folder. WPD reports a file it could not delete as `S_FALSE`, with
-    /// the reason in a list of results.
-    ///
-    /// The phone is not asked for the file afterwards. Deletions were checked that way, and the
-    /// phone tested stopped answering after them; it does not when Windows Explorer deletes.
-    pub(crate) fn delete(&self, object_id: &str) -> Result<(), SourceError> {
-        let ids: IPortableDevicePropVariantCollection =
-            create(&PortableDevicePropVariantCollection, "preparing the deletion")?;
-        let mut value = string_propvariant(object_id)?;
-        let added = unsafe { ids.Add(&value) };
-        let _ = unsafe { PropVariantClear(&mut value) };
-        added.map_err(|e| com_err(e, "preparing the deletion"))?;
-        let mut results: Option<IPortableDevicePropVariantCollection> = None;
-        // Called through the table of the interface: the wrapper does not tell `S_FALSE` from `S_OK`.
-        let answer = unsafe {
-            (Interface::vtable(&self.content).Delete)(
-                self.content.as_raw(),
-                PORTABLE_DEVICE_DELETE_NO_RECURSION.0 as u32,
-                ids.as_raw(),
-                (&raw mut results).cast(),
-            )
-        };
-        deleted(answer, results.as_ref().and_then(first_result))
     }
 
     /// Opens a file for reading; returns a stream handle and the driver's optimal buffer size.
@@ -554,45 +525,5 @@ impl Drop for Device {
     fn drop(&mut self) {
         self.streams.clear();
         let _ = unsafe { self.device.Close() };
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_deletion_is_told_from_its_answer_and_its_result() {
-        let kind = |answer, result| deleted(answer, result).err().map(|e| e.kind);
-        let gone = HRESULT(0x8004_2009_u32 as i32);
-        let refused = HRESULT(0x8007_0005_u32 as i32);
-        assert_eq!(kind(S_OK, None), None);
-        assert_eq!(kind(S_OK, Some(S_OK)), None);
-        // Not deleted: `S_FALSE`, with the reason in the results, or without.
-        assert_eq!(kind(S_FALSE, Some(gone)), Some(ErrorKind::NotFound));
-        assert_eq!(kind(S_FALSE, Some(refused)), Some(ErrorKind::AccessDenied));
-        assert_eq!(kind(S_FALSE, None), Some(ErrorKind::Other));
-        assert_eq!(kind(S_OK, Some(refused)), Some(ErrorKind::AccessDenied));
-        assert_eq!(kind(refused, None), Some(ErrorKind::AccessDenied));
-    }
-
-    /// The results as Windows gives them. Does nothing on a Windows without the media features.
-    #[test]
-    fn the_result_of_a_file_is_read() {
-        let _com = Com::init().unwrap();
-        let Ok(results) =
-            create::<IPortableDevicePropVariantCollection>(&PortableDevicePropVariantCollection, "a list")
-        else {
-            return;
-        };
-        assert_eq!(first_result(&results), None);
-        let mut value = PROPVARIANT::default();
-        unsafe {
-            let inner = &mut *value.Anonymous.Anonymous;
-            inner.vt = VT_ERROR;
-            inner.Anonymous.scode = 0x8004_2009_u32 as i32;
-            results.Add(&value).unwrap();
-        }
-        assert_eq!(first_result(&results), Some(HRESULT(0x8004_2009_u32 as i32)));
     }
 }
