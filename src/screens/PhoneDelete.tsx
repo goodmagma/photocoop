@@ -37,8 +37,6 @@ function Question({ session, removal, onStart, onClose }: Props) {
   const { files } = removal;
   const [info, setInfo] = useState<DeleteInfo | null>(null);
   const [error, setError] = useState<UiError | null>(removal.error);
-  const [understood, setUnderstood] = useState(false);
-  const check = useRef<HTMLInputElement>(null);
   const go = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -51,18 +49,17 @@ function Question({ session, removal, onStart, onClose }: Props) {
       closed = true;
     };
   }, [session.session, files]);
-  // From the keyboard: Enter deletes what has a copy; what is lost needs the space bar first.
+  // From the keyboard, Enter confirms.
   useEffect(() => {
-    if (info) (info.lost.length ? check.current : go.current)?.focus();
+    if (info) go.current?.focus();
   }, [info]);
 
   const lost = info?.lost.length ?? 0;
   const safe = info ? info.files - lost : 0;
   const one = files.length === 1;
-  const ready = info !== null && (lost === 0 || understood);
   const start = (e: FormEvent) => {
     e.preventDefault();
-    if (ready) onStart(info);
+    if (info) onStart(info);
   };
   return (
     <Dialog onClose={onClose}>
@@ -76,23 +73,12 @@ function Question({ session, removal, onStart, onClose }: Props) {
         {lost > 0 && <p className="danger-text">{one ? t("phoneDelete.lostOne") : tn("phoneDelete.lost", lost)}</p>}
         {safe > 0 && <p>{one ? t("phoneDelete.safeOne") : tn("phoneDelete.safe", safe)}</p>}
         {files.some((i) => i.origin === "whatsapp") && <p className="muted small">{t("phoneDelete.whatsapp")}</p>}
-        {lost > 0 && (
-          <label className="check">
-            <input
-              ref={check}
-              type="checkbox"
-              checked={understood}
-              onChange={(e) => setUnderstood(e.target.checked)}
-            />
-            <span>{t("free.understand")}</span>
-          </label>
-        )}
         {error && <ErrorBox error={error} />}
         <div className="actions-row end">
           <button type="button" className="secondary" onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button ref={go} className="danger" disabled={!ready}>
+          <button ref={go} className="danger" disabled={!info}>
             <Trash2 size={16} />
             {t("phoneDelete.confirm")}
           </button>

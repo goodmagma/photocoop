@@ -61,8 +61,8 @@ round her neck.
   or kept is written to a log you can read.
 - **"Delete from the phone" takes the photos and videos you pick, copied or not.** Those that are
   not in the archive are lost for good, because files deleted over USB do not go to the phone's
-  bin: PhotoCoop says how many they are, and goes on only after you tick "I understand". A file
-  that is in the archive goes only if its copy is still intact.
+  bin: PhotoCoop says how many they are before you confirm. A file that is in the archive goes only
+  if its copy is still intact.
 - **Local-first.** No account, no cloud, no telemetry. PhotoCoop connects to three places only,
   and never sends them your photos or their places (the names of the towns come from a list
   inside the app, so nobody is asked where a photo was taken):

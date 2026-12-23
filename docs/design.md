@@ -514,8 +514,10 @@ would be a folder by date.
 - "Elimina dal telefono…" is in the window of the file shown and in the bar of the files selected;
   the Delete key does the same. Only for a phone, never for a folder.
 - The question (`Engine::plan_delete`) tells how many files have no copy in the archive and are
-  lost for good; then it asks for "Ho capito". What is lost is worked out from the index and the
-  files of the archive, not from the marks on screen, so the archive has to be connected.
+  lost for good, in red, and Enter confirms. Unlike for freeing space there is no "Ho capito" to
+  tick: with files deleted one after the other it was a nuisance. What is lost is worked out from
+  the index and the files of the archive, not from the marks on screen, so the archive has to be
+  connected.
 - The window sends back which files it said are lost (`Engine::start_delete`). If the copy of
   another one went away meanwhile, nothing is deleted and the question is asked again.
 - Then it is the same run as for freeing space (`free::run`): one file at a time, only if it is
@@ -524,9 +526,9 @@ would be a folder by date.
 - After a deletion the window of the file closes. The next file is not shown, as the archive does:
   it would have to be read from a phone that may not answer. A file opened meanwhile shows its
   thumbnail, already in the grid, until the whole photo comes.
-- The files chosen are deleted at once, one by one if the user goes on so. On the phone tested
-  MTP may stop answering after a deletion (open question 8): if that happens too often this way,
-  they will have to be marked first and deleted together.
+- The files chosen are deleted at once, one by one if the user goes on so. With the direct
+  command (see "Filters and freeing space") the phone tested goes on answering, so there is no
+  need to mark them first and delete them together.
 - What goes is written to one log a day in `%APPDATA%\PhotoCoop\logs`, with the files that had no
   copy marked as such. Only files with a copy are recorded in `freed_file`.
 
