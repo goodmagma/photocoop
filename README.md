@@ -35,13 +35,14 @@ The name comes from the chicken coop, the safe place where the hens come home. I
 as *co-op*, which suits an open-source project. The logo is one of those hens, with a camera
 round her neck.
 
-> **Status: 0.3.3.** On Windows PhotoCoop copies photos from an Android phone or a folder into
+> **Status: 0.3.4.** On Windows PhotoCoop copies photos from an Android phone or a folder into
 > the archive, shows them as a gallery by date or by place, with a viewer, a map and folders you
 > name, finds them by a description of what they show, and frees space on the phone by deleting
-> photos already safe in the archive. The photos and videos of the phone can be seen by date, by
-> place and on the map before the copy. On Linux and macOS it imports from folders only, for now,
-> and has no search by description. It speaks Italian, English, German, Spanish,
-> French and Portuguese, has a light and a dark theme, and updates itself from GitHub Releases.
+> photos already safe in the archive, or those you pick. The photos and videos of the phone can be
+> seen by date, by place and on the map before the copy. On Linux and macOS it imports from
+> folders only, for now, and has no search by description. It speaks Italian, English, German,
+> Spanish, French and Portuguese, has a light and a dark theme, and updates itself from GitHub
+> Releases.
 > Phones on Linux and macOS come next.
 
 ## Privacy and data safety

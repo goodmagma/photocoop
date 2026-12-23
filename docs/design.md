@@ -647,6 +647,9 @@ refuses. The last two tables are added without one: an older version ignores the
   however they got there (see "Metadata and dates").
 - 0.3.3: a copy has the date of the photo in the file manager, and the date in the name comes
   before that of an edit (see "Metadata and dates").
+- 0.3.4: files chosen by the user deleted from the phone, copied or not (see "Deleting from the
+  phone"), with a command after which the phone goes on answering (see "Filters and freeing
+  space (M4)"), and the Delete key.
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
