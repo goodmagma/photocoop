@@ -1241,6 +1241,77 @@ fn frees_space_on_the_phone_only_for_what_the_archive_has() {
     assert!(freed());
 }
 
+/// Deletes files from the phone and waits for the end.
+fn delete_from_phone(s: &Setup, session: u64, ids: &[u32], lost: &[u32]) -> FreeReport {
+    s.engine.start_delete(session, ids, lost, "it").unwrap();
+    match s.events.wait(|e| matches!(e, Event::FreeDone { .. } | Event::FreeFailed { .. })) {
+        Event::FreeDone { summary } => summary,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The id of the photo of the camera that `copy` puts in `2026/11`.
+fn camera_photo(s: &Setup) -> u32 {
+    s.engine.items().unwrap().iter().find(|i| i.name == "IMG_20261129_135259.jpg").unwrap().id
+}
+
+#[test]
+fn deletes_from_the_phone_the_files_chosen_even_if_not_copied() {
+    let s = setup();
+    s.engine.set_archive(&s.dir.path().join("Foto")).unwrap();
+    let source = phone();
+    let session = open_mock(&s, source.clone());
+    let (copied, items) = (camera_photo(&s), s.engine.items().unwrap());
+    let other = items.iter().map(|i| i.id).find(|&id| id != copied).unwrap();
+    copy(&s, vec![copied], DestRequest::Archive { split_by_date: true, folder: None });
+    let info = s.engine.plan_delete(session, &[copied, other]).unwrap();
+    let size = |id| items.iter().find(|i| i.id == id).unwrap().size;
+    assert_eq!((info.files, info.bytes), (2, size(copied) + size(other)));
+    assert_eq!(info.lost, [other]);
+    // Without saying which ones are lost, nothing goes.
+    let err = s.engine.start_delete(session, &[copied, other], &[], "it").unwrap_err();
+    assert_eq!(err.code, "copyGone");
+    assert!(source.deleted().is_empty() && !s.engine.is_busy());
+
+    let done = delete_from_phone(&s, session, &[other], &[other]);
+    assert_eq!((done.deleted, done.left, done.kept.len(), done.stopped.clone()), (1, 0, 0, None));
+    // The others keep their ids, and nothing else went.
+    let left: Vec<u32> = items.iter().map(|i| i.id).filter(|&id| id != other).collect();
+    assert_eq!(s.engine.items().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), left);
+    assert_eq!(source.deleted().len(), 1);
+    let again = delete_from_phone(&s, session, &[copied], &[]);
+    assert_eq!(again.deleted, 1);
+    assert_eq!(source.writers(), (false, 2));
+    // The copy in the archive stays.
+    assert_eq!(fs::read(s.dir.path().join("Foto/2026/11/IMG_20261129_135259.jpg")).unwrap(), b"camera photo");
+    // One log for the day, that tells which one had no copy.
+    assert_eq!(done.log, again.log);
+    assert!(done.log.ends_with(" eliminate dal telefono.txt"), "{}", done.log);
+    let text = fs::read_to_string(&done.log).unwrap();
+    assert_eq!(text.matches("CANCELLATO\t").count(), 2, "{text}");
+    assert_eq!(text.matches("PhotoCoop: ").count(), 1, "{text}");
+    assert_eq!(text.matches("non era nell'archivio").count(), 1, "{text}");
+    assert_eq!(text.matches("la copia è nell'archivio in 2026\\11\\").count(), 1, "{text}");
+    // Already gone, or of another source.
+    assert_eq!(s.engine.plan_delete(session, &[copied]).unwrap_err().code, "notFound");
+    assert_eq!(s.engine.plan_delete(session + 1, &left).unwrap_err().code, "noSession");
+}
+
+#[test]
+fn a_copy_gone_after_the_question_stops_the_deletion() {
+    let s = setup();
+    s.engine.set_archive(&s.dir.path().join("Foto")).unwrap();
+    let source = phone();
+    let session = open_mock(&s, source.clone());
+    let copied = camera_photo(&s);
+    copy(&s, vec![copied], DestRequest::Archive { split_by_date: true, folder: None });
+    assert!(s.engine.plan_delete(session, &[copied]).unwrap().lost.is_empty());
+    fs::remove_file(s.dir.path().join("Foto/2026/11/IMG_20261129_135259.jpg")).unwrap();
+    assert_eq!(s.engine.start_delete(session, &[copied], &[], "it").unwrap_err().code, "copyGone");
+    assert!(source.deleted().is_empty());
+    assert_eq!(s.engine.plan_delete(session, &[copied]).unwrap().lost, [copied]);
+}
+
 #[test]
 fn freeing_space_needs_a_phone() {
     let s = setup();
@@ -1253,6 +1324,9 @@ fn freeing_space_needs_a_phone() {
     assert_eq!(err.code, "noPhone");
     let err = s.engine.start_free(FreeRequest { keep_days: 0, whatsapp: true }, "en").unwrap_err();
     assert_eq!(err.code, "noPhone");
+    let session = s.engine.session().unwrap().generation();
+    assert_eq!(s.engine.plan_delete(session, &[0]).unwrap_err().code, "noPhone");
+    assert_eq!(s.engine.start_delete(session, &[0], &[0], "en").unwrap_err().code, "noPhone");
 }
 
 /// An archive with `files`, open in the gallery and checked, and the model of the search.

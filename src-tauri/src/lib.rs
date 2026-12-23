@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use photocoop_session::{
-    ArchiveStatus, DestRequest, Details, Engine, FolderInfo, Found, FreeInfo, FreeRequest, Image, Item,
-    Moved, PhoneOptions, PhoneState, Places, PlanInfo, SearchStatus, SessionInfo, Settings, UiError,
+    ArchiveStatus, DeleteInfo, DestRequest, Details, Engine, FolderInfo, Found, FreeInfo, FreeRequest, Image,
+    Item, Moved, PhoneOptions, PhoneState, Places, PlanInfo, SearchStatus, SessionInfo, Settings, UiError,
 };
 use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use tauri::http::{Request, Response};
@@ -351,6 +351,19 @@ async fn start_free(engine: State<'_, Engine>, request: FreeRequest) -> Result<(
     engine.start_free(request, language(&engine))
 }
 
+/// Which of the files chosen on the phone would be lost for good.
+#[tauri::command]
+async fn plan_delete(engine: State<'_, Engine>, session: u64, ids: Vec<u32>) -> Result<DeleteInfo> {
+    engine.plan_delete(session, &ids)
+}
+
+/// Deletes the files chosen from the phone, copied or not: `lost` are those the user was told
+/// are lost. The events tell how it goes, as when freeing space.
+#[tauri::command]
+async fn start_delete(engine: State<'_, Engine>, session: u64, ids: Vec<u32>, lost: Vec<u32>) -> Result<()> {
+    engine.start_delete(session, &ids, &lost, language(&engine))
+}
+
 #[tauri::command]
 async fn cancel_free(engine: State<'_, Engine>) -> Result<()> {
     engine.cancel_free();
@@ -598,6 +611,8 @@ pub fn run() {
             open_archive_folder,
             plan_free,
             start_free,
+            plan_delete,
+            start_delete,
             cancel_free,
             open_free_log,
             open_map_copyright,

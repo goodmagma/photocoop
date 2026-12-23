@@ -347,14 +347,17 @@ impl Session {
         Some((files.entries.get(i)?.clone(), files.items.get(i)?.kind))
     }
 
-    /// The files of a phone, for freeing space: dated by when they were taken, or else by
-    /// when they were last modified.
-    pub fn free_candidates(&self) -> Vec<photocoop_core::free::Candidate> {
+    /// The files of a phone, to delete them, or only those of `ids` in their order: dated by when
+    /// they were taken, or else by when they were last modified.
+    pub fn free_candidates(&self, ids: Option<&[u32]>) -> Vec<photocoop_core::free::Candidate> {
         let files = lock(&self.files);
-        files
-            .items
-            .iter()
-            .zip(&files.entries)
+        let positions: Vec<usize> = match ids {
+            Some(ids) => ids.iter().filter_map(|&id| files.position(id)).collect(),
+            None => (0..files.items.len()).collect(),
+        };
+        positions
+            .into_iter()
+            .filter_map(|i| Some((files.items.get(i)?, files.entries.get(i)?)))
             .map(|(item, entry)| photocoop_core::free::Candidate {
                 origin: match item.origin {
                     "camera" => Origin::Camera,

@@ -1,20 +1,23 @@
-//! Freeing space on the phone open now: what would go, and deleting it in the background.
+//! Deleting from the phone open now, in the background: to free space, what is safe in the
+//! archive ([`Engine::plan_free`]), or the files the user chose, copied or not
+//! ([`Engine::plan_delete`]).
 //!
 //! Every file that goes, or stays for a reason, is written at once to a text file in the
 //! `logs` folder of the data folder, in the language of the window, so that the user can read
-//! what was deleted.
+//! what was deleted: a file for each time space is freed, and one a day for the files chosen.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 
 use photocoop_core::archive::Archive;
 use photocoop_core::datetime::DateTime;
 use photocoop_core::free::{
-    self, FreeError, FreeOptions, FreeRules, FreeSummary, Outcome, Skip, Stop, Tally,
+    self, FreeError, FreeFile, FreeOptions, FreeRules, FreeSummary, Outcome, Skip, Stop, Tally,
 };
 use photocoop_core::import::Cancel;
 use photocoop_core::index::Index;
@@ -78,6 +81,24 @@ pub struct FreeInfo {
     pub archive: String,
 }
 
+/// What deleting the files chosen would do, for the question to the user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteInfo {
+    pub files: usize,
+    pub bytes: u64,
+    /// Those with no copy in the archive: they are lost for good.
+    pub lost: Vec<u32>,
+}
+
+/// What to delete from the phone.
+enum Job {
+    /// What is safe in the archive; worked out just before deleting.
+    Free(FreeRequest),
+    /// What the user chose.
+    Chosen(Vec<FreeFile>),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeptFile {
@@ -111,8 +132,8 @@ fn month_of(date: Option<i64>) -> Option<String> {
 }
 
 impl Engine {
-    /// The phone open now and the archive, for freeing space.
-    fn free_parts(&self) -> Result<(std::sync::Arc<Session>, Archive, Index), UiError> {
+    /// The phone open now and the archive, for deleting from it.
+    fn free_parts(&self) -> Result<(Arc<Session>, Archive, Index), UiError> {
         let session = self.session()?;
         if !session.is_phone() {
             return Err(UiError::new("noPhone", "the source open is not a phone"));
@@ -131,7 +152,7 @@ impl Engine {
     ) -> Result<free::FreePlan, UiError> {
         let rules =
             FreeRules { keep_days: request.keep_days, whatsapp: request.whatsapp, now: platform::wall_now() };
-        Ok(free::plan(archive, index, session.source().id(), session.free_candidates(), &rules)?)
+        Ok(free::plan(archive, index, session.source().id(), session.free_candidates(None), &rules)?)
     }
 
     /// What freeing space on the phone open now would delete, and what would stay.
@@ -166,6 +187,70 @@ impl Engine {
     /// window, for the log.
     pub fn start_free(&self, request: FreeRequest, language: &str) -> Result<(), UiError> {
         let (session, archive, index) = self.free_parts()?;
+        self.start_job(session, archive, index, Job::Free(request), language)
+    }
+
+    /// The files `ids` of the phone `generation`, to delete them, and which of them are lost.
+    fn chosen(
+        (session, archive, index): &(Arc<Session>, Archive, Index),
+        generation: u64,
+        ids: &[u32],
+    ) -> Result<(Vec<FreeFile>, DeleteInfo), UiError> {
+        if session.generation() != generation {
+            return Err(UiError::new("noSession", format!("source {generation} is closed")));
+        }
+        let files = free::chosen(archive, index, session.source().id(), session.free_candidates(Some(ids)))?;
+        if files.is_empty() {
+            return Err(UiError::new("notFound", "the files are no longer in the list"));
+        }
+        let by_path = session.ids_by_path();
+        let info = DeleteInfo {
+            files: files.len(),
+            bytes: files.iter().map(|f| f.entry.size).sum(),
+            lost: files
+                .iter()
+                .filter(|f| f.archived.is_none())
+                .filter_map(|f| by_path.get(&f.entry.path).copied())
+                .collect(),
+        };
+        Ok((files, info))
+    }
+
+    /// What deleting the files `ids` from the phone `generation` would do.
+    pub fn plan_delete(&self, generation: u64, ids: &[u32]) -> Result<DeleteInfo, UiError> {
+        // The archive is needed even for files that are not in it: without it, nobody can tell.
+        Ok(Self::chosen(&self.free_parts()?, generation, ids)?.1)
+    }
+
+    /// Deletes the files `ids` from the phone `generation`, in the background, copied or not.
+    /// `lost` are those the user was told are lost: when another one has no copy any more, nothing
+    /// is deleted, and the user has to be asked again. [`Event`]s tell how it goes, as when
+    /// freeing space.
+    pub fn start_delete(
+        &self,
+        generation: u64,
+        ids: &[u32],
+        lost: &[u32],
+        language: &str,
+    ) -> Result<(), UiError> {
+        let parts = self.free_parts()?;
+        let (files, info) = Self::chosen(&parts, generation, ids)?;
+        let told: HashSet<u32> = lost.iter().copied().collect();
+        if info.lost.iter().any(|id| !told.contains(id)) {
+            return Err(UiError::new("copyGone", "a copy is no longer in the archive"));
+        }
+        let (session, archive, index) = parts;
+        self.start_job(session, archive, index, Job::Chosen(files), language)
+    }
+
+    fn start_job(
+        &self,
+        session: Arc<Session>,
+        archive: Archive,
+        index: Index,
+        job: Job,
+        language: &str,
+    ) -> Result<(), UiError> {
         let mut running = lock(&self.inner.copy);
         if running.is_some() {
             return Err(UiError::new("copyRunning", "a copy or a deletion is running"));
@@ -180,7 +265,7 @@ impl Engine {
         thread::Builder::new()
             .name("photocoop-free".into())
             .spawn(move || {
-                let event = match free_files(&inner, &session, &archive, &index, request, words, &cancel) {
+                let event = match delete_files(&inner, &session, &archive, &index, job, words, &cancel) {
                     Ok(summary) => Event::FreeDone { summary },
                     Err(error) => Event::FreeFailed { error },
                 };
@@ -192,32 +277,36 @@ impl Engine {
         Ok(())
     }
 
-    /// Stops freeing space after the file being deleted.
+    /// Stops deleting after the file being deleted.
     pub fn cancel_free(&self) {
         self.cancel_copy();
     }
 
-    /// The text file of the last time space was freed, to open it.
+    /// The text file with what was deleted last, to open it.
     pub fn free_log(&self) -> Option<PathBuf> {
         lock(&self.inner.free_log).clone()
     }
 }
 
-fn free_files(
+fn delete_files(
     inner: &Inner,
     session: &Session,
     archive: &Archive,
     index: &Index,
-    request: FreeRequest,
+    job: Job,
     words: &'static Words,
     cancel: &Cancel,
 ) -> Result<FreeReport, UiError> {
     let _writing = lock(&inner.write_lock);
     let _quiet = session.quiet();
-    let plan = Engine::free_plan(session, archive, index, request)?;
-    let total = plan.files.len();
+    let (files, freeing) = match job {
+        Job::Free(request) => (Engine::free_plan(session, archive, index, request)?.files, true),
+        Job::Chosen(files) => (files, false),
+    };
+    let total = files.len();
     let ids: HashMap<String, u32> = session.ids_by_path();
-    let (log_path, file) = open_log(&inner.data_dir, words)?;
+    let (log_path, file) =
+        if freeing { open_log(&inner.data_dir, words)? } else { open_day_log(&inner.data_dir, words)? };
     *lock(&inner.free_log) = Some(log_path.clone());
     let log = RefCell::new(file);
     let write = |line: String| -> io::Result<()> {
@@ -225,9 +314,14 @@ fn free_files(
         writeln!(log, "{line}")?;
         log.flush()
     };
-    write(format!("{} {}", words.phone, session.source().label()))?;
-    write(format!("{} {}", words.archive, archive.root().display()))?;
-    write(format!("{} {}\n", words.started, local_time()))?;
+    let phone = format!("{} {}", words.phone, session.source().label());
+    if freeing {
+        write(phone)?;
+        write(format!("{} {}", words.archive, archive.root().display()))?;
+        write(format!("{} {}\n", words.started, local_time()))?;
+    } else {
+        write(format!("\n{}  {phone}", local_time()))?;
+    }
 
     let emit = &inner.emit;
     let mut gone_from_phone: HashSet<String> = HashSet::new();
@@ -236,7 +330,7 @@ fn free_files(
         session.source(),
         archive,
         index,
-        plan.files,
+        files,
         &FreeOptions::default(),
         cancel,
         &mut |entry, outcome| write(words.line(entry, outcome)),
@@ -287,7 +381,9 @@ fn free_files(
             });
         }
     };
-    let _ = write(words.footer(&summary, total));
+    if freeing || summary.stopped.is_some() {
+        let _ = write(words.footer(&summary, total));
+    }
     Ok(done_info(summary, total, &log_path, archive.root()))
 }
 
@@ -331,6 +427,20 @@ fn local_time() -> String {
     DateTime::from_seconds(platform::wall_now()).to_string()
 }
 
+/// Opens the log of the files chosen today, in `<data>/logs`: they may be deleted one by one, and
+/// a file for each would be of no use.
+fn open_day_log(data_dir: &Path, words: &Words) -> Result<(PathBuf, File), UiError> {
+    let dir = data_dir.join("logs");
+    fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{} {}.txt", &local_time()[..10], words.chosen_file));
+    let mut file = File::options().create(true).append(true).open(&path)?;
+    if file.metadata()?.len() == 0 {
+        // A BOM, as in `open_log`.
+        writeln!(file, "\u{feff}{}", words.chosen_title)?;
+    }
+    Ok((path, file))
+}
+
 /// Creates the log in `<data>/logs`, named after the time, and writes its title.
 fn open_log(data_dir: &Path, words: &Words) -> Result<(PathBuf, File), UiError> {
     let dir = data_dir.join("logs");
@@ -366,6 +476,9 @@ struct Words {
     mb: &'static str,
     file: &'static str,
     title: &'static str,
+    /// The name and the title of the log of the files chosen.
+    chosen_file: &'static str,
+    chosen_title: &'static str,
     phone: &'static str,
     archive: &'static str,
     started: &'static str,
@@ -373,6 +486,7 @@ struct Words {
     gone: &'static str,
     kept: &'static str,
     copy_in: &'static str,
+    no_copy: &'static str,
     no_longer: &'static str,
     copy_missing: &'static str,
     copy_damaged: &'static str,
@@ -393,6 +507,8 @@ const IT: Words = Words {
     mb: "MB",
     file: "spazio liberato",
     title: "PhotoCoop: spazio liberato sul telefono",
+    chosen_file: "eliminate dal telefono",
+    chosen_title: "PhotoCoop: foto e video che hai eliminato dal telefono",
     phone: "Telefono:",
     archive: "Archivio:",
     started: "Iniziato il",
@@ -400,10 +516,11 @@ const IT: Words = Words {
     gone: "NON C'ERA PIÙ",
     kept: "LASCIATO",
     copy_in: "la copia è nell'archivio in",
+    no_copy: "non era nell'archivio",
     no_longer: "non era più sul telefono",
     copy_missing: "la copia non è più nell'archivio",
     copy_damaged: "la copia nell'archivio non è integra",
-    changed: "sul telefono è cambiato dopo la copia",
+    changed: "sul telefono è cambiato nel frattempo",
     failed_file: "il telefono non l'ha cancellato:",
     waiting: "Il telefono non risponde: aspetto che torni.",
     resumed: "Il telefono è tornato: continuo.",
@@ -420,6 +537,8 @@ const EN: Words = Words {
     mb: "MB",
     file: "freed space",
     title: "PhotoCoop: space freed on the phone",
+    chosen_file: "deleted from the phone",
+    chosen_title: "PhotoCoop: photos and videos you deleted from the phone",
     phone: "Phone:",
     archive: "Archive:",
     started: "Started on",
@@ -427,10 +546,11 @@ const EN: Words = Words {
     gone: "NO LONGER THERE",
     kept: "KEPT",
     copy_in: "its copy is in the archive as",
+    no_copy: "it was not in the archive",
     no_longer: "it was no longer on the phone",
     copy_missing: "its copy is no longer in the archive",
     copy_damaged: "its copy in the archive is not intact",
-    changed: "it changed on the phone after it was copied",
+    changed: "it changed on the phone in the meantime",
     failed_file: "the phone did not delete it:",
     waiting: "The phone does not answer: waiting for it.",
     resumed: "The phone is back: going on.",
@@ -447,6 +567,8 @@ const DE: Words = Words {
     mb: "MB",
     file: "freigegebener Speicher",
     title: "PhotoCoop: Speicher auf dem Handy freigegeben",
+    chosen_file: "vom Handy gelöscht",
+    chosen_title: "PhotoCoop: Fotos und Videos, die du vom Handy gelöscht hast",
     phone: "Handy:",
     archive: "Archiv:",
     started: "Begonnen am",
@@ -454,10 +576,11 @@ const DE: Words = Words {
     gone: "NICHT MEHR DA",
     kept: "BEHALTEN",
     copy_in: "die Kopie liegt im Archiv unter",
+    no_copy: "es war nicht im Archiv",
     no_longer: "es war nicht mehr auf dem Handy",
     copy_missing: "die Kopie ist nicht mehr im Archiv",
     copy_damaged: "die Kopie im Archiv ist nicht intakt",
-    changed: "es hat sich nach dem Kopieren auf dem Handy geändert",
+    changed: "es hat sich inzwischen auf dem Handy geändert",
     failed_file: "das Handy hat es nicht gelöscht:",
     waiting: "Das Handy antwortet nicht: ich warte, bis es wieder da ist.",
     resumed: "Das Handy ist wieder da: es geht weiter.",
@@ -474,6 +597,8 @@ const ES: Words = Words {
     mb: "MB",
     file: "espacio liberado",
     title: "PhotoCoop: espacio liberado en el teléfono",
+    chosen_file: "borradas del teléfono",
+    chosen_title: "PhotoCoop: fotos y vídeos que has borrado del teléfono",
     phone: "Teléfono:",
     archive: "Archivo:",
     started: "Empezado el",
@@ -481,10 +606,11 @@ const ES: Words = Words {
     gone: "YA NO ESTABA",
     kept: "CONSERVADO",
     copy_in: "su copia está en el archivo como",
+    no_copy: "no estaba en el archivo",
     no_longer: "ya no estaba en el teléfono",
     copy_missing: "su copia ya no está en el archivo",
     copy_damaged: "su copia en el archivo no está íntegra",
-    changed: "cambió en el teléfono después de copiarlo",
+    changed: "cambió en el teléfono mientras tanto",
     failed_file: "el teléfono no lo ha borrado:",
     waiting: "El teléfono no responde: espero a que vuelva.",
     resumed: "El teléfono ha vuelto: sigo.",
@@ -501,6 +627,8 @@ const FR: Words = Words {
     mb: "Mo",
     file: "espace libéré",
     title: "PhotoCoop : espace libéré sur le téléphone",
+    chosen_file: "supprimées du téléphone",
+    chosen_title: "PhotoCoop : photos et vidéos que vous avez supprimées du téléphone",
     phone: "Téléphone :",
     archive: "Archive :",
     started: "Commencé le",
@@ -508,10 +636,11 @@ const FR: Words = Words {
     gone: "N'ÉTAIT PLUS LÀ",
     kept: "CONSERVÉ",
     copy_in: "sa copie est dans l'archive sous",
+    no_copy: "il n'était pas dans l'archive",
     no_longer: "il n'était plus sur le téléphone",
     copy_missing: "sa copie n'est plus dans l'archive",
     copy_damaged: "sa copie dans l'archive n'est pas intacte",
-    changed: "il a changé sur le téléphone après la copie",
+    changed: "il a changé sur le téléphone entre-temps",
     failed_file: "le téléphone ne l'a pas supprimé :",
     waiting: "Le téléphone ne répond pas : j'attends qu'il revienne.",
     resumed: "Le téléphone est revenu : je continue.",
@@ -528,6 +657,8 @@ const PT: Words = Words {
     mb: "MB",
     file: "espaço liberado",
     title: "PhotoCoop: espaço liberado no celular",
+    chosen_file: "excluídas do celular",
+    chosen_title: "PhotoCoop: fotos e vídeos que você excluiu do celular",
     phone: "Celular:",
     archive: "Arquivo:",
     started: "Iniciado em",
@@ -535,10 +666,11 @@ const PT: Words = Words {
     gone: "NÃO ESTAVA MAIS LÁ",
     kept: "MANTIDO",
     copy_in: "a cópia está no arquivo como",
+    no_copy: "não estava no arquivo",
     no_longer: "não estava mais no celular",
     copy_missing: "a cópia não está mais no arquivo",
     copy_damaged: "a cópia no arquivo não está íntegra",
-    changed: "mudou no celular depois de ser copiado",
+    changed: "mudou no celular nesse meio-tempo",
     failed_file: "o celular não o excluiu:",
     waiting: "O celular não responde: aguardando que volte.",
     resumed: "O celular voltou: continuando.",
@@ -566,13 +698,11 @@ impl Words {
         let size = self.mb(entry.size);
         match outcome {
             Outcome::Deleted { archived_as } => {
-                format!(
-                    "{}\t{}\t{size}\t{} {}",
-                    self.deleted,
-                    entry.path,
-                    self.copy_in,
-                    archived_as.replace('/', "\\")
-                )
+                let copy = match archived_as {
+                    Some(path) => format!("{} {}", self.copy_in, path.replace('/', "\\")),
+                    None => self.no_copy.to_string(),
+                };
+                format!("{}\t{}\t{size}\t{copy}", self.deleted, entry.path)
             }
             Outcome::Gone => format!("{}\t{}\t{size}\t{}", self.gone, entry.path, self.no_longer),
             Outcome::Skipped(skip) => {

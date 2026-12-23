@@ -42,7 +42,7 @@ pub use copy::{CopySummary, DestRequest, FailedFile, PlanInfo};
 pub use error::UiError;
 pub use find::Found;
 pub use folders::{FolderInfo, Moved};
-pub use free::{Count, FreeInfo, FreeMonth, FreeReport, FreeRequest, KeptFile};
+pub use free::{Count, DeleteInfo, FreeInfo, FreeMonth, FreeReport, FreeRequest, KeptFile};
 pub use items::Item;
 pub use phone::PhoneState;
 pub use photocoop_core::listing::PhoneOptions;
@@ -166,7 +166,7 @@ pub enum Event {
     CopyFailed {
         error: UiError,
     },
-    /// Freeing space: checking and deleting file `index` (from 0) of `total`, item `id` of
+    /// Freeing space, or deleting the files chosen: checking and deleting file `index` (from 0) of `total`, item `id` of
     /// the phone.
     FreeFile {
         index: usize,
@@ -180,7 +180,7 @@ pub enum Event {
         total: usize,
         freed: u64,
     },
-    /// The phone went away while freeing space: waiting for it. Nothing is half deleted.
+    /// The phone went away while deleting: waiting for it. Nothing is half deleted.
     FreeWaiting {
         error: UiError,
     },
@@ -188,7 +188,7 @@ pub enum Event {
     FreeDone {
         summary: FreeReport,
     },
-    /// Freeing space could not start: nothing was deleted.
+    /// The deletion could not start: nothing was deleted.
     FreeFailed {
         error: UiError,
     },
