@@ -156,6 +156,12 @@ impl Drop for Quiet<'_> {
     }
 }
 
+/// Keeps anything of a [`Session`] from being read, while it lives.
+pub(crate) struct Still<'a> {
+    _quiet: Quiet<'a>,
+    _reading: MutexGuard<'a, ()>,
+}
+
 pub(crate) struct Session {
     generation: u64,
     handle: Handle,
@@ -292,6 +298,12 @@ impl Session {
         self.quiet.store(true, Ordering::Relaxed);
         drop(lock(&self.reading));
         Quiet(self)
+    }
+
+    /// Leaves the phone to a deletion alone. What the window asks for meanwhile waits, and then
+    /// finds that the files deleted are gone: a phone asked for one of them may stop answering.
+    pub fn still(&self) -> Still<'_> {
+        Still { _quiet: self.quiet(), _reading: lock(&self.reading) }
     }
 
     pub(crate) fn is_quiet(&self) -> bool {
@@ -653,6 +665,10 @@ impl Session {
     /// phone, the phone's; for a video, its first frame, kept in `disk`. Else the one inside the
     /// JPEG, or the whole file when it is small and the browser can show it.
     pub fn thumbnail(&self, id: u32, disk: &DiskCache) -> Option<Image> {
+        if self.is_quiet() {
+            // Files may be going from the phone: see [`Session::still`].
+            drop(self.alone());
+        }
         let (entry, kind) = self.entry(id)?;
         if let Some(path) = self.local_path(id) {
             let key = self.thumbnail_key(id, &entry, &path.display().to_string());
@@ -683,7 +699,7 @@ impl Session {
             if entry.size > MAX_PHONE_WHOLE_THUMBNAIL {
                 return None;
             }
-            let bytes = self.read_alone(&self.entry(id)?.0).ok()?;
+            let bytes = self.read_alone(id).ok()?;
             return Some(Image { bytes: Arc::new(bytes), mime });
         }
         let mut reader = self.source().open(&entry).ok()?;
@@ -846,9 +862,12 @@ impl Session {
         Ok(bytes)
     }
 
-    fn read_alone(&self, entry: &SourceEntry) -> Result<Vec<u8>, Failed> {
+    fn read_alone(&self, id: u32) -> Result<Vec<u8>, Failed> {
         let _alone = self.alone();
-        self.read_whole(entry)
+        // Looked up only now: it may have been deleted while waiting.
+        let (entry, _) =
+            self.entry(id).ok_or_else(|| Failed::Ui(UiError::new("notFound", format!("no file {id}"))))?;
+        self.read_whole(&entry)
     }
 
     /// Call with `reading` held.
@@ -881,7 +900,7 @@ impl Session {
         let meta = if kind == MediaKind::Photo.as_str() {
             let bytes = match self.preview(id) {
                 Ok(image) => image.bytes.as_ref().clone(),
-                Err(_) => self.read_alone(&entry)?,
+                Err(_) => self.read_alone(id)?,
             };
             metadata::read_bytes(bytes).ok()
         } else if let Some(path) = self.local_path(id) {

@@ -247,10 +247,12 @@ a folder before the copy: "Luoghi" and "Mappa".
   phone's file is read again by its object id and must have the same name, size and date. If
   either check fails the file stays on the phone, with the reason in the log.
 - The phone is opened read-only (`GENERIC_READ`). Only to free space a second WPD connection is
-  opened for writing, on a thread of its own, and closed at the end. After
-  `IPortableDeviceContent::Delete` the object is read again: "not found" confirms the deletion
-  (the phone may answer with the MTP code Invalid_ObjectHandle, passed on as `0x80042009`).
-  Nothing else is read from the phone while it deletes.
+  opened for writing, on a thread of its own, and closed at the end. What
+  `IPortableDeviceContent::Delete` answers tells whether the file went: `S_FALSE` means that it
+  did not, with the reason in the list of results. The object is not read again to check: it was,
+  up to version 0.3.3, and the phone tested stopped answering after deletions, which does not
+  happen when Windows Explorer deletes there. Nothing else is read from the phone while it
+  deletes: what the window asks for waits, and then finds that the file is gone.
 - Files are deleted one at a time; each goes to the log and to the table `freed_file` as it
   goes. If the phone stops answering, the run pauses, waits for the same phone and goes on.
   "Ferma" leaves nothing half done, and a new plan proposes only what is left. The log is a

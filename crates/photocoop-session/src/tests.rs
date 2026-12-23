@@ -1297,6 +1297,38 @@ fn deletes_from_the_phone_the_files_chosen_even_if_not_copied() {
     assert_eq!(s.engine.plan_delete(session + 1, &left).unwrap_err().code, "noSession");
 }
 
+/// A phone asked for a file just deleted may stop answering.
+#[test]
+fn a_file_being_deleted_is_not_asked_for() {
+    let s = setup();
+    s.engine.set_archive(&s.dir.path().join("Foto")).unwrap();
+    let source = phone();
+    let session = open_mock(&s, source.clone());
+    let id = camera_photo(&s);
+    let path = "DCIM/Camera/IMG_20261129_135259.jpg";
+    // The phone goes away for a while: the deletion lasts.
+    source.add_fault(Fault::Delete { path: path.into(), kind: ErrorKind::Disconnected });
+    source.fail_reconnects(2);
+    source.slow_reconnects(Duration::from_millis(150));
+    s.engine.start_delete(session, &[id], &[id], "it").unwrap();
+    s.events.wait(|e| matches!(e, Event::FreeWaiting { .. }));
+    let (tx, rx) = mpsc::channel();
+    s.engine.thumbnail(session, id, Box::new(move |image| tx.send(image.is_none()).unwrap()));
+    let code = |e: Option<UiError>| e.map(|e| e.code.to_string());
+    thread::scope(|scope| {
+        let preview = scope.spawn(|| code(s.engine.preview(session, id).err()));
+        let details = scope.spawn(|| code(s.engine.details(session, id).err()));
+        match s.events.wait(|e| matches!(e, Event::FreeDone { .. })) {
+            Event::FreeDone { summary } => assert_eq!(summary.deleted, 1),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(preview.join().unwrap().as_deref(), Some("notFound"));
+        assert_eq!(details.join().unwrap().as_deref(), Some("notFound"));
+    });
+    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+    assert!(!source.opened().iter().any(|p| p == path), "{:?}", source.opened());
+}
+
 #[test]
 fn a_copy_gone_after_the_question_stops_the_deletion() {
     let s = setup();

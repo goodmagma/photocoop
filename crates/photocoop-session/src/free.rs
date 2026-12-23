@@ -298,7 +298,7 @@ fn delete_files(
     cancel: &Cancel,
 ) -> Result<FreeReport, UiError> {
     let _writing = lock(&inner.write_lock);
-    let _quiet = session.quiet();
+    let _still = session.still();
     let (files, freeing) = match job {
         Job::Free(request) => (Engine::free_plan(session, archive, index, request)?.files, true),
         Job::Chosen(files) => (files, false),
