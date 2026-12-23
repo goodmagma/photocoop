@@ -47,18 +47,22 @@ round her neck.
 ## Privacy and data safety
 
 - **Your originals are never changed or deleted without your explicit confirmation.** Files
-  are removed from the phone only on request, and only once their copy in the archive has
-  been verified by hash (BLAKE3).
+  are removed from the phone only on request: those that are safe in the archive, to free space,
+  or the ones you pick yourself.
 - **A photo you delete from the archive goes to the Recycle Bin**, one at a time and after you
   confirm (Windows only). Take it back from there and it is in PhotoCoop again. Where there is no
   Recycle Bin, as in a network folder, PhotoCoop does not delete. Your phone keeps its own copy,
   which is not offered again as a photo to copy.
-- **Freeing space is the only time PhotoCoop writes to the phone.** Otherwise the phone is
+- **PhotoCoop writes to the phone only to delete what you confirmed.** Otherwise the phone is
   opened read-only. Freeing space proposes only files copied into the archive and unchanged
   on the phone since; by default it keeps the last 30 days and WhatsApp media. It deletes only
-  after you confirm, one file at a time: just before each one it hashes the archive copy again,
-  and checks that the phone's file is still the one that was copied. Every file deleted or
-  kept is written to a log you can read.
+  after you confirm, one file at a time: just before each one it hashes the archive copy again
+  (BLAKE3), and checks that the phone's file is still the one that was copied. Every file deleted
+  or kept is written to a log you can read.
+- **"Delete from the phone" takes the photos and videos you pick, copied or not.** Those that are
+  not in the archive are lost for good, because files deleted over USB do not go to the phone's
+  bin: PhotoCoop says how many they are, and goes on only after you tick "I understand". A file
+  that is in the archive goes only if its copy is still intact.
 - **Local-first.** No account, no cloud, no telemetry. PhotoCoop connects to three places only,
   and never sends them your photos or their places (the names of the towns come from a list
   inside the app, so nobody is asked where a photo was taken):
@@ -87,7 +91,8 @@ round her neck.
 3. Gallery by year, month, day or place, map of all photos, single-photo viewer with details
    and a mini map, folders, filters (origin such as camera, WhatsApp or screenshots, with or
    without location). Places and map also for the phone, before the copy.
-4. Free up space on the phone, only for files already copied and verified.
+4. Free up space on the phone, only for files already copied and verified, or delete from it the
+   photos and videos you pick.
 5. On Windows, search of the photos of the archive by what they show ("dogs on the beach"),
    with a model that runs on your computer.
 6. Italian, English, German, Spanish, French and Portuguese; light, dark or the system's theme.

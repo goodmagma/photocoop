@@ -39,9 +39,10 @@ new folder. It can be changed later.
 
 ## Non-negotiable principles
 
-- Never modify or delete originals without explicit user confirmation. Files are deleted from
-  the phone only if they were copied and verified by hash. From the archive they go to the
-  Recycle Bin, never away for good.
+- Never modify or delete originals without explicit user confirmation. PhotoCoop proposes to
+  delete from the phone only files copied and verified by hash. A file with no copy goes only if
+  the user picks it and confirms that it is lost (see "Deleting from the phone"). From the archive
+  files go to the Recycle Bin, never away for good.
 - Local-first: no telemetry, no cloud. The only network traffic allowed is map tiles, the
   check for a new version on GitHub (M5), which can be turned off, and the download of the model
   of the search by description, once and only after the user agrees.
@@ -495,11 +496,32 @@ would be a folder by date.
   stay on disk and show up as the folders "Album › <name>". Their files were hard links: they
   stay two names of the same file, which takes no extra space.
 
+## Deleting from the phone
+
+- Freeing space takes only what is safe in the archive. Phones are also full of files that nobody
+  wants to keep, those of WhatsApp groups above all, so the user can delete the files they pick,
+  copied or not. This was a change of the first rule above, asked by the user.
+- "Elimina dal telefono…" is in the window of the file shown and in the bar of the files selected;
+  the Delete key does the same. Only for a phone, never for a folder.
+- The question (`Engine::plan_delete`) tells how many files have no copy in the archive and are
+  lost for good; then it asks for "Ho capito". What is lost is worked out from the index and the
+  files of the archive, not from the marks on screen, so the archive has to be connected.
+- The window sends back which files it said are lost (`Engine::start_delete`). If the copy of
+  another one went away meanwhile, nothing is deleted and the question is asked again.
+- Then it is the same run as for freeing space (`free::run`): one file at a time, only if it is
+  still as it was listed, waiting for a phone that goes away. The copy of a file in the archive is
+  hashed again first, and if it is damaged the file stays on the phone.
+- The files chosen are deleted at once, one by one if the user goes on so. On the phone tested
+  MTP may stop answering after a deletion (open question 8): if that happens too often this way,
+  they will have to be marked first and deleted together.
+- What goes is written to one log a day in `%APPDATA%\PhotoCoop\logs`, with the files that had no
+  copy marked as such. Only files with a copy are recorded in `freed_file`.
+
 ## Deleting from the archive
 
-- "Elimina…" in the viewer, for the file shown and no other: a second copy in another folder
-  stays, and the question says so. There is no way to delete many at once. Windows only
-  (`SessionInfo::can_delete`).
+- "Elimina…" in the viewer, or the Delete key, for the file shown and no other: a second copy in
+  another folder stays, and the question says so. There is no way to delete many at once. Windows
+  only (`SessionInfo::can_delete`).
 - The file goes to the Recycle Bin through `IFileOperation`, never away for good. The shell tells
   before deleting whether it would use the bin (`TSF_DELETE_RECYCLE_IF_POSSIBLE` in
   `PreDeleteItem`), and the deletion is refused when not, as in a network folder. That is not
