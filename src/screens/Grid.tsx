@@ -180,7 +180,9 @@ export function GridScreen(props: Props) {
   const { list } = arranged;
 
   // The file shown large, among the files of the grid or some of the map. The order may change
-  // meanwhile, and the file may leave the list: then the one that took its place is shown.
+  // meanwhile, and the file may leave the list. In the archive, the one that took its place is
+  // shown. From a phone nothing is: it would have to be read, and after a deletion the phone may
+  // not answer for a while.
   const [preview, setPreview] = useState<{ id: number; among: number[] | null } | null>(null);
   const previewAt = useRef(0);
   const previewList = useMemo(() => {
@@ -189,10 +191,14 @@ export function GridScreen(props: Props) {
     return preview.among.map((id) => byId.get(id)).filter((i) => i !== undefined);
   }, [preview?.among, list, items]);
   let previewIndex = preview ? previewList.findIndex((i) => i.id === preview.id) : -1;
-  if (preview && previewIndex < 0) previewIndex = Math.min(previewAt.current, previewList.length - 1);
+  if (preview && previewIndex < 0 && gallery) previewIndex = Math.min(previewAt.current, previewList.length - 1);
   previewAt.current = previewIndex;
   const setPreviewIndex = (i: number) => setPreview((p) => p && { ...p, id: previewList[i].id });
   const closePreview = () => setPreview(null);
+  const previewGone = preview !== null && previewIndex < 0;
+  useEffect(() => {
+    if (previewGone) setPreview(null);
+  }, [previewGone]);
 
   // The key for the files chosen; for the file shown large, see Preview.
   const canDelete = onDelete !== undefined && previewIndex < 0 && selected.size > 0;

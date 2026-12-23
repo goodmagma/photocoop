@@ -184,6 +184,8 @@ function Picture({ session, item }: { session: number; item: Item }) {
     <div className="ov-img">
       {src ? (
         <>
+          {/* The small one is there already, and a phone may take long to give the whole photo. */}
+          {!loaded && <img src={thumbUrl(session, item.id)} alt="" />}
           {!loaded && <span className="spinner" style={{ position: "absolute" }} />}
           <img
             src={src}

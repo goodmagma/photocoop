@@ -511,6 +511,9 @@ would be a folder by date.
 - Then it is the same run as for freeing space (`free::run`): one file at a time, only if it is
   still as it was listed, waiting for a phone that goes away. The copy of a file in the archive is
   hashed again first, and if it is damaged the file stays on the phone.
+- After a deletion the window of the file closes. The next file is not shown, as the archive does:
+  it would have to be read from a phone that may not answer. A file opened meanwhile shows its
+  thumbnail, already in the grid, until the whole photo comes.
 - The files chosen are deleted at once, one by one if the user goes on so. On the phone tested
   MTP may stop answering after a deletion (open question 8): if that happens too often this way,
   they will have to be marked first and deleted together.
