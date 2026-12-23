@@ -35,7 +35,7 @@ The name comes from the chicken coop, the safe place where the hens come home. I
 as *co-op*, which suits an open-source project. The logo is one of those hens, with a camera
 round her neck.
 
-> **Status: 0.3.2.** On Windows PhotoCoop copies photos from an Android phone or a folder into
+> **Status: 0.3.3.** On Windows PhotoCoop copies photos from an Android phone or a folder into
 > the archive, shows them as a gallery by date or by place, with a viewer, a map and folders you
 > name, finds them by a description of what they show, and frees space on the phone by deleting
 > photos already safe in the archive. The photos and videos of the phone can be seen by date, by

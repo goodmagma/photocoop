@@ -608,6 +608,8 @@ refuses. The last two tables are added without one: an older version ignores the
 - 0.3.2: a year opened from its card is a filter with its label, a new filter stays where the user
   is (see "Filters and freeing space (M4)"), and the photos of a camera are known in the archive
   however they got there (see "Metadata and dates").
+- 0.3.3: a copy has the date of the photo in the file manager, and the date in the name comes
+  before that of an edit (see "Metadata and dates").
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
