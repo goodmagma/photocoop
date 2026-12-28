@@ -650,6 +650,7 @@ refuses. The last two tables are added without one: an older version ignores the
 - 0.3.4: files chosen by the user deleted from the phone, copied or not (see "Deleting from the
   phone"), with a command after which the phone goes on answering (see "Filters and freeing
   space (M4)"), and the Delete key.
+- 0.3.5: a more general example in the search box, and new pictures in the README.
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
