@@ -20,7 +20,7 @@
 
 <p align="center">
   <img src="docs/screenshots/places.png" width="49%" alt="The gallery of the archive by date and place">
-  <img src="docs/screenshots/search.png" width="49%" alt="The photos found for the word: dog">
+  <img src="docs/screenshots/search.png" width="49%" alt="The photos found for the word: hens">
   <img src="docs/screenshots/map.png" width="49%" alt="The map of the photos">
   <br>
   <sub>Photos from Unsplash, places and dates made up: see the <a href="docs/screenshots/CREDITS.md">credits</a>.</sub>

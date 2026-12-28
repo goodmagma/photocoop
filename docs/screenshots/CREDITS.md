@@ -7,9 +7,7 @@ map is by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 - Afroz Nawaf: <https://unsplash.com/photos/dSyWD7oRns8>
 - Aleksandra Boguslawska: <https://unsplash.com/photos/c54ZhWDLEDo>
-- Alexander Dimitrov: <https://unsplash.com/photos/KGy1GFeKBu4>
 - André Freitas: <https://unsplash.com/photos/uu5PfAzu0s4>
-- André Spieker: <https://unsplash.com/photos/8wTPqxlnKM4>
 - Anton Sulsky: <https://unsplash.com/photos/YcfCXxo7rpc>
 - Anton Sulsky: <https://unsplash.com/photos/fj0tFloTPGQ>
 - Autumn Mott: <https://unsplash.com/photos/SPd9CSoWCkY>
@@ -44,10 +42,8 @@ map is by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 - Lou Levit: <https://unsplash.com/photos/umcc42T8fD4>
 - Martin Wessely: <https://unsplash.com/photos/GDvSktiPIQQ>
 - Matthew Skinner: <https://unsplash.com/photos/t05kfHeygbE>
-- Matthew Wiebe: <https://unsplash.com/photos/2Ts5HnA67k8>
 - Michael Baird: <https://unsplash.com/photos/6WLGMivmV00>
 - Monstruo Estudio: <https://unsplash.com/photos/lQy6mHZ7fYk>
-- Noel Lopez: <https://unsplash.com/photos/BjelfpszQDw>
 - Oscar Nilsson: <https://unsplash.com/photos/2aWEwBGSqR8>
 - Padurariu Alexandru: <https://unsplash.com/photos/2UE1givDiPM>
 - Padurariu Alexandru: <https://unsplash.com/photos/k0SwnevO_wk>
@@ -67,4 +63,15 @@ map is by [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 - Thong Vo: <https://unsplash.com/photos/ZLmSzOPoUno>
 - Vee O: <https://unsplash.com/photos/hGO27G5tZJ8>
 - Webvilla: <https://unsplash.com/photos/hv1MrBzGGNY>
-- Yamon  Figurs: <https://unsplash.com/photos/2zlxFmByClI>
+
+The hens and the roosters come from [Wikimedia Commons](https://commons.wikimedia.org), under
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/); they were first published on Unsplash.
+
+- Brooke Cagle: <https://commons.wikimedia.org/wiki/File:Arkansas_chickens_(Unsplash).jpg>
+- Désirée Fawn: <https://commons.wikimedia.org/wiki/File:Farm_Poultry_(Unsplash).jpg>
+- Jenny Hill: <https://commons.wikimedia.org/wiki/File:Jenny_Hill_2016-05-15_(Unsplash).jpg>
+- Michał Grosicki: <https://commons.wikimedia.org/wiki/File:Micha%C5%82_Grosicki_2017-03-06_(Unsplash).jpg>
+- Rachel Lees: <https://commons.wikimedia.org/wiki/File:Rachel_Lees_2017-05-25_(Unsplash_KtB6rFi_iaM).jpg>
+- Remy Baudouin: <https://commons.wikimedia.org/wiki/File:Barnyard_Animal_(Unsplash).jpg>
+- Sophie Higginbottom: <https://commons.wikimedia.org/wiki/File:Crymych_chicken_(Unsplash).jpg>
+- Stephen Mierendorf: <https://commons.wikimedia.org/wiki/File:Portrait_of_a_Hen_(Unsplash).jpg>
