@@ -1297,6 +1297,64 @@ fn deletes_from_the_phone_the_files_chosen_even_if_not_copied() {
     assert_eq!(s.engine.plan_delete(session + 1, &left).unwrap_err().code, "noSession");
 }
 
+/// Someone may want to clean the phone before choosing an archive, or without ever having one.
+#[test]
+fn deletes_from_the_phone_with_no_archive_chosen() {
+    let s = setup();
+    let source = phone();
+    let session = open_mock(&s, source.clone());
+    let items = s.engine.items().unwrap();
+    let ids: Vec<u32> = items.iter().take(2).map(|i| i.id).collect();
+    let info = s.engine.plan_delete(session, &ids).unwrap();
+    assert_eq!((info.files, info.archive), (2, "unset"));
+    assert_eq!(info.lost, ids);
+    // Not without having been told that they are lost.
+    assert_eq!(s.engine.start_delete(session, &ids, &ids[..1], "it").unwrap_err().code, "copyGone");
+    assert!(source.deleted().is_empty() && !s.engine.is_busy());
+
+    let done = delete_from_phone(&s, session, &ids, &ids);
+    assert_eq!((done.deleted, done.left, done.kept.len(), done.stopped.clone()), (2, 0, 0, None));
+    assert_eq!(done.archive, "");
+    assert_eq!(source.deleted().len(), 2);
+    let left: Vec<u32> = items.iter().map(|i| i.id).filter(|id| !ids.contains(id)).collect();
+    assert_eq!(s.engine.items().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), left);
+    let text = fs::read_to_string(&done.log).unwrap();
+    assert_eq!(text.matches("non era nell'archivio").count(), 2, "{text}");
+    // Still none chosen, and freeing space still needs one.
+    assert_eq!(s.engine.archive_status().state, "unset");
+    let err = s.engine.start_free(FreeRequest { keep_days: 0, whatsapp: true }, "it").unwrap_err();
+    assert_eq!(err.code, "noArchive");
+}
+
+#[test]
+fn deletes_from_the_phone_while_the_disk_of_the_archive_is_away() {
+    let s = setup();
+    let (root, away) = (s.dir.path().join("Foto"), s.dir.path().join("Away"));
+    s.engine.set_archive(&root).unwrap();
+    let source = phone();
+    let session = open_mock(&s, source.clone());
+    let copied = camera_photo(&s);
+    copy(&s, vec![copied], DestRequest::Archive { split_by_date: true, folder: None });
+    let info = s.engine.plan_delete(session, &[copied]).unwrap();
+    assert_eq!((info.archive, info.lost.len()), ("ready", 0));
+    // The disk goes away after the question: its copy cannot be checked, so it is asked again.
+    fs::rename(&root, &away).unwrap();
+    assert_eq!(s.engine.start_delete(session, &[copied], &[], "it").unwrap_err().code, "copyGone");
+    assert!(source.deleted().is_empty());
+    let info = s.engine.plan_delete(session, &[copied]).unwrap();
+    assert_eq!((info.archive, info.lost), ("missing", vec![copied]));
+
+    let done = delete_from_phone(&s, session, &[copied], &[copied]);
+    assert_eq!((done.deleted, done.kept.len(), done.stopped.clone()), (1, 0, None));
+    // The log does not say that there was no copy: nobody could look.
+    let text = fs::read_to_string(&done.log).unwrap();
+    assert_eq!(text.matches("l'archivio non era collegato").count(), 1, "{text}");
+    assert!(!text.contains("non era nell'archivio"), "{text}");
+    assert!(!root.exists());
+    fs::rename(&away, &root).unwrap();
+    assert_eq!(fs::read(root.join("2026/11/IMG_20261129_135259.jpg")).unwrap(), b"camera photo");
+}
+
 /// A phone asked for a file just deleted may stop answering.
 #[test]
 fn a_file_being_deleted_is_not_asked_for() {

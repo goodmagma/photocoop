@@ -4,8 +4,9 @@
 //! **Which files.** To free space, only those copied into this archive from this source and unchanged since
 //! (the same size and modification time, as the index recorded them), whose copy is still in
 //! the archive. Recent files and WhatsApp files stay on the phone unless the user says
-//! otherwise ([`FreeRules`]). The files the user chose ([`chosen`]) may have no copy at all:
-//! they are lost for good, and only the caller knows whether the user was told.
+//! otherwise ([`FreeRules`]). The files the user chose ([`chosen`]) may have no copy at all,
+//! and there may be no archive either: they are lost for good, and only the caller knows whether
+//! the user was told.
 //!
 //! **Before each deletion** the copy in the archive, if there was one, is read again and its
 //! BLAKE3 hash compared with the one recorded when it was copied: a copy that is missing or
@@ -125,15 +126,19 @@ fn copies_of(
 
 /// The files of the source `source_id` that the user chose to delete, in the order given. Those
 /// not in the archive have no [`FreeFile::archived`]: [`run`] deletes them all the same, so the
-/// user must be told first that they are lost.
+/// user must be told first that they are lost. Without an archive that is so for every file.
 pub fn chosen(
-    archive: &Archive,
-    index: &Index,
+    archive: Option<(&Archive, &Index)>,
     source_id: &str,
     candidates: Vec<Candidate>,
 ) -> Result<Vec<FreeFile>, IndexError> {
-    let entries: Vec<SourceEntry> = candidates.iter().map(|c| c.entry.clone()).collect();
-    let copies = copies_of(archive, index, index.archive_id(archive)?, source_id, &entries)?;
+    let copies = match archive {
+        Some((archive, index)) => {
+            let entries: Vec<SourceEntry> = candidates.iter().map(|c| c.entry.clone()).collect();
+            copies_of(archive, index, index.archive_id(archive)?, source_id, &entries)?
+        }
+        None => vec![None; candidates.len()],
+    };
     Ok(candidates
         .into_iter()
         .zip(copies)
@@ -297,18 +302,22 @@ pub type Log<'a> = dyn FnMut(&SourceEntry, &Outcome) -> io::Result<()> + 'a;
 /// What happens to each file goes to `log` at once; a deleted file is recorded in the index
 /// too. Problems with single files end up in the [`FreeSummary`]; so does the reason it
 /// stopped early, if it did.
-#[allow(clippy::too_many_arguments)]
+///
+/// Without an `archive` only files with no copy can go: one that had a copy stays, as nobody can
+/// check it.
 pub fn run(
     source: &dyn Source,
-    archive: &Archive,
-    index: &Index,
+    archive: Option<(&Archive, &Index)>,
     files: Vec<FreeFile>,
     options: &FreeOptions,
     cancel: &Cancel,
     log: &mut Log<'_>,
     events: &mut dyn FnMut(Event<'_>),
 ) -> Result<FreeSummary, FreeError> {
-    let archive_id = index.archive_id(archive)?;
+    let archive = match archive {
+        Some((archive, index)) => Some((archive, index, index.archive_id(archive)?)),
+        None => None,
+    };
     // A phone that is away now is waited for at the first file, as if it went away there.
     let (mut deleter, mut not_open): (Option<Box<dyn Deleter + '_>>, _) = match source.deleter() {
         Ok(deleter) => (Some(deleter), None),
@@ -328,7 +337,10 @@ pub fn run(
         let file = files[i].clone();
         events(Event::File { index: i, total, entry: &file.entry });
         // Read again just before deleting, also after waiting for the phone.
-        let check = file.archived.as_ref().map(|a| check_copies(archive, a, file.entry.size));
+        let check = file.archived.as_ref().map(|a| match archive {
+            Some((archive, ..)) => check_copies(archive, a, file.entry.size),
+            None => CopyCheck::Missing,
+        });
         let archived_as = match check {
             None => None,
             Some(CopyCheck::Good(path)) => Some(path),
@@ -388,6 +400,7 @@ pub fn run(
         };
         if let Outcome::Deleted { archived_as: Some(path) } = &outcome
             && let Some(archived) = &file.archived
+            && let Some((_, index, archive_id)) = archive
             && let Err(err) = index.record_freed(archive_id, source.id(), &file.entry, &archived.hash, path)
         {
             // Deleted but not recorded: the log has it; stop before deleting more.
@@ -557,7 +570,8 @@ mod tests {
         fn chosen(&self, names: &[&str]) -> Vec<FreeFile> {
             let all = candidates(&self.phone);
             let find = |n: &&str| all.iter().find(|c| c.entry.name() == *n).unwrap().clone();
-            chosen(&self.archive, &self.index, self.phone.id(), names.iter().map(find).collect()).unwrap()
+            let archive = Some((&self.archive, &self.index));
+            chosen(archive, self.phone.id(), names.iter().map(find).collect()).unwrap()
         }
 
         /// Runs a plan, with the log lines and the events it wrote.
@@ -566,8 +580,7 @@ mod tests {
             let mut events = Vec::new();
             let summary = run(
                 &self.phone,
-                &self.archive,
-                &self.index,
+                Some((&self.archive, &self.index)),
                 files,
                 &FreeOptions { reconnect_wait: Some(Duration::from_secs(5)) },
                 cancel,
@@ -685,6 +698,31 @@ mod tests {
     }
 
     #[test]
+    fn without_an_archive_only_files_without_a_copy_go() {
+        let s = setup();
+        let candidate =
+            |name: &str| candidates(&s.phone).into_iter().find(|c| c.entry.name() == name).unwrap();
+        let mut files = chosen(None, s.phone.id(), vec![candidate("a.jpg"), candidate("b.jpg")]).unwrap();
+        assert!(files.iter().all(|f| f.archived.is_none()));
+        // Its copy was seen when there was an archive: now nobody can check it.
+        files.extend(s.chosen(&["c.jpg"]));
+        let summary = run(
+            &s.phone,
+            None,
+            files,
+            &FreeOptions::default(),
+            &Cancel::new(),
+            &mut |_, _| Ok(()),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!((summary.deleted, summary.stopped), (2, None));
+        assert_eq!(s.phone.deleted(), [cam("a.jpg"), cam("b.jpg")]);
+        assert_eq!(summary.skipped.len(), 1);
+        assert_eq!((summary.skipped[0].0.name(), &summary.skipped[0].1), ("c.jpg", &Skip::CopyMissing));
+    }
+
+    #[test]
     fn a_file_chosen_for_its_copy_stays_when_the_copy_is_damaged() {
         let s = setup();
         let files = s.chosen(&["a.jpg", "b.jpg", "c.jpg"]);
@@ -765,8 +803,7 @@ mod tests {
         s.phone.fail_reconnects(u32::MAX);
         let summary = run(
             &s.phone,
-            &s.archive,
-            &s.index,
+            Some((&s.archive, &s.index)),
             plan.files,
             &FreeOptions { reconnect_wait: Some(Duration::ZERO) },
             &Cancel::new(),
@@ -787,8 +824,7 @@ mod tests {
         let lines = RefCell::new(0);
         let summary = run(
             &s.phone,
-            &s.archive,
-            &s.index,
+            Some((&s.archive, &s.index)),
             plan.files,
             &FreeOptions::default(),
             &cancel,
@@ -814,8 +850,7 @@ mod tests {
         let plan = s.plan(&rules(30, false));
         let summary = run(
             &s.phone,
-            &s.archive,
-            &s.index,
+            Some((&s.archive, &s.index)),
             plan.files,
             &FreeOptions::default(),
             &Cancel::new(),
@@ -836,8 +871,7 @@ mod tests {
         let s = setup();
         let err = run(
             &source,
-            &s.archive,
-            &s.index,
+            Some((&s.archive, &s.index)),
             Vec::new(),
             &FreeOptions::default(),
             &Cancel::new(),

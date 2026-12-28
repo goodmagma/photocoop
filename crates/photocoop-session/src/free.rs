@@ -87,16 +87,24 @@ pub struct FreeInfo {
 pub struct DeleteInfo {
     pub files: usize,
     pub bytes: u64,
-    /// Those with no copy in the archive: they are lost for good.
+    /// Those with no copy in the archive: they are lost for good. All of them when there is no
+    /// archive to look in.
     pub lost: Vec<u32>,
+    /// Whether the archive could be looked at: `ready`, `unset` when none was chosen, or
+    /// `missing`, when nobody can tell which files have a copy.
+    pub archive: &'static str,
 }
+
+/// The archive and what is known of it. A file the user chose goes from the phone without it too.
+type Vault = Option<(Archive, Index)>;
 
 /// What to delete from the phone.
 enum Job {
     /// What is safe in the archive; worked out just before deleting.
     Free(FreeRequest),
-    /// What the user chose.
-    Chosen(Vec<FreeFile>),
+    /// What the user chose, and whether the archive could be asked about it: no archive at all
+    /// has no copies, while one that is missing may have some.
+    Chosen(Vec<FreeFile>, bool),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -124,6 +132,7 @@ pub struct FreeReport {
     pub stopped: Option<UiError>,
     /// The text file listing what was deleted.
     pub log: String,
+    /// The archive folder; empty when there was none.
     pub archive: String,
 }
 
@@ -132,8 +141,8 @@ fn month_of(date: Option<i64>) -> Option<String> {
 }
 
 impl Engine {
-    /// The phone open now and the archive, for deleting from it.
-    fn free_parts(&self) -> Result<(Arc<Session>, Archive, Index), UiError> {
+    /// The phone open now, for deleting from it.
+    fn phone_to_free(&self) -> Result<Arc<Session>, UiError> {
         let session = self.session()?;
         if !session.is_phone() {
             return Err(UiError::new("noPhone", "the source open is not a phone"));
@@ -141,7 +150,12 @@ impl Engine {
         if !session.is_listed() {
             return Err(UiError::new("busy", "the files are still being listed"));
         }
-        Ok((session, self.archive()?, Index::open(&self.index_path())?))
+        Ok(session)
+    }
+
+    /// The phone open now and the archive, for freeing space.
+    fn free_parts(&self) -> Result<(Arc<Session>, Archive, Index), UiError> {
+        Ok((self.phone_to_free()?, self.archive()?, Index::open(&self.index_path())?))
     }
 
     fn free_plan(
@@ -187,19 +201,32 @@ impl Engine {
     /// window, for the log.
     pub fn start_free(&self, request: FreeRequest, language: &str) -> Result<(), UiError> {
         let (session, archive, index) = self.free_parts()?;
-        self.start_job(session, archive, index, Job::Free(request), language)
+        self.start_job(session, Some((archive, index)), Job::Free(request), language)
     }
 
-    /// The files `ids` of the phone `generation`, to delete them, and which of them are lost.
+    /// The files `ids` of the phone `generation`, to delete them, and which of them are lost. An
+    /// archive not chosen yet, or on a disk that is not connected, is no reason to refuse: the
+    /// user is told, and decides.
     fn chosen(
-        (session, archive, index): &(Arc<Session>, Archive, Index),
+        &self,
         generation: u64,
         ids: &[u32],
-    ) -> Result<(Vec<FreeFile>, DeleteInfo), UiError> {
+    ) -> Result<(Arc<Session>, Vault, Vec<FreeFile>, DeleteInfo), UiError> {
+        let session = self.phone_to_free()?;
         if session.generation() != generation {
             return Err(UiError::new("noSession", format!("source {generation} is closed")));
         }
-        let files = free::chosen(archive, index, session.source().id(), session.free_candidates(Some(ids)))?;
+        let (vault, state) = match self.archive() {
+            Ok(archive) => (Some((archive, Index::open(&self.index_path())?)), "ready"),
+            Err(err) if err.code == "noArchive" => (None, "unset"),
+            Err(err) if err.code == "archiveMissing" => (None, "missing"),
+            Err(err) => return Err(err),
+        };
+        let files = free::chosen(
+            vault.as_ref().map(|(archive, index)| (archive, index)),
+            session.source().id(),
+            session.free_candidates(Some(ids)),
+        )?;
         if files.is_empty() {
             return Err(UiError::new("notFound", "the files are no longer in the list"));
         }
@@ -212,14 +239,14 @@ impl Engine {
                 .filter(|f| f.archived.is_none())
                 .filter_map(|f| by_path.get(&f.entry.path).copied())
                 .collect(),
+            archive: state,
         };
-        Ok((files, info))
+        Ok((session, vault, files, info))
     }
 
     /// What deleting the files `ids` from the phone `generation` would do.
     pub fn plan_delete(&self, generation: u64, ids: &[u32]) -> Result<DeleteInfo, UiError> {
-        // The archive is needed even for files that are not in it: without it, nobody can tell.
-        Ok(Self::chosen(&self.free_parts()?, generation, ids)?.1)
+        Ok(self.chosen(generation, ids)?.3)
     }
 
     /// Deletes the files `ids` from the phone `generation`, in the background, copied or not.
@@ -233,21 +260,18 @@ impl Engine {
         lost: &[u32],
         language: &str,
     ) -> Result<(), UiError> {
-        let parts = self.free_parts()?;
-        let (files, info) = Self::chosen(&parts, generation, ids)?;
+        let (session, vault, files, info) = self.chosen(generation, ids)?;
         let told: HashSet<u32> = lost.iter().copied().collect();
         if info.lost.iter().any(|id| !told.contains(id)) {
             return Err(UiError::new("copyGone", "a copy is no longer in the archive"));
         }
-        let (session, archive, index) = parts;
-        self.start_job(session, archive, index, Job::Chosen(files), language)
+        self.start_job(session, vault, Job::Chosen(files, info.archive != "missing"), language)
     }
 
     fn start_job(
         &self,
         session: Arc<Session>,
-        archive: Archive,
-        index: Index,
+        vault: Vault,
         job: Job,
         language: &str,
     ) -> Result<(), UiError> {
@@ -265,7 +289,7 @@ impl Engine {
         thread::Builder::new()
             .name("photocoop-free".into())
             .spawn(move || {
-                let event = match delete_files(&inner, &session, &archive, &index, job, words, &cancel) {
+                let event = match delete_files(&inner, &session, vault.as_ref(), job, words, &cancel) {
                     Ok(summary) => Event::FreeDone { summary },
                     Err(error) => Event::FreeFailed { error },
                 };
@@ -291,18 +315,22 @@ impl Engine {
 fn delete_files(
     inner: &Inner,
     session: &Session,
-    archive: &Archive,
-    index: &Index,
+    vault: Option<&(Archive, Index)>,
     job: Job,
     words: &'static Words,
     cancel: &Cancel,
 ) -> Result<FreeReport, UiError> {
     let _writing = lock(&inner.write_lock);
     let _still = session.still();
-    let (files, freeing) = match job {
-        Job::Free(request) => (Engine::free_plan(session, archive, index, request)?.files, true),
-        Job::Chosen(files) => (files, false),
+    let (files, freeing, asked) = match job {
+        Job::Free(request) => {
+            let (archive, index) =
+                vault.ok_or_else(|| UiError::new("noArchive", "no archive to compare with"))?;
+            (Engine::free_plan(session, archive, index, request)?.files, true, true)
+        }
+        Job::Chosen(files, asked) => (files, false, asked),
     };
+    let root = vault.map(|(archive, _)| archive.root().display().to_string()).unwrap_or_default();
     let total = files.len();
     let ids: HashMap<String, u32> = session.ids_by_path();
     let (log_path, file) =
@@ -317,7 +345,7 @@ fn delete_files(
     let phone = format!("{} {}", words.phone, session.source().label());
     if freeing {
         write(phone)?;
-        write(format!("{} {}", words.archive, archive.root().display()))?;
+        write(format!("{} {}", words.archive, root))?;
         write(format!("{} {}\n", words.started, local_time()))?;
     } else {
         write(format!("\n{}  {phone}", local_time()))?;
@@ -328,12 +356,11 @@ fn delete_files(
     let (mut done, mut freed) = (0usize, 0u64);
     let result = free::run(
         session.source(),
-        archive,
-        index,
+        vault.map(|(archive, index)| (archive, index)),
         files,
         &FreeOptions::default(),
         cancel,
-        &mut |entry, outcome| write(words.line(entry, outcome)),
+        &mut |entry, outcome| write(words.line(entry, outcome, asked)),
         &mut |e| match e {
             free::Event::File { index, total, entry } => emit(Event::FreeFile {
                 index,
@@ -367,6 +394,7 @@ fn delete_files(
     }
     // The gallery warns before one of these is deleted there too.
     if !gone_from_phone.is_empty()
+        && let Some((_, index)) = vault
         && let Some(gallery) = lock(&inner.gallery).clone()
     {
         let _ = gallery.load_gallery(index);
@@ -384,10 +412,10 @@ fn delete_files(
     if freeing || summary.stopped.is_some() {
         let _ = write(words.footer(&summary, total));
     }
-    Ok(done_info(summary, total, &log_path, archive.root()))
+    Ok(done_info(summary, total, &log_path, root))
 }
 
-fn done_info(summary: FreeSummary, total: usize, log: &Path, archive: &Path) -> FreeReport {
+fn done_info(summary: FreeSummary, total: usize, log: &Path, archive: String) -> FreeReport {
     let handled = summary.deleted + summary.gone + summary.skipped.len();
     FreeReport {
         deleted: summary.deleted,
@@ -419,7 +447,7 @@ fn done_info(summary: FreeSummary, total: usize, log: &Path, archive: &Path) -> 
             Stop::Log(detail) => UiError::new("io", detail),
         }),
         log: log.display().to_string(),
-        archive: archive.display().to_string(),
+        archive,
     }
 }
 
@@ -487,6 +515,8 @@ struct Words {
     kept: &'static str,
     copy_in: &'static str,
     no_copy: &'static str,
+    /// The archive was not there: it may have a copy.
+    not_asked: &'static str,
     no_longer: &'static str,
     copy_missing: &'static str,
     copy_damaged: &'static str,
@@ -517,6 +547,7 @@ const IT: Words = Words {
     kept: "LASCIATO",
     copy_in: "la copia è nell'archivio in",
     no_copy: "non era nell'archivio",
+    not_asked: "l'archivio non era collegato: non so se ce n'è una copia",
     no_longer: "non era più sul telefono",
     copy_missing: "la copia non è più nell'archivio",
     copy_damaged: "la copia nell'archivio non è integra",
@@ -547,6 +578,7 @@ const EN: Words = Words {
     kept: "KEPT",
     copy_in: "its copy is in the archive as",
     no_copy: "it was not in the archive",
+    not_asked: "the archive was not connected: there may be a copy or not",
     no_longer: "it was no longer on the phone",
     copy_missing: "its copy is no longer in the archive",
     copy_damaged: "its copy in the archive is not intact",
@@ -577,6 +609,7 @@ const DE: Words = Words {
     kept: "BEHALTEN",
     copy_in: "die Kopie liegt im Archiv unter",
     no_copy: "es war nicht im Archiv",
+    not_asked: "das Archiv war nicht verbunden: ob es eine Kopie gibt, ist nicht bekannt",
     no_longer: "es war nicht mehr auf dem Handy",
     copy_missing: "die Kopie ist nicht mehr im Archiv",
     copy_damaged: "die Kopie im Archiv ist nicht intakt",
@@ -607,6 +640,7 @@ const ES: Words = Words {
     kept: "CONSERVADO",
     copy_in: "su copia está en el archivo como",
     no_copy: "no estaba en el archivo",
+    not_asked: "el archivo no estaba conectado: no sé si hay una copia",
     no_longer: "ya no estaba en el teléfono",
     copy_missing: "su copia ya no está en el archivo",
     copy_damaged: "su copia en el archivo no está íntegra",
@@ -637,6 +671,7 @@ const FR: Words = Words {
     kept: "CONSERVÉ",
     copy_in: "sa copie est dans l'archive sous",
     no_copy: "il n'était pas dans l'archive",
+    not_asked: "l'archive n'était pas branchée : je ne sais pas s'il y en a une copie",
     no_longer: "il n'était plus sur le téléphone",
     copy_missing: "sa copie n'est plus dans l'archive",
     copy_damaged: "sa copie dans l'archive n'est pas intacte",
@@ -667,6 +702,7 @@ const PT: Words = Words {
     kept: "MANTIDO",
     copy_in: "a cópia está no arquivo como",
     no_copy: "não estava no arquivo",
+    not_asked: "o arquivo não estava conectado: não sei se há uma cópia",
     no_longer: "não estava mais no celular",
     copy_missing: "a cópia não está mais no arquivo",
     copy_damaged: "a cópia no arquivo não está íntegra",
@@ -694,13 +730,15 @@ impl Words {
         }
     }
 
-    fn line(&self, entry: &SourceEntry, outcome: &Outcome) -> String {
+    /// A line of the log. `asked` tells whether the archive could be asked for the copies.
+    fn line(&self, entry: &SourceEntry, outcome: &Outcome, asked: bool) -> String {
         let size = self.mb(entry.size);
         match outcome {
             Outcome::Deleted { archived_as } => {
                 let copy = match archived_as {
                     Some(path) => format!("{} {}", self.copy_in, path.replace('/', "\\")),
-                    None => self.no_copy.to_string(),
+                    None if asked => self.no_copy.to_string(),
+                    None => self.not_asked.to_string(),
                 };
                 format!("{}\t{}\t{size}\t{copy}", self.deleted, entry.path)
             }
