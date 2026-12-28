@@ -487,7 +487,7 @@ export const it = {
   "settings.cacheCleared": "Cache svuotata: {size} liberati",
 
   "search.title": "Ricerca per descrizione",
-  "search.hint": "Per trovare le foto scrivendo cosa si vede, per esempio «cani in spiaggia». Usa un modello che gira su questo computer: le foto non escono da qui. La prima volta che la attivi va scaricato anche il modello, circa 540 MB.",
+  "search.hint": "Per trovare le foto scrivendo cosa si vede, per esempio «passeggiata nel bosco». Usa un modello che gira su questo computer: le foto non escono da qui. La prima volta che la attivi va scaricato anche il modello, circa 540 MB.",
   "search.agree": "Per cominciare va scaricato il modello: {size} dal sito huggingface.co, una volta sola. Le tue foto non vengono inviate.",
   "search.download": "Scarica",
   "search.downloading": "Scarico il modello: {done} di {size}",
@@ -512,7 +512,7 @@ export const it = {
 
   "find.title": "«{text}»",
   "find.nearest": "Le più simili a «{text}»",
-  "find.placeholder": "Cerca nelle foto, per esempio «cani in spiaggia»",
+  "find.placeholder": "Cerca nelle foto, per esempio «passeggiata nel bosco»",
   "find.clear": "Torna a tutte le foto",
   "find.none": "Nessuna foto spicca per «{text}»",
   "find.noneLead": "Forse non c'è, oppure ce ne sono molte simili tra loro: guarda quelle che somigliano di più, o prova con altre parole.",

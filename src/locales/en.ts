@@ -473,7 +473,7 @@ export const en: Record<Key, string> = {
   "settings.cacheCleared": "Cache emptied: {size} freed",
 
   "search.title": "Search by description",
-  "search.hint": "To find photos by writing what is in them, for example “dogs on the beach”. It uses a model that runs on this computer: the photos do not leave it. The first time you turn it on, the model has to be downloaded too, about 540 MB.",
+  "search.hint": "To find photos by writing what is in them, for example “a walk in the woods”. It uses a model that runs on this computer: the photos do not leave it. The first time you turn it on, the model has to be downloaded too, about 540 MB.",
   "search.agree": "The model has to be downloaded first: {size} from the huggingface.co site, only once. Your photos are not sent.",
   "search.download": "Download",
   "search.downloading": "Downloading the model: {done} of {size}",
@@ -498,7 +498,7 @@ export const en: Record<Key, string> = {
 
   "find.title": "“{text}”",
   "find.nearest": "Most similar to “{text}”",
-  "find.placeholder": "Search the photos, for example “dogs on the beach”",
+  "find.placeholder": "Search the photos, for example “a walk in the woods”",
   "find.clear": "Back to all the photos",
   "find.none": "No photo stands out for “{text}”",
   "find.noneLead": "Maybe there is none, or there are many alike: look at the ones that come closest, or try other words.",

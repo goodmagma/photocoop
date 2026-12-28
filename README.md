@@ -94,7 +94,7 @@ round her neck.
    without location). Places and map also for the phone, before the copy.
 4. Free up space on the phone, only for files already copied and verified, or delete from it the
    photos and videos you pick.
-5. On Windows, search of the photos of the archive by what they show ("dogs on the beach"),
+5. On Windows, search of the photos of the archive by what they show ("a walk in the woods"),
    with a model that runs on your computer.
 6. Italian, English, German, Spanish, French and Portuguese; light, dark or the system's theme.
 
