@@ -516,8 +516,11 @@ would be a folder by date.
 - The question (`Engine::plan_delete`) tells how many files have no copy in the archive and are
   lost for good, in red, and Enter confirms. Unlike for freeing space there is no "Ho capito" to
   tick: with files deleted one after the other it was a nuisance. What is lost is worked out from
-  the index and the files of the archive, not from the marks on screen, so the archive has to be
-  connected.
+  the index and the files of the archive, not from the marks on screen.
+- The archive is not needed. Up to 0.3.5 it was, so who had not chosen one yet could not clean the
+  phone. With no archive chosen every file is lost for good, and the question says so. With one on
+  a disk that is not connected nobody can tell which files have a copy: the question says that,
+  and so does the log. Freeing space still needs the archive.
 - The window sends back which files it said are lost (`Engine::start_delete`). If the copy of
   another one went away meanwhile, nothing is deleted and the question is asked again.
 - Then it is the same run as for freeing space (`free::run`): one file at a time, only if it is

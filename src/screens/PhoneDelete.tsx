@@ -70,7 +70,7 @@ function Question({ session, removal, onStart, onClose }: Props) {
             : t("phoneDelete.titleMany", { items: itemsLabel(files.length) })}
         </h2>
         <p>{t("phoneDelete.final")}</p>
-        {lost > 0 && <p className="danger-text">{one ? t("phoneDelete.lostOne") : tn("phoneDelete.lost", lost)}</p>}
+        {info && lost > 0 && <p className="danger-text">{lostText(info, one)}</p>}
         {safe > 0 && <p>{one ? t("phoneDelete.safeOne") : tn("phoneDelete.safe", safe)}</p>}
         {files.some((i) => i.origin === "whatsapp") && <p className="muted small">{t("phoneDelete.whatsapp")}</p>}
         {error && <ErrorBox error={error} />}
@@ -86,6 +86,13 @@ function Question({ session, removal, onStart, onClose }: Props) {
       </form>
     </Dialog>
   );
+}
+
+/** What is lost for good, as far as it is known: the archive may not be there to look in. */
+function lostText({ archive, lost }: DeleteInfo, one: boolean): string {
+  if (archive === "unset") return t(one ? "phoneDelete.unsetOne" : "phoneDelete.unsetMany");
+  if (archive === "missing") return t(one ? "phoneDelete.awayOne" : "phoneDelete.awayMany");
+  return one ? t("phoneDelete.lostOne") : tn("phoneDelete.lost", lost.length);
 }
 
 /** It cannot be closed: the phone is being written to. */

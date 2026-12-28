@@ -244,8 +244,10 @@ export interface FreeInfo {
 export interface DeleteInfo {
   files: number;
   bytes: number;
-  /** Those with no copy in the archive: lost for good. */
+  /** Those with no copy in the archive, all of them when it cannot be looked at: lost for good. */
   lost: number[];
+  /** Whether the archive could be looked at; when it is missing it may have copies all the same. */
+  archive: ArchiveStatus["state"];
 }
 
 export interface KeptFile {
