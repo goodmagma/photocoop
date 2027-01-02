@@ -295,8 +295,9 @@ a folder before the copy: "Luoghi" and "Mappa".
 - CI (`.github/workflows/ci.yml`): format, clippy and tests on Windows, Linux and macOS at
   every push. Release (`release.yml`): a `v*` tag builds the NSIS installer, `.deb` and
   AppImage, `.app` and `.dmg` with `tauri-action`, signs the updater files with the private
-  key kept as a repository secret, and publishes them with `latest.json`. The installers are
-  not signed for Windows or notarised for macOS.
+  key kept as a repository secret, and publishes them with `latest.json`. The release is made
+  once, as a draft, before the three builds, and goes public when the Windows installer is in it.
+  The installers are not signed for Windows or notarised for macOS.
 
 ## Settings, languages and themes
 

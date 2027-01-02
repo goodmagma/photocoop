@@ -3,6 +3,9 @@
 #   them as a GitHub Release, with the signed updater files and latest.json.
 # - From the Actions tab ("Run workflow") it builds by hand: with a tag it releases that tag,
 #   without one it only keeps the bundles as workflow artifacts, to test a build.
+# The release is created once, as a draft, before the builds: when each of them created it if
+# missing, two that ended together made two releases of the same tag. It is published by the
+# Windows build, when its installer is there; the files of the others can come before or after.
 name: Release
 
 on:
@@ -17,8 +20,65 @@ on:
 permissions:
   contents: write
 
+env:
+  # Empty unless a tag is being released: nothing is published then.
+  TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
+
 jobs:
+  release:
+    runs-on: ubuntu-24.04
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+      notes: ${{ steps.notes.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.TAG != ''
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      # Release text: docs/release-notes/<tag>.md (what changed), then the install notes.
+      - name: Release notes
+        id: notes
+        if: env.TAG != ''
+        shell: bash
+        run: |
+          notes="docs/release-notes/$TAG.md"
+          {
+            echo "notes<<__NOTES__"
+            if [ -f "$notes" ]; then cat "$notes"; echo; else echo "::warning::$notes not found" >&2; fi
+            cat <<'NOTES'
+          ## Install
+
+          **Windows**: download `PhotoCoop_*_x64-setup.exe` and run it. No administrator rights needed. SmartScreen may warn that the app is not recognised, because the installer is not signed yet: choose "More info", then "Run anyway".
+
+          **Linux**: the `.AppImage` runs on most distributions (`chmod +x`, then start it); the `.deb` is for Debian and Ubuntu. Phones are not supported on Linux yet: import from a folder.
+
+          **macOS** (Apple silicon): open the `.dmg` and drag PhotoCoop to Applications. The app is not notarised yet: the first time macOS refuses to open it; then choose "Open Anyway" in System Settings, Privacy & Security. Phones are not supported on macOS yet: import from a folder.
+          NOTES
+            echo "__NOTES__"
+          } >> "$GITHUB_OUTPUT"
+
+      # Also finds the release of an earlier run, draft or not, and adds to it.
+      - name: Draft release
+        id: release
+        if: env.TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: ${{ steps.notes.outputs.notes }}
+        run: |
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | "\(.id) \(.tag_name)"' | awk -v tag="$TAG" '$2 == tag { print $1 }')
+          if [ "$(wc -w <<< "$ids")" -gt 1 ]; then
+            echo "::error::More than one release has the tag $TAG: delete them, then run this again."
+            exit 1
+          fi
+          if [ -z "$ids" ]; then
+            ids=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="PhotoCoop $TAG" -f body="$NOTES" -F draft=true --jq .id)
+          fi
+          echo "id=$ids" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: release
     strategy:
       fail-fast: false
       matrix:
@@ -30,9 +90,6 @@ jobs:
           - os: macos-latest
             bundles: app,dmg
     runs-on: ${{ matrix.os }}
-    env:
-      # Empty unless a tag is being released: tauri-action then only builds.
-      TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,27 +112,6 @@ jobs:
 
       - run: npm ci
 
-      # Release text: docs/release-notes/<tag>.md (what changed), then the install notes.
-      - name: Release notes
-        if: env.TAG != ''
-        shell: bash
-        run: |
-          notes="docs/release-notes/$TAG.md"
-          {
-            echo "RELEASE_BODY<<__NOTES__"
-            if [ -f "$notes" ]; then cat "$notes"; echo; else echo "::warning::$notes not found" >&2; fi
-            cat <<'NOTES'
-          ## Install
-
-          **Windows**: download `PhotoCoop_*_x64-setup.exe` and run it. No administrator rights needed. SmartScreen may warn that the app is not recognised, because the installer is not signed yet: choose "More info", then "Run anyway".
-
-          **Linux**: the `.AppImage` runs on most distributions (`chmod +x`, then start it); the `.deb` is for Debian and Ubuntu. Phones are not supported on Linux yet: import from a folder.
-
-          **macOS** (Apple silicon): open the `.dmg` and drag PhotoCoop to Applications. The app is not notarised yet: the first time macOS refuses to open it; then choose "Open Anyway" in System Settings, Privacy & Security. Phones are not supported on macOS yet: import from a folder.
-          NOTES
-            echo "__NOTES__"
-          } >> "$GITHUB_ENV"
-
       # beforeBuildCommand builds the window and collects the licences.
       # The updater files are signed with the key pair made by `tauri signer generate`: the
       # public key is in tauri.conf.json, the private one is a repository secret.
@@ -86,12 +122,20 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: --bundles ${{ matrix.bundles }}
-          tagName: ${{ env.TAG }}
-          releaseName: PhotoCoop ${{ env.TAG }}
-          releaseBody: ${{ env.RELEASE_BODY }}
-          releaseDraft: false
-          # Not a pre-release: the updater follows releases/latest, which skips pre-releases.
-          prerelease: false
+          # Empty when nothing is released: tauri-action then only builds.
+          releaseId: ${{ needs.release.outputs.id }}
+          # For latest.json, which the app reads.
+          releaseBody: ${{ needs.release.outputs.notes }}
           uploadUpdaterJson: true
           # Builds without a release keep their bundles as workflow artifacts.
           uploadWorkflowArtifacts: ${{ env.TAG == '' }}
+
+      # Not a pre-release: the updater follows releases/latest, which skips pre-releases.
+      # Without its tag in the request, a draft would lose it.
+      - name: Publish the release
+        if: env.TAG != '' && runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE: ${{ needs.release.outputs.id }}
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE" -f tag_name="$TAG" -F draft=false --jq .html_url
