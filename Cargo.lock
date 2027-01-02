@@ -3291,7 +3291,7 @@ dependencies = [
 
 [[package]]
 name = "photocoop-app"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "photocoop-core",
  "photocoop-session",
@@ -3308,7 +3308,7 @@ dependencies = [
 
 [[package]]
 name = "photocoop-cli"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3321,7 +3321,7 @@ dependencies = [
 
 [[package]]
 name = "photocoop-core"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "blake3",
  "libc",
@@ -3334,7 +3334,7 @@ dependencies = [
 
 [[package]]
 name = "photocoop-mtp"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "photocoop-core",
  "windows",
@@ -3343,7 +3343,7 @@ dependencies = [
 
 [[package]]
 name = "photocoop-search"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "ort",
  "photocoop-core",
@@ -3354,7 +3354,7 @@ dependencies = [
 
 [[package]]
 name = "photocoop-session"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "blake3",
  "photocoop-core",

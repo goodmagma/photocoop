@@ -657,6 +657,8 @@ refuses. The last two tables are added without one: an older version ignores the
   space (M4)"), and the Delete key.
 - 0.3.5: a more general example in the search box, and new pictures in the README.
 - 0.3.6: files deleted from the phone without an archive too.
+- 0.3.7: the space freed on the phone and the size of each year, month and day, and newer libraries,
+  which read the date of some files it used to miss.
 - **M6**: phones on Linux and macOS.
 
 ## Open questions
