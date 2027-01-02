@@ -228,6 +228,16 @@ pub(crate) mod samples {
         jpeg([ifd(&ifd0, 8), ifd(&exif_ifd, exif_at), ifd(&gps_ifd, gps_at)].concat())
     }
 
+    /// The same photo with an XMP segment before the EXIF one, as some editors leave it.
+    pub fn jpeg_with_xmp_first() -> Vec<u8> {
+        let xmp = b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"></x:xmpmeta>";
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        jpeg.extend(((2 + xmp.len()) as u16).to_be_bytes());
+        jpeg.extend(xmp);
+        jpeg.extend(&jpeg_with_exif()[2..]);
+        jpeg
+    }
+
     fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut out = ((8 + body.len()) as u32).to_be_bytes().to_vec();
         out.extend(kind);
@@ -237,13 +247,24 @@ pub(crate) mod samples {
 
     /// An MP4 with only a movie header: recorded on 2026-11-27 at 19:10:03 UTC, 5 s long.
     pub fn mp4_with_creation_time() -> Vec<u8> {
+        mp4(false)
+    }
+
+    /// The same video, with the times of its header in 64 bits.
+    pub fn mp4_with_long_times() -> Vec<u8> {
+        mp4(true)
+    }
+
+    fn mp4(long_times: bool) -> Vec<u8> {
         const SINCE_1904: u32 = 2_082_844_800;
         let created = 1_795_806_603u32.wrapping_add(SINCE_1904);
-        let mut mvhd = vec![0, 0, 0, 0];
-        mvhd.extend(created.to_be_bytes());
-        mvhd.extend(created.to_be_bytes());
+        let time =
+            |v: u32| if long_times { u64::from(v).to_be_bytes().to_vec() } else { v.to_be_bytes().to_vec() };
+        let mut mvhd = vec![u8::from(long_times), 0, 0, 0];
+        mvhd.extend(time(created));
+        mvhd.extend(time(created));
         mvhd.extend(1000u32.to_be_bytes());
-        mvhd.extend(5000u32.to_be_bytes());
+        mvhd.extend(time(5000));
         mvhd.extend(0x0001_0000u32.to_be_bytes());
         mvhd.extend(0x0100u16.to_be_bytes());
         mvhd.extend([0u8; 10]);
@@ -278,6 +299,8 @@ mod tests {
         let (lat, lon) = meta.location.unwrap();
         assert!((lat - 41.89).abs() < 1e-6 && (lon - 12.49).abs() < 1e-6, "{lat} {lon}");
         assert_eq!((meta.exif_changed, meta.video_created), (None, None));
+        // What comes before the EXIF does not hide it.
+        assert_eq!(read_bytes(samples::jpeg_with_xmp_first()).unwrap(), meta);
     }
 
     #[test]
@@ -296,6 +319,7 @@ mod tests {
         assert_eq!(meta.video_created, Some(1_795_806_603));
         assert_eq!(meta.duration_ms, Some(5000));
         assert_eq!(meta.exif_taken, None);
+        assert_eq!(read_bytes(samples::mp4_with_long_times()).unwrap(), meta);
     }
 
     #[test]
