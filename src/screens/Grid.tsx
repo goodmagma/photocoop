@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Check, HardDrive, LayoutGrid, MapPin, Plus, Trash2, X } from "lucide-react";
 import { errorText, isNew, pickable, type Item, type SessionInfo } from "../api";
 import type { Find } from "../find";
-import { bytes, dayRange, eta, items as itemsLabel, placeName } from "../format";
+import { bytes, dayRange, eta, items as itemsLabel, placeName, sizeOf } from "../format";
 import { byPlace, groupsOf, yearOf, type Arranged, type Block, type Group } from "../groups";
 import { HenNest, HenReading } from "../hen";
 import { num, t, tn, type Key } from "../i18n";
@@ -377,7 +377,7 @@ export function GridScreen(props: Props) {
                   : t("gallery.checking")}
               </span>
             )}
-            {items.length > 0 && `${itemsLabel(items.length)} · ${bytes(items.reduce((s, i) => s + i.size, 0))}`}
+            {items.length > 0 && `${itemsLabel(items.length)} · ${bytes(sizeOf(items))}`}
           </span>
         )}
         {!map && (
@@ -841,7 +841,7 @@ function GroupHeader(props: {
   const videos = members.filter((i) => i.kind === "video").length;
   const photos = members.length - videos;
   const fresh = members.filter(isNew).length;
-  const meta = [photos ? tn("grid.photos", photos) : "", videos ? tn("grid.videos", videos) : ""]
+  const meta = [photos ? tn("grid.photos", photos) : "", videos ? tn("grid.videos", videos) : "", bytes(sizeOf(members))]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -946,7 +946,7 @@ function Years(props: {
                 {props.picking && <SelectGroup chosen={chosen[y]} onChange={(on) => onGroup(g.from, g.to, on)} />}
               </div>
               <span className="meta">
-                {itemsLabel(members.length)}
+                {itemsLabel(members.length)} · {bytes(sizeOf(members))}
                 {!props.gallery && " · "}
                 {!props.gallery &&
                   (fresh ? (
@@ -977,7 +977,6 @@ function BottomBar(props: {
   onCopy: (ids: number[], toFolder: boolean) => void;
   onDelete?: (ids: number[]) => void;
 }) {
-  const sum = (l: Item[]) => l.reduce((s, i) => s + i.size, 0);
   if (props.selected.size) {
     const chosen = props.items.filter((i) => props.selected.has(i.id));
     const archived = chosen.filter((i) => i.archived).length;
@@ -986,7 +985,7 @@ function BottomBar(props: {
       <div className="bottombar">
         <div className="bb-text">
           <span>
-            <b>{tn("grid.selected", chosen.length)}</b> · {bytes(sum(chosen))}
+            <b>{tn("grid.selected", chosen.length)}</b> · {bytes(sizeOf(chosen))}
           </span>
           {archived > 0 && <span className="bb-hint">{tn("grid.selectedArchived", archived)}</span>}
           {discarded > 0 && <span className="bb-hint">{tn("grid.selectedDiscarded", discarded)}</span>}
@@ -1027,7 +1026,7 @@ function BottomBar(props: {
     );
   }
   // Nothing is copied without a choice: the new ones are one click away, but still a click.
-  const size = sum(fresh);
+  const size = sizeOf(fresh);
   return (
     <div className="bottombar">
       <div className="bb-text">

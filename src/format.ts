@@ -1,5 +1,5 @@
 /** Sizes, dates and durations in the current language. */
-import type { Place, Town } from "./api";
+import type { Item, Place, Town } from "./api";
 import { language, t, tn } from "./i18n";
 
 export function bytes(b: number): string {
@@ -14,6 +14,9 @@ export function bytes(b: number): string {
 }
 
 export const items = (n: number) => tn("items", n);
+
+/** The bytes of some files together. */
+export const sizeOf = (list: Item[]) => list.reduce((s, i) => s + i.size, 0);
 
 /**
  * Capture times are local wall-clock times sent as seconds since 1970 "as if UTC": they are

@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, Folder, FolderInput, FolderOpen, FolderPlus } from "lucide-react";
 import { type FolderInfo, type Item, type UiError, errorText } from "../api";
-import { bytes, items as itemsLabel, monthRange, wallClock } from "../format";
+import { bytes, items as itemsLabel, monthRange, sizeOf, wallClock } from "../format";
 import { HenNest } from "../hen";
 import { t, tn, type Key } from "../i18n";
 import { Dialog, rich } from "../ui";
 import { Thumb } from "./Tile";
-
-const sum = (list: Item[]) => list.reduce((s, i) => s + i.size, 0);
 
 /** How a folder is shown: `Viaggi/Giappone` as `Viaggi › Giappone`. */
 export const folderName = (path: string) => path.split("/").join(" › ");
@@ -107,7 +105,7 @@ export function FolderHead(props: { folder: FolderInfo; members: Item[]; onBack:
         {t("folder.back")}
       </button>
       <h2 className="tb-title">{folderName(folder.path)}</h2>
-      <span className="muted">{`${itemsLabel(members.length)} · ${bytes(sum(members))}`}</span>
+      <span className="muted">{`${itemsLabel(members.length)} · ${bytes(sizeOf(members))}`}</span>
       <button className="ghost small" onClick={props.onReveal}>
         <FolderOpen size={15} />
         {t("folder.reveal")}
@@ -124,7 +122,7 @@ export function GalleryBar(props: { chosen: Item[]; onCancel: () => void; onMove
       <div className="bb-text">
         <span>
           <b>{n ? tn("grid.selected", n) : t("gallery.choose")}</b>
-          {n > 0 && ` · ${bytes(sum(props.chosen))}`}
+          {n > 0 && ` · ${bytes(sizeOf(props.chosen))}`}
         </span>
         <span className="bb-hint">{t(props.hint)}</span>
       </div>
