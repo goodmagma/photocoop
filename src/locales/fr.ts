@@ -353,6 +353,7 @@ export const fr: Record<Key, string> = {
   "phoneDelete.titlePhoto": "Supprimer cette photo du téléphone ?",
   "phoneDelete.titleVideo": "Supprimer cette vidéo du téléphone ?",
   "phoneDelete.titleMany": "Supprimer {items} du téléphone ?",
+  "phoneDelete.frees": "Cela libère {size} sur le téléphone.",
   "phoneDelete.final": "Sur le téléphone, rien ne pourra être récupéré, même pas dans la corbeille de la Galerie.",
   "phoneDelete.lostOne": "L'archive n'en a aucune copie : elle sera perdue pour toujours.",
   "phoneDelete.lost.one": "{n} n'est pas dans l'archive : elle sera perdue pour toujours.",

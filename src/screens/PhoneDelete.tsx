@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Trash2, TriangleAlert } from "lucide-react";
-import { api, errorText, type DeleteInfo, type Item, type SessionInfo, type UiError } from "../api";
-import { items as itemsLabel } from "../format";
+import { api, errorText, type DeleteInfo, type FreeReport, type Item, type SessionInfo, type UiError } from "../api";
+import { bytes, items as itemsLabel } from "../format";
 import { num, t, tn, type Key } from "../i18n";
 import { Dialog, ErrorBox } from "../ui";
 import type { FreeRun } from "./Free";
@@ -69,6 +69,7 @@ function Question({ session, removal, onStart, onClose }: Props) {
             ? t(files[0].kind === "video" ? "phoneDelete.titleVideo" : "phoneDelete.titlePhoto")
             : t("phoneDelete.titleMany", { items: itemsLabel(files.length) })}
         </h2>
+        {info && <p>{t("phoneDelete.frees", { size: bytes(info.bytes) })}</p>}
         <p>{t("phoneDelete.final")}</p>
         {info && lost > 0 && <p className="danger-text">{lostText(info, one)}</p>}
         {safe > 0 && <p>{one ? t("phoneDelete.safeOne") : tn("phoneDelete.safe", safe)}</p>}
@@ -105,7 +106,8 @@ function Working({ run, onStop }: { run: FreeRun; onStop: () => void }) {
         <div className={paused ? "paused" : ""} style={{ width: `${(100 * run.done) / Math.max(run.files, 1)}%` }} />
       </div>
       <p className="muted small">
-        {run.files > 1 && `${t("free.count", { i: num(run.done), n: num(run.files) })} · `}
+        {run.files > 1 &&
+          `${t("free.count", { i: num(run.done), n: num(run.files) })} · ${t("free.freed", { size: bytes(run.freed) })} · `}
         {run.currentName || t("free.starting")}
       </p>
       {paused && (
@@ -136,7 +138,7 @@ function Outcome({ run, onClose }: { run: FreeRun; onClose: () => void }) {
       <h2>{report ? tn("phoneDelete.stays", report.kept.length + report.left) : t("free.failed")}</h2>
       {error && <ErrorBox error={error} />}
       {report?.stopped && <p>{errorText(report.stopped)}</p>}
-      {gone > 0 && <p>{doneText(gone)}</p>}
+      {report && gone > 0 && <p>{withFreed(doneText(gone), report.bytes)}</p>}
       {report && report.kept.length > 0 && (
         <ul className="failed-list">
           {report.kept.map((f, k) => (
@@ -155,8 +157,13 @@ function Outcome({ run, onClose }: { run: FreeRun; onClose: () => void }) {
 
 const doneText = (n: number) => tn("phoneDelete.done", n, { items: itemsLabel(n) });
 
-/** What to say once `n` of the `files` went, and nothing went wrong. */
-export function deletedText(files: Item[], n: number): string {
-  if (files.length > 1) return doneText(n);
-  return t(files[0].kind === "video" ? "phoneDelete.doneVideo" : "phoneDelete.donePhoto");
+/** With the space freed on the phone: none when the files had already gone from it. */
+const withFreed = (text: string, freed: number) =>
+  freed > 0 ? `${text}, ${t("free.freed", { size: bytes(freed) })}` : text;
+
+/** What to say at the end when nothing went wrong, also if the user stopped it. */
+export function deletedText(files: Item[], { deleted, gone, left, bytes: freed }: FreeReport): string {
+  if (left) return withFreed(`${t("free.stopped")}: ${tn("free.left", left)}`, freed);
+  if (files.length > 1) return withFreed(doneText(deleted + gone), freed);
+  return withFreed(t(files[0].kind === "video" ? "phoneDelete.doneVideo" : "phoneDelete.donePhoto"), freed);
 }

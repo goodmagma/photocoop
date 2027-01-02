@@ -356,6 +356,7 @@ export const it = {
   "phoneDelete.titlePhoto": "Eliminare questa foto dal telefono?",
   "phoneDelete.titleVideo": "Eliminare questo video dal telefono?",
   "phoneDelete.titleMany": "Eliminare {items} dal telefono?",
+  "phoneDelete.frees": "Si liberano {size} sul telefono.",
   "phoneDelete.final": "Dal telefono non si può più recuperare niente, nemmeno dal cestino della Galleria.",
   "phoneDelete.lostOne": "Nell'archivio non ce n'è una copia: si perde per sempre.",
   "phoneDelete.lost.one": "{n} non è nell'archivio: si perde per sempre.",

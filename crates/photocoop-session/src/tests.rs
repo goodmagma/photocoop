@@ -1275,6 +1275,8 @@ fn deletes_from_the_phone_the_files_chosen_even_if_not_copied() {
 
     let done = delete_from_phone(&s, session, &[other], &[other]);
     assert_eq!((done.deleted, done.left, done.kept.len(), done.stopped.clone()), (1, 0, 0, None));
+    // The space freed is that of the file that went.
+    assert_eq!(done.bytes, size(other));
     // The others keep their ids, and nothing else went.
     let left: Vec<u32> = items.iter().map(|i| i.id).filter(|&id| id != other).collect();
     assert_eq!(s.engine.items().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), left);

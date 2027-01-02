@@ -353,6 +353,7 @@ export const de: Record<Key, string> = {
   "phoneDelete.titlePhoto": "Dieses Foto vom Handy löschen?",
   "phoneDelete.titleVideo": "Dieses Video vom Handy löschen?",
   "phoneDelete.titleMany": "{items} vom Handy löschen?",
+  "phoneDelete.frees": "Auf dem Handy werden {size} frei.",
   "phoneDelete.final": "Auf dem Handy lässt sich das nicht rückgängig machen, auch nicht über den Papierkorb der Galerie.",
   "phoneDelete.lostOne": "Im Archiv gibt es keine Kopie davon: Es ist dann für immer verloren.",
   "phoneDelete.lost.one": "{n} ist nicht im Archiv und dann für immer verloren.",

@@ -364,11 +364,11 @@ export function App() {
       case "freeDone":
         updateRun((r) => ({ ...r, waiting: null, report: e.summary }));
         if (removal) {
-          const { deleted, gone, kept, left, stopped } = e.summary;
+          const { kept, stopped } = e.summary;
           // Something went wrong: the dialog tells what stays on the phone, and why.
           if (kept.length || (stopped && stopped.code !== "cancelled")) break;
           setRemoval(null);
-          showToast(left ? `${t("free.stopped")}: ${tn("free.left", left)}` : deletedText(removal.files, deleted + gone));
+          showToast(deletedText(removal.files, e.summary));
         }
         break;
       case "freeFailed":

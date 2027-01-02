@@ -342,6 +342,7 @@ export const en: Record<Key, string> = {
   "phoneDelete.titlePhoto": "Delete this photo from the phone?",
   "phoneDelete.titleVideo": "Delete this video from the phone?",
   "phoneDelete.titleMany": "Delete {items} from the phone?",
+  "phoneDelete.frees": "This frees {size} on the phone.",
   "phoneDelete.final": "Nothing can be recovered on the phone, not even from the Gallery's bin.",
   "phoneDelete.lostOne": "There is no copy of it in the archive: it will be lost for good.",
   "phoneDelete.lost.one": "{n} is not in the archive: it will be lost for good.",

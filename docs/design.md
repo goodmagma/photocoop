@@ -517,6 +517,8 @@ would be a folder by date.
   lost for good, in red, and Enter confirms. Unlike for freeing space there is no "Ho capito" to
   tick: with files deleted one after the other it was a nuisance. What is lost is worked out from
   the index and the files of the archive, not from the marks on screen.
+- It tells how much space is freed too, and so do the count while deleting and the message at the
+  end, which has only what went. The sizes are those of the list of the phone.
 - The archive is not needed. Up to 0.3.5 it was, so who had not chosen one yet could not clean the
   phone. With no archive chosen every file is lost for good, and the question says so. With one on
   a disk that is not connected nobody can tell which files have a copy: the question says that,
